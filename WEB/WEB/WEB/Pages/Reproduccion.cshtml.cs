@@ -19,6 +19,9 @@ public class ReproduccionModel : PageModel
     public ReproduccionPageViewModel Data { get; set; } = new();
     public CatalogosFormularioWebViewModel Catalogos { get; set; } = new();
 
+    [BindProperty(SupportsGet = true)]
+    public string Tab { get; set; } = "radar";
+
     [TempData]
     public string? MensajeExito { get; set; }
 
@@ -122,5 +125,61 @@ public class ReproduccionModel : PageModel
         }
 
         return RedirectToPage();
+    }
+
+    // CRUD Padrón de Cerdas Reproductoras
+    [RequierePolitica(Policies.SanidadRegistrar)]
+    public async Task<IActionResult> OnPostGuardarCerdaAsync([FromForm] CerdaReproductoraInput input)
+    {
+        var res = await _dataService.GuardarCerdaReproductoraAsync(input);
+        if (res.Ok) MensajeExito = res.Message;
+        else MensajeError = res.Message;
+        return RedirectToPage(new { tab = "padron" });
+    }
+
+    [RequierePolitica(Policies.SanidadRegistrar)]
+    public async Task<IActionResult> OnPostToggleCerdaAsync([FromForm] Guid id)
+    {
+        var ok = await _dataService.ToggleCerdaActivaAsync(id);
+        if (ok) MensajeExito = "Estado operativo de la cerda reproductora actualizado.";
+        else MensajeError = "No se encontró la cerda especificada.";
+        return RedirectToPage(new { tab = "padron" });
+    }
+
+    [RequierePolitica(Policies.SanidadRegistrar)]
+    public async Task<IActionResult> OnPostEliminarCerdaAsync([FromForm] Guid id)
+    {
+        var res = await _dataService.EliminarCerdaReproductoraAsync(id);
+        if (res.Ok) MensajeExito = res.Message;
+        else MensajeError = res.Message;
+        return RedirectToPage(new { tab = "padron" });
+    }
+
+    // CRUD Verracos & Dosis Seminales
+    [RequierePolitica(Policies.SanidadRegistrar)]
+    public async Task<IActionResult> OnPostGuardarVerracoAsync([FromForm] VerracoSemenInput input)
+    {
+        var res = await _dataService.GuardarVerracoSemenAsync(input);
+        if (res.Ok) MensajeExito = res.Message;
+        else MensajeError = res.Message;
+        return RedirectToPage(new { tab = "verracos" });
+    }
+
+    [RequierePolitica(Policies.SanidadRegistrar)]
+    public async Task<IActionResult> OnPostToggleVerracoAsync([FromForm] Guid id)
+    {
+        var ok = await _dataService.ToggleVerracoActivoAsync(id);
+        if (ok) MensajeExito = "Disponibilidad del verraco/dosis actualizada.";
+        else MensajeError = "No se encontró el verraco especificado.";
+        return RedirectToPage(new { tab = "verracos" });
+    }
+
+    [RequierePolitica(Policies.SanidadRegistrar)]
+    public async Task<IActionResult> OnPostEliminarVerracoAsync([FromForm] Guid id)
+    {
+        var res = await _dataService.EliminarVerracoSemenAsync(id);
+        if (res.Ok) MensajeExito = res.Message;
+        else MensajeError = res.Message;
+        return RedirectToPage(new { tab = "verracos" });
     }
 }

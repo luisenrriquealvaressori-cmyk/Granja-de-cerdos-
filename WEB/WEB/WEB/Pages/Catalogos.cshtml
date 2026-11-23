@@ -1,0 +1,1652 @@
+@page
+@model WEB.Pages.CatalogosModel
+@inject WEB.Services.UserRoleService RoleService
+@using System.Globalization
+@{
+    var esAdmin = RoleService.EsAdmin;
+    var tab = (Model.Tab ?? "labores").Trim().ToLowerInvariant();
+    if (tab is not ("labores" or "horarios" or "clinico" or "silos" or "estructura"))
+    {
+        tab = "labores";
+    }
+    ViewData["Title"] = esAdmin ? "Catálogos Maestros, Horarios & Configuración" : "Catálogos Técnicos, Horarios & Protocolos";
+    var inv = CultureInfo.InvariantCulture;
+    var sumaPesosCc = Model.Data.CentrosCosto.Sum(c => c.PorcentajePesoPresupuestal);
+}
+
+<div class="p-4 sm:p-6 space-y-6">
+    <!-- 1. ENCABEZADO -->
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-outline-variant pb-4">
+        <div>
+            <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary mb-1">
+                <span class="material-symbols-outlined text-[16px]">tune</span>
+                <span>Administración de Datos Maestros · PostgreSQL ↔ App Móvil</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5">
+                <h1 class="text-2xl font-bold font-headline text-on-surface tracking-tight">
+                    @(esAdmin ? "Catálogos Maestros, Labores, Horarios & Estructura" : "Catálogos Técnicos, Horarios & Protocolos Clínicos")
+                </h1>
+                <span class="text-xs px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-bold">
+                    Sincronización Inmediata
+                </span>
+            </div>
+            <p class="text-xs text-on-surface-variant mt-1 max-w-3xl">
+                Cada cambio guardado aquí actualiza de forma inmediata las listas desplegables de la Web y el catálogo offline de la App Móvil Android.
+            </p>
+        </div>
+    </div>
+
+    <!-- ALERTAS -->
+    @if (!string.IsNullOrEmpty(Model.MensajeExito))
+    {
+        <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 flex items-center gap-2.5 text-xs font-medium shadow-2xs">
+            <span class="material-symbols-outlined text-emerald-700 text-[20px]">check_circle</span>
+            <span>@Model.MensajeExito</span>
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.MensajeError))
+    {
+        <div class="p-3.5 rounded-xl bg-error-container/60 border border-error text-on-error-container flex items-center gap-2.5 text-xs font-medium shadow-2xs">
+            <span class="material-symbols-outlined text-error text-[20px]">error</span>
+            <span>@Model.MensajeError</span>
+        </div>
+    }
+
+    <!-- 2. KPI SUMMARY -->
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 shadow-2xs">
+            <div class="text-[10px] font-bold uppercase text-outline">Labores / Conceptos</div>
+            <div class="text-xl font-bold font-headline text-on-surface mt-1 tabular-nums">@Model.Data.Labores.Count</div>
+            <div class="text-[10px] text-emerald-700 font-semibold">@Model.Data.Labores.Count(l => l.Activo) activas</div>
+        </div>
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 shadow-2xs">
+            <div class="text-[10px] font-bold uppercase text-outline">Horarios &amp; Turnos</div>
+            <div class="text-xl font-bold font-headline text-primary mt-1 tabular-nums">@Model.Data.Horarios.Count</div>
+            <div class="text-[10px] text-emerald-700 font-semibold">@Model.Data.Horarios.Count(h => h.Activo) activos</div>
+        </div>
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 shadow-2xs">
+            <div class="text-[10px] font-bold uppercase text-outline">Catálogo Clínico</div>
+            <div class="text-xl font-bold font-headline text-teal-800 mt-1 tabular-nums">@Model.Data.Clinicos.Count</div>
+            <div class="text-[10px] text-outline">@Model.Data.Clinicos.Count(c => c.Activo) activos</div>
+        </div>
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 shadow-2xs">
+            <div class="text-[10px] font-bold uppercase text-outline">Plan Vacunal</div>
+            <div class="text-xl font-bold font-headline text-on-surface mt-1 tabular-nums">@Model.Data.Protocolos.Count</div>
+            <div class="text-[10px] text-outline">Protocolos oficiales</div>
+        </div>
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 shadow-2xs">
+            <div class="text-[10px] font-bold uppercase text-outline">Silos &amp; Categorías</div>
+            <div class="text-xl font-bold font-headline text-amber-800 mt-1 tabular-nums">@Model.Data.Silos.Count / @Model.Data.CategoriasInsumo.Count</div>
+            <div class="text-[10px] text-outline">Depósitos / Rubros</div>
+        </div>
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 shadow-2xs">
+            <div class="text-[10px] font-bold uppercase text-outline">Genética @(esAdmin ? "/ Costos" : "")</div>
+            <div class="text-xl font-bold font-headline text-on-surface mt-1 tabular-nums">
+                @Model.Data.LineasGeneticas.Count@(esAdmin ? $" / {Model.Data.CentrosCosto.Count}" : "")
+            </div>
+            <div class="text-[10px] text-outline">Catálogos base</div>
+        </div>
+    </div>
+
+    <!-- 3. NAVEGACIÓN DE PESTAÑAS -->
+    <div class="flex items-center gap-2 border-b border-outline-variant pb-1 overflow-x-auto">
+        <button type="button" id="btn-tab-labores" onclick="cambiarTabCat('labores')"
+                class="tab-cat-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 @(tab == "labores" ? "border-primary text-primary bg-primary-fixed/30" : "border-transparent text-on-surface-variant hover:text-on-surface") flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[16px]">engineering</span>
+            <span>Labores &amp; Conceptos (@Model.Data.Labores.Count)</span>
+        </button>
+        <button type="button" id="btn-tab-horarios" onclick="cambiarTabCat('horarios')"
+                class="tab-cat-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 @(tab == "horarios" ? "border-primary text-primary bg-primary-fixed/30" : "border-transparent text-on-surface-variant hover:text-on-surface") flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[16px]">schedule</span>
+            <span>Horarios &amp; Turnos (@Model.Data.Horarios.Count)</span>
+        </button>
+        <button type="button" id="btn-tab-clinico" onclick="cambiarTabCat('clinico')"
+                class="tab-cat-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 @(tab == "clinico" ? "border-primary text-primary bg-primary-fixed/30" : "border-transparent text-on-surface-variant hover:text-on-surface") flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[16px]">medical_services</span>
+            <span>Clínico &amp; Protocolos (@(Model.Data.Clinicos.Count + Model.Data.Protocolos.Count))</span>
+        </button>
+        <button type="button" id="btn-tab-silos" onclick="cambiarTabCat('silos')"
+                class="tab-cat-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 @(tab == "silos" ? "border-primary text-primary bg-primary-fixed/30" : "border-transparent text-on-surface-variant hover:text-on-surface") flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[16px]">silo</span>
+            <span>Silos &amp; Categorías (@(Model.Data.Silos.Count + Model.Data.CategoriasInsumo.Count))</span>
+        </button>
+        <button type="button" id="btn-tab-estructura" onclick="cambiarTabCat('estructura')"
+                class="tab-cat-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 @(tab == "estructura" ? "border-primary text-primary bg-primary-fixed/30" : "border-transparent text-on-surface-variant hover:text-on-surface") flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[16px]">account_tree</span>
+            <span>@(esAdmin ? "Costos, Genética & Granja" : "Líneas Genéticas")</span>
+        </button>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: LABORES DE CAMPO & CONCEPTOS DE GASTO -->
+    <!-- ===================================================================== -->
+    <div id="tab-panel-labores" class="tab-cat-panel space-y-4 @(tab == "labores" ? "" : "hidden")">
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+            <div class="p-4 border-b border-outline-variant flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <input type="text" id="buscar-labor" oninput="filtrarLabores()" placeholder="Buscar código, labor o categoría..."
+                           class="h-9 px-3 rounded-xl border border-outline-variant text-xs w-64" />
+                    <button type="button" onclick="setFiltroTipoLabor('')" class="filtro-labor-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-primary text-on-primary">Todos</button>
+                    <button type="button" onclick="setFiltroTipoLabor('LABOR_CAMPO')" class="filtro-labor-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Labores de Campo</button>
+                    @if (esAdmin)
+                    {
+                        <button type="button" onclick="setFiltroTipoLabor('GASTO_OPERATIVO')" class="filtro-labor-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Conceptos de Gasto</button>
+                    }
+                </div>
+                <button type="button" onclick="abrirModalLabor()"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                    <span class="material-symbols-outlined text-[16px]">add</span>
+                    <span>Nueva Labor / Concepto</span>
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                            <th class="py-2.5 px-3">Ord.</th>
+                            <th class="py-2.5 px-3">Código &amp; Nombre</th>
+                            <th class="py-2.5 px-3">Tipo &amp; Categoría</th>
+                            <th class="py-2.5 px-3">Sugerencias (Etapa / Galpón / Dur.)</th>
+                            <th class="py-2.5 px-3">Rol / Insumo</th>
+                            @if (esAdmin)
+                            {
+                                <th class="py-2.5 px-3 text-right">Tarifa Ref. (C$)</th>
+                            }
+                            <th class="py-2.5 px-3 text-center">Estado</th>
+                            <th class="py-2.5 px-4 text-right">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-surface-container">
+                        @foreach (var item in Model.Data.Labores)
+                        {
+                            var esGasto = item.TipoRegistro == "GASTO_OPERATIVO";
+                            <tr class="fila-labor hover:bg-surface-container-low/40 @(!item.Activo ? "opacity-60" : "")"
+                                data-tipo="@item.TipoRegistro"
+                                data-search="@($"{item.Codigo} {item.Nombre} {item.Categoria} {item.RolSugerido}".ToLowerInvariant())">
+                                <td class="py-2.5 px-3 font-mono text-outline">@item.Orden</td>
+                                <td class="py-2.5 px-3">
+                                    <div class="font-bold text-on-surface">@item.Nombre</div>
+                                    <div class="font-mono text-[10px] text-primary">@item.Codigo</div>
+                                </td>
+                                <td class="py-2.5 px-3">
+                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-bold @(esGasto ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800")">
+                                        @(esGasto ? "GASTO OPERATIVO" : "LABOR CAMPO")
+                                    </span>
+                                    <div class="text-[11px] text-on-surface-variant mt-0.5">@item.Categoria</div>
+                                </td>
+                                <td class="py-2.5 px-3 text-[11px] text-on-surface-variant">
+                                    <span>@(string.IsNullOrWhiteSpace(item.EtapaSugerida) ? "Todas" : item.EtapaSugerida)</span> ·
+                                    <span class="font-mono">@(string.IsNullOrWhiteSpace(item.GalponSugerido) ? "—" : item.GalponSugerido)</span>
+                                    @if (!string.IsNullOrWhiteSpace(item.DuracionSugerida))
+                                    {
+                                        <div class="text-[10px] text-outline">@item.DuracionSugerida</div>
+                                    }
+                                </td>
+                                <td class="py-2.5 px-3 text-[11px]">
+                                    <div class="font-semibold text-on-surface">@item.RolSugerido</div>
+                                    @if (item.RequiereInsumo)
+                                    {
+                                        <span class="text-[10px] text-teal-800 font-bold">Requiere insumo</span>
+                                    }
+                                </td>
+                                @if (esAdmin)
+                                {
+                                    <td class="py-2.5 px-3 text-right font-mono tabular-nums">
+                                        <div class="font-bold text-on-surface">C$ @item.TarifaReferenciaNio.ToString("N2")</div>
+                                        <div class="text-[10px] text-outline">@item.CentroCostoCodigo</div>
+                                    </td>
+                                }
+                                <td class="py-2.5 px-3 text-center">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(item.Activo ? "bg-emerald-100 text-emerald-800" : "bg-surface-container-high text-outline")">
+                                        @(item.Activo ? "Activa" : "Inactiva")
+                                    </span>
+                                </td>
+                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        <button type="button" onclick="editarLabor(this)"
+                                                data-id="@item.Id"
+                                                data-codigo="@item.Codigo"
+                                                data-nombre="@item.Nombre"
+                                                data-tipo="@item.TipoRegistro"
+                                                data-categoria="@item.Categoria"
+                                                data-etapa="@item.EtapaSugerida"
+                                                data-galpon="@item.GalponSugerido"
+                                                data-duracion="@item.DuracionSugerida"
+                                                data-tarifa="@item.TarifaReferenciaNio.ToString("0.00", inv)"
+                                                data-cc="@item.CentroCostoCodigo"
+                                                data-rol="@item.RolSugerido"
+                                                data-req="@(item.RequiereInsumo ? "true" : "false")"
+                                                data-orden="@item.Orden"
+                                                class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                            Editar
+                                        </button>
+                                        <form method="post" asp-page-handler="ToggleLabor" class="inline">
+                                            <input type="hidden" name="id" value="@item.Id" />
+                                            <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
+                                                @(item.Activo ? "Pausar" : "Activar")
+                                            </button>
+                                        </form>
+                                        <form method="post" asp-page-handler="EliminarLabor" class="inline"
+                                              onsubmit="return confirm('¿Eliminar permanentemente la labor @item.Codigo del catálogo?');">
+                                            <input type="hidden" name="id" value="@item.Id" />
+                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: HORARIOS, TURNOS, TOMAS DE ALIMENTO & DOSIS IA -->
+    <!-- ===================================================================== -->
+    <div id="tab-panel-horarios" class="tab-cat-panel space-y-4 @(tab == "horarios" ? "" : "hidden")">
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+            <div class="p-4 border-b border-outline-variant flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="setFiltroHorario('')" class="filtro-horario-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-primary text-on-primary">Todos</button>
+                    <button type="button" onclick="setFiltroHorario('TURNO_JORNADA')" class="filtro-horario-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Turnos Jornada</button>
+                    <button type="button" onclick="setFiltroHorario('TOMA_ALIMENTO')" class="filtro-horario-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Tomas Alimento</button>
+                    <button type="button" onclick="setFiltroHorario('DOSIS_IA')" class="filtro-horario-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Dosis IA</button>
+                    <button type="button" onclick="setFiltroHorario('PLANTILLA_AGENDA')" class="filtro-horario-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Plantillas Agenda</button>
+                </div>
+                <button type="button" onclick="abrirModalHorario()"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                    <span class="material-symbols-outlined text-[16px]">add</span>
+                    <span>Nuevo Horario / Turno</span>
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                            <th class="py-2.5 px-3">Ord.</th>
+                            <th class="py-2.5 px-3">Código &amp; Nombre</th>
+                            <th class="py-2.5 px-3">Tipo Horario</th>
+                            <th class="py-2.5 px-3">Franja Horaria</th>
+                            <th class="py-2.5 px-3">Categoría / Etapa</th>
+                            <th class="py-2.5 px-3">Rol / Prioridad</th>
+                            <th class="py-2.5 px-3 text-center">Estado</th>
+                            <th class="py-2.5 px-4 text-right">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-surface-container">
+                        @foreach (var h in Model.Data.Horarios)
+                        {
+                            <tr class="fila-horario hover:bg-surface-container-low/40 @(!h.Activo ? "opacity-60" : "")" data-tipo="@h.TipoHorario">
+                                <td class="py-2.5 px-3 font-mono text-outline">@h.Orden</td>
+                                <td class="py-2.5 px-3">
+                                    <div class="font-bold text-on-surface">@h.Nombre</div>
+                                    <div class="font-mono text-[10px] text-primary">@h.Codigo</div>
+                                    @if (!string.IsNullOrWhiteSpace(h.Descripcion))
+                                    {
+                                        <div class="text-[10px] text-outline max-w-xs truncate">@h.Descripcion</div>
+                                    }
+                                </td>
+                                <td class="py-2.5 px-3">
+                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-surface-container-high text-on-surface">@h.TipoHorario</span>
+                                </td>
+                                <td class="py-2.5 px-3 font-mono font-bold text-on-surface whitespace-nowrap">
+                                    @h.HoraInicio @(string.IsNullOrWhiteSpace(h.HoraFin) ? "" : $"– {h.HoraFin}")
+                                </td>
+                                <td class="py-2.5 px-3 text-[11px] text-on-surface-variant">
+                                    <div>@(string.IsNullOrWhiteSpace(h.CategoriaActividad) ? "—" : h.CategoriaActividad)</div>
+                                    <div class="text-[10px] text-outline">@(string.IsNullOrWhiteSpace(h.EtapaAplicable) ? "Todas" : h.EtapaAplicable)</div>
+                                </td>
+                                <td class="py-2.5 px-3 text-[11px]">
+                                    <div class="font-semibold">@h.RolResponsable</div>
+                                    <div class="text-[10px] text-outline">Prioridad: @h.PrioridadDefault</div>
+                                </td>
+                                <td class="py-2.5 px-3 text-center">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(h.Activo ? "bg-emerald-100 text-emerald-800" : "bg-surface-container-high text-outline")">
+                                        @(h.Activo ? "Activo" : "Inactivo")
+                                    </span>
+                                </td>
+                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        <button type="button" onclick="editarHorario(this)"
+                                                data-id="@h.Id"
+                                                data-codigo="@h.Codigo"
+                                                data-nombre="@h.Nombre"
+                                                data-tipo="@h.TipoHorario"
+                                                data-inicio="@h.HoraInicio"
+                                                data-fin="@h.HoraFin"
+                                                data-cat="@h.CategoriaActividad"
+                                                data-etapa="@h.EtapaAplicable"
+                                                data-rol="@h.RolResponsable"
+                                                data-prio="@h.PrioridadDefault"
+                                                data-desc="@h.Descripcion"
+                                                data-orden="@h.Orden"
+                                                class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                            Editar
+                                        </button>
+                                        <form method="post" asp-page-handler="ToggleHorario" class="inline">
+                                            <input type="hidden" name="id" value="@h.Id" />
+                                            <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
+                                                @(h.Activo ? "Pausar" : "Activar")
+                                            </button>
+                                        </form>
+                                        <form method="post" asp-page-handler="EliminarHorario" class="inline"
+                                              onsubmit="return confirm('¿Eliminar permanentemente el horario @h.Codigo?');">
+                                            <input type="hidden" name="id" value="@h.Id" />
+                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 3: CATÁLOGO CLÍNICO & PROTOCOLOS SANITARIOS -->
+    <!-- ===================================================================== -->
+    <div id="tab-panel-clinico" class="tab-cat-panel space-y-6 @(tab == "clinico" ? "" : "hidden")">
+        <!-- 3A. Catálogo Clínico Sanitario -->
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+            <div class="p-4 border-b border-outline-variant flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" onclick="setFiltroClinico('')" class="filtro-clinico-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-primary text-on-primary">Todos</button>
+                    <button type="button" onclick="setFiltroClinico('DIAGNOSTICO_CLINICO')" class="filtro-clinico-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Diagnósticos</button>
+                    <button type="button" onclick="setFiltroClinico('CAUSA_MORTALIDAD')" class="filtro-clinico-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Causas Mortalidad</button>
+                    <button type="button" onclick="setFiltroClinico('VIA_ADMINISTRACION')" class="filtro-clinico-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Vías Admin.</button>
+                    <button type="button" onclick="setFiltroClinico('TECNICA_IA')" class="filtro-clinico-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Técnicas IA</button>
+                    <button type="button" onclick="setFiltroClinico('ETAPA_ZOOTECNICA')" class="filtro-clinico-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Etapas Zootécnicas</button>
+                </div>
+                <button type="button" onclick="abrirModalClinico()"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-bold hover:bg-teal-800 transition">
+                    <span class="material-symbols-outlined text-[16px]">add</span>
+                    <span>Nuevo Ítem Clínico</span>
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                            <th class="py-2.5 px-3">Ord.</th>
+                            <th class="py-2.5 px-3">Código &amp; Nombre</th>
+                            <th class="py-2.5 px-3">Tipo de Catálogo</th>
+                            <th class="py-2.5 px-3">Subcategoría / Valor Técnico</th>
+                            <th class="py-2.5 px-3 text-center">Retiro (días)</th>
+                            <th class="py-2.5 px-3 text-center">Estado</th>
+                            <th class="py-2.5 px-4 text-right">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-surface-container">
+                        @foreach (var c in Model.Data.Clinicos)
+                        {
+                            <tr class="fila-clinico hover:bg-surface-container-low/40 @(!c.Activo ? "opacity-60" : "")" data-tipo="@c.TipoCatalogo">
+                                <td class="py-2.5 px-3 font-mono text-outline">@c.Orden</td>
+                                <td class="py-2.5 px-3">
+                                    <div class="font-bold text-on-surface">@c.Nombre</div>
+                                    <div class="font-mono text-[10px] text-primary">@c.Codigo</div>
+                                </td>
+                                <td class="py-2.5 px-3">
+                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-teal-50 text-teal-900 border border-teal-200">@c.TipoCatalogo</span>
+                                </td>
+                                <td class="py-2.5 px-3 text-[11px] text-on-surface-variant font-mono">@(string.IsNullOrWhiteSpace(c.Subcategoria) ? "—" : c.Subcategoria)</td>
+                                <td class="py-2.5 px-3 text-center font-mono font-bold">@c.DiasRetiroReferencia d</td>
+                                <td class="py-2.5 px-3 text-center">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(c.Activo ? "bg-emerald-100 text-emerald-800" : "bg-surface-container-high text-outline")">
+                                        @(c.Activo ? "Activo" : "Inactivo")
+                                    </span>
+                                </td>
+                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        <button type="button" onclick="editarClinico(this)"
+                                                data-id="@c.Id"
+                                                data-codigo="@c.Codigo"
+                                                data-tipo="@c.TipoCatalogo"
+                                                data-nombre="@c.Nombre"
+                                                data-subcat="@c.Subcategoria"
+                                                data-retiro="@c.DiasRetiroReferencia"
+                                                data-orden="@c.Orden"
+                                                class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                            Editar
+                                        </button>
+                                        <form method="post" asp-page-handler="ToggleClinico" class="inline">
+                                            <input type="hidden" name="id" value="@c.Id" />
+                                            <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
+                                                @(c.Activo ? "Pausar" : "Activar")
+                                            </button>
+                                        </form>
+                                        <form method="post" asp-page-handler="EliminarClinico" class="inline"
+                                              onsubmit="return confirm('¿Eliminar permanentemente @c.Codigo del catálogo clínico?');">
+                                            <input type="hidden" name="id" value="@c.Id" />
+                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 3B. Protocolos Sanitarios / Plan Vacunal -->
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+            <div class="p-4 border-b border-outline-variant flex items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-bold font-headline text-on-surface">Protocolos Sanitarios y Plan Vacunal Oficial</h2>
+                    <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">protocolos_sanitarios</code> por día de vida y etapa</p>
+                </div>
+                <button type="button" onclick="abrirModalProtocolo()"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                    <span class="material-symbols-outlined text-[16px]">vaccines</span>
+                    <span>Nuevo Protocolo</span>
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                            <th class="py-2.5 px-3">Día Vida</th>
+                            <th class="py-2.5 px-3">Código &amp; Nombre</th>
+                            <th class="py-2.5 px-3">Etapa</th>
+                            <th class="py-2.5 px-3">Biológico / Fármaco</th>
+                            <th class="py-2.5 px-3">Dosis &amp; Vía</th>
+                            <th class="py-2.5 px-4 text-right">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-surface-container">
+                        @foreach (var p in Model.Data.Protocolos)
+                        {
+                            <tr class="hover:bg-surface-container-low/40">
+                                <td class="py-2.5 px-3 font-mono font-bold text-primary">Día @p.DiaVidaAplicacion</td>
+                                <td class="py-2.5 px-3">
+                                    <div class="font-bold text-on-surface">@p.Nombre</div>
+                                    <div class="font-mono text-[10px] text-outline">@p.CodigoPlan</div>
+                                </td>
+                                <td class="py-2.5 px-3">@p.EtapaAplicacion</td>
+                                <td class="py-2.5 px-3 font-medium">@p.TipoBiologico</td>
+                                <td class="py-2.5 px-3 text-[11px]">
+                                    <div class="font-bold text-teal-800">@p.DosisRecomendada</div>
+                                    <div class="text-outline">@p.ViaAdministracion</div>
+                                </td>
+                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        <button type="button" onclick="editarProtocolo(this)"
+                                                data-id="@p.Id"
+                                                data-codigo="@p.CodigoPlan"
+                                                data-nombre="@p.Nombre"
+                                                data-etapa="@p.EtapaAplicacion"
+                                                data-dia="@p.DiaVidaAplicacion"
+                                                data-biologico="@p.TipoBiologico"
+                                                data-dosis="@p.DosisRecomendada"
+                                                data-via="@p.ViaAdministracion"
+                                                class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                            Editar
+                                        </button>
+                                        <form method="post" asp-page-handler="EliminarProtocolo" class="inline"
+                                              onsubmit="return confirm('¿Eliminar el protocolo sanitario @p.CodigoPlan?');">
+                                            <input type="hidden" name="id" value="@p.Id" />
+                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 4: SILOS / DEPÓSITOS & CATEGORÍAS DE INSUMOS -->
+    <!-- ===================================================================== -->
+    <div id="tab-panel-silos" class="tab-cat-panel space-y-6 @(tab == "silos" ? "" : "hidden")">
+        @if (!esAdmin)
+        {
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium flex items-center gap-2">
+                <span class="material-symbols-outlined text-[18px]">lock</span>
+                <span>Consulta técnica: la creación y edición de Silos y Categorías de Inventario está reservada para el rol Administrador.</span>
+            </div>
+        }
+
+        <!-- 4A. Silos y Depósitos -->
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+            <div class="p-4 border-b border-outline-variant flex items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-bold font-headline text-on-surface">Silos y Depósitos de Alimento</h2>
+                    <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">silos_depositos</code> sincronizada con Kardex y App Móvil</p>
+                </div>
+                @if (esAdmin)
+                {
+                    <button type="button" onclick="abrirModalSilo()"
+                            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                        <span class="material-symbols-outlined text-[16px]">add</span>
+                        <span>Nuevo Silo</span>
+                    </button>
+                }
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                            <th class="py-2.5 px-4">Código &amp; Nombre</th>
+                            <th class="py-2.5 px-3">Insumo Principal &amp; Sistema</th>
+                            <th class="py-2.5 px-4">Nivel Actual / Capacidad</th>
+                            <th class="py-2.5 px-3 text-center">Estado Sensor</th>
+                            @if (esAdmin)
+                            {
+                                <th class="py-2.5 px-4 text-right">Acciones</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-surface-container">
+                        @foreach (var s in Model.Data.Silos)
+                        {
+                            var pct = Math.Clamp((int)Math.Round(s.Porcentaje), 0, 100);
+                            <tr class="hover:bg-surface-container-low/40">
+                                <td class="py-3 px-4">
+                                    <div class="font-bold text-on-surface">@s.Nombre</div>
+                                    <div class="font-mono text-[10px] text-primary">@s.Codigo</div>
+                                </td>
+                                <td class="py-3 px-3">
+                                    <div class="font-semibold text-on-surface">@s.TipoInsumoPrincipal</div>
+                                    <div class="text-[10px] text-outline">@s.SistemaDispensador</div>
+                                </td>
+                                <td class="py-3 px-4">
+                                    <div class="flex items-center justify-between text-[11px] font-mono mb-1">
+                                        <span><strong>@s.NivelActualKg.ToString("N0")</strong> / @s.CapacidadMaximaKg.ToString("N0") kg</span>
+                                        <span class="font-bold text-primary">@s.Porcentaje.ToString("N1")%</span>
+                                    </div>
+                                    <div class="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                                        <div class="h-full bg-primary rounded-full" style="width: @pct%"></div>
+                                    </div>
+                                </td>
+                                <td class="py-3 px-3 text-center">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(s.EstadoSensor == "online" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900")">
+                                        @s.EstadoSensor
+                                    </span>
+                                </td>
+                                @if (esAdmin)
+                                {
+                                    <td class="py-3 px-4 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button" onclick="editarSilo(this)"
+                                                    data-id="@s.Id"
+                                                    data-codigo="@s.Codigo"
+                                                    data-nombre="@s.Nombre"
+                                                    data-cap="@s.CapacidadMaximaKg.ToString("0.00", inv)"
+                                                    data-niv="@s.NivelActualKg.ToString("0.00", inv)"
+                                                    data-insumo="@s.TipoInsumoPrincipal"
+                                                    data-dispensador="@s.SistemaDispensador"
+                                                    data-sensor="@s.EstadoSensor"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
+                                            </button>
+                                            <form method="post" asp-page-handler="EliminarSilo" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar el silo @s.Codigo?');">
+                                                <input type="hidden" name="id" value="@s.Id" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 4B. Categorías de Insumos -->
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+            <div class="p-4 border-b border-outline-variant flex items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-bold font-headline text-on-surface">Categorías de Inventario &amp; Insumos</h2>
+                    <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">categorias_insumos</code> (Nota: código <code class="font-mono">MED</code> filtra medicamentos para Veterinario)</p>
+                </div>
+                @if (esAdmin)
+                {
+                    <button type="button" onclick="abrirModalCategoria()"
+                            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                        <span class="material-symbols-outlined text-[16px]">add</span>
+                        <span>Nueva Categoría</span>
+                    </button>
+                }
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                            <th class="py-2.5 px-4">Código</th>
+                            <th class="py-2.5 px-4">Nombre de Categoría</th>
+                            <th class="py-2.5 px-4">Descripción</th>
+                            @if (esAdmin)
+                            {
+                                <th class="py-2.5 px-4 text-right">Acciones</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-surface-container">
+                        @foreach (var cat in Model.Data.CategoriasInsumo)
+                        {
+                            <tr class="hover:bg-surface-container-low/40">
+                                <td class="py-2.5 px-4 font-mono font-bold text-primary">@cat.Codigo</td>
+                                <td class="py-2.5 px-4 font-bold text-on-surface">@cat.Nombre</td>
+                                <td class="py-2.5 px-4 text-on-surface-variant">@cat.Descripcion</td>
+                                @if (esAdmin)
+                                {
+                                    <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button" onclick="editarCategoria(this)"
+                                                    data-id="@cat.Id"
+                                                    data-codigo="@cat.Codigo"
+                                                    data-nombre="@cat.Nombre"
+                                                    data-desc="@cat.Descripcion"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
+                                            </button>
+                                            <form method="post" asp-page-handler="EliminarCategoria" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar la categoría @cat.Codigo?');">
+                                                <input type="hidden" name="id" value="@cat.Id" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 5: LÍNEAS GENÉTICAS, CENTROS DE COSTO & GRANJA -->
+    <!-- ===================================================================== -->
+    <div id="tab-panel-estructura" class="tab-cat-panel space-y-6 @(tab == "estructura" ? "" : "hidden")">
+        <!-- 5A. Líneas Genéticas -->
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+            <div class="p-4 border-b border-outline-variant flex items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-bold font-headline text-on-surface">Líneas Genéticas Porcinas</h2>
+                    <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">lineas_geneticas</code> usada en Lotes, Cerdas Reproductoras, Verracos y App Móvil</p>
+                </div>
+                <button type="button" onclick="abrirModalLineaGenetica()"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                    <span class="material-symbols-outlined text-[16px]">add</span>
+                    <span>Nueva Línea Genética</span>
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                            <th class="py-2.5 px-4">Línea &amp; Casa Genética</th>
+                            <th class="py-2.5 px-3 text-center">Potencial GMD</th>
+                            <th class="py-2.5 px-3 text-center">FCR Objetivo</th>
+                            <th class="py-2.5 px-3 text-center">Prolificidad Obj.</th>
+                            <th class="py-2.5 px-4">Descripción</th>
+                            <th class="py-2.5 px-4 text-right">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-surface-container">
+                        @foreach (var lg in Model.Data.LineasGeneticas)
+                        {
+                            <tr class="hover:bg-surface-container-low/40">
+                                <td class="py-2.5 px-4">
+                                    <div class="font-bold text-on-surface">@lg.Nombre</div>
+                                    <div class="text-[11px] text-primary font-semibold">@lg.CasaGenetica</div>
+                                </td>
+                                <td class="py-2.5 px-3 text-center font-mono font-bold">@lg.PotencialGmdGDia g/d</td>
+                                <td class="py-2.5 px-3 text-center font-mono">@lg.FcrTeoricoObjetivo.ToString("N2")</td>
+                                <td class="py-2.5 px-3 text-center font-mono">@lg.ProlificidadObjetivoNacVivos.ToString("N1") NV</td>
+                                <td class="py-2.5 px-4 text-on-surface-variant max-w-xs truncate">@(string.IsNullOrWhiteSpace(lg.Descripcion) ? "—" : lg.Descripcion)</td>
+                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        <button type="button" onclick="editarLineaGenetica(this)"
+                                                data-id="@lg.Id"
+                                                data-nombre="@lg.Nombre"
+                                                data-casa="@lg.CasaGenetica"
+                                                data-gmd="@lg.PotencialGmdGDia"
+                                                data-fcr="@lg.FcrTeoricoObjetivo.ToString("0.00", inv)"
+                                                data-prol="@lg.ProlificidadObjetivoNacVivos.ToString("0.00", inv)"
+                                                data-desc="@lg.Descripcion"
+                                                class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                            Editar
+                                        </button>
+                                        <form method="post" asp-page-handler="EliminarLineaGenetica" class="inline"
+                                              onsubmit="return confirm('¿Eliminar la línea genética @lg.Nombre?');">
+                                            <input type="hidden" name="id" value="@lg.Id" />
+                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        @if (esAdmin)
+        {
+            <!-- 5B. Centros de Costo (Solo Admin) -->
+            <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+                <div class="p-4 border-b border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h2 class="text-sm font-bold font-headline text-on-surface">Centros de Costo Presupuestales</h2>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(Math.Abs(sumaPesosCc - 100m) < 0.01m ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900")">
+                                Suma de pesos: @sumaPesosCc.ToString("N1")%
+                            </span>
+                        </div>
+                        <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">centros_costo</code> (Solo Administrador)</p>
+                    </div>
+                    <button type="button" onclick="abrirModalCentroCosto()"
+                            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                        <span class="material-symbols-outlined text-[16px]">add</span>
+                        <span>Nuevo Centro de Costo</span>
+                    </button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                                <th class="py-2.5 px-4">Código</th>
+                                <th class="py-2.5 px-4">Nombre del Centro de Costo</th>
+                                <th class="py-2.5 px-4 text-right">Peso Presupuestal (%)</th>
+                                <th class="py-2.5 px-4 text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-surface-container">
+                            @foreach (var cc in Model.Data.CentrosCosto)
+                            {
+                                <tr class="hover:bg-surface-container-low/40">
+                                    <td class="py-2.5 px-4 font-mono font-bold text-primary">@cc.Codigo</td>
+                                    <td class="py-2.5 px-4 font-bold text-on-surface">@cc.Nombre</td>
+                                    <td class="py-2.5 px-4 text-right font-mono font-bold">@cc.PorcentajePesoPresupuestal.ToString("N1")%</td>
+                                    <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button" onclick="editarCentroCosto(this)"
+                                                    data-id="@cc.Id"
+                                                    data-codigo="@cc.Codigo"
+                                                    data-nombre="@cc.Nombre"
+                                                    data-peso="@cc.PorcentajePesoPresupuestal.ToString("0.00", inv)"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
+                                            </button>
+                                            <form method="post" asp-page-handler="EliminarCentroCosto" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar el centro de costo @cc.Codigo?');">
+                                                <input type="hidden" name="id" value="@cc.Id" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 5C. Perfil de la Granja (granjas) -->
+            @if (Model.Data.Granja != null)
+            {
+                var gr = Model.Data.Granja;
+                <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-2xs">
+                    <div class="flex items-center gap-2 pb-3 border-b border-outline-variant mb-4">
+                        <span class="material-symbols-outlined text-primary text-[20px]">home_work</span>
+                        <div>
+                            <h2 class="text-sm font-bold font-headline text-on-surface">Perfil Maestro de la Granja</h2>
+                            <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">granjas</code> (Solo Administrador)</p>
+                        </div>
+                    </div>
+                    <form method="post" asp-page-handler="GuardarGranja" class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                        <input type="hidden" name="Id" value="@gr.Id" />
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Código Granja *</label>
+                            <input type="text" name="Codigo" value="@gr.Codigo" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block font-bold text-on-surface mb-1">Nombre Oficial *</label>
+                            <input type="text" name="Nombre" value="@gr.Nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block font-bold text-on-surface mb-1">Ubicación</label>
+                            <input type="text" name="Ubicacion" value="@gr.Ubicacion" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Capacidad Total Cabezas *</label>
+                            <input type="number" name="CapacidadTotalCabezas" min="1" value="@gr.CapacidadTotalCabezas" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Superficie (Hectáreas)</label>
+                            <input type="number" step="0.01" min="0" name="SuperficieHectareas" value="@gr.SuperficieHectareas.ToString("0.00", inv)" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block font-bold text-on-surface mb-1">Estatus Sanitario Nacional / Certificación</label>
+                            <input type="text" name="EstatusSanitarioNacional" value="@gr.EstatusSanitarioNacional" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+                        </div>
+                        <div class="md:col-span-3 flex justify-end pt-2">
+                            <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-[16px]">save</span>
+                                <span>Guardar Datos de Granja</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODALES CRUD CATÁLOGOS MAESTROS -->
+<!-- ========================================================================= -->
+
+<!-- MODAL 1: LABOR / CONCEPTO -->
+<div id="modal-labor" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 my-auto space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-labor-titulo" class="font-headline font-bold text-base text-on-surface">Nueva Labor / Concepto</h3>
+            <button type="button" onclick="cerrarModalCat('modal-labor')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarLabor" class="space-y-3 text-xs">
+            <input type="hidden" name="Id" id="labor-id" />
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Código *</label>
+                    <input type="text" name="Codigo" id="labor-codigo" required placeholder="LAB-NUEVA" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="block font-bold mb-1">Nombre de Labor / Concepto *</label>
+                    <input type="text" name="Nombre" id="labor-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Tipo Registro</label>
+                    <select name="TipoRegistro" id="labor-tipo" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        <option value="LABOR_CAMPO">LABOR_CAMPO</option>
+                        @if (esAdmin)
+                        {
+                            <option value="GASTO_OPERATIVO">GASTO_OPERATIVO</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Categoría *</label>
+                    <select name="Categoria" id="labor-categoria" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        <option value="Manejo">Manejo</option>
+                        <option value="Bioseguridad">Bioseguridad</option>
+                        <option value="Alimentación">Alimentación</option>
+                        <option value="Sanidad">Sanidad</option>
+                        <option value="Maternidad">Maternidad</option>
+                        <option value="Reproducción">Reproducción</option>
+                        <option value="Mantenimiento">Mantenimiento</option>
+                        @if (esAdmin)
+                        {
+                            <option value="Mano de Obra">Mano de Obra</option>
+                            <option value="Sanidad/Limpieza">Sanidad/Limpieza</option>
+                            <option value="Combustible/Agua">Combustible/Agua</option>
+                            <option value="Transporte">Transporte</option>
+                            <option value="Servicios">Servicios</option>
+                            <option value="Otros">Otros</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Rol Sugerido</label>
+                    <select name="RolSugerido" id="labor-rol" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        <option value="Operario">Operario</option>
+                        <option value="Veterinario">Veterinario</option>
+                        <option value="Administrador">Administrador</option>
+                    </select>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Etapa Sugerida</label>
+                    <select name="EtapaSugerida" id="labor-etapa" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        <option value="Todas">Todas</option>
+                        <option value="Maternidad">Maternidad</option>
+                        <option value="Precebo">Precebo</option>
+                        <option value="Crecimiento">Crecimiento</option>
+                        <option value="Engorde">Engorde</option>
+                        <option value="Gestación">Gestación</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Galpón Sugerido</label>
+                    <select name="GalponSugerido" id="labor-galpon" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono">
+                        <option value="">General</option>
+                        @foreach (var g in Model.Data.GalponesOpciones)
+                        {
+                            <option value="@g.Codigo">@g.Codigo — @g.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Duración Sugerida</label>
+                    <input type="text" name="DuracionSugerida" id="labor-duracion" placeholder="ej: Medio día (4h)" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                @if (esAdmin)
+                {
+                    <div>
+                        <label class="block font-bold mb-1">Tarifa Ref. (C$ NIO)</label>
+                        <input type="number" step="0.01" min="0" name="TarifaReferenciaNio" id="labor-tarifa" value="0.00" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                    </div>
+                    <div>
+                        <label class="block font-bold mb-1">Centro de Costo</label>
+                        <select name="CentroCostoCodigo" id="labor-cc" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono">
+                            <option value="">Automático según categoría</option>
+                            @foreach (var cc in Model.Data.CentrosCosto)
+                            {
+                                <option value="@cc.Codigo">@cc.Codigo — @cc.Nombre</option>
+                            }
+                        </select>
+                    </div>
+                }
+                <div>
+                    <label class="block font-bold mb-1">Orden</label>
+                    <input type="number" min="1" name="Orden" id="labor-orden" value="100" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+            </div>
+            <label class="flex items-center gap-2 font-semibold cursor-pointer">
+                <input type="checkbox" name="RequiereInsumo" id="labor-req" value="true" class="w-4 h-4 rounded text-primary" />
+                <span>¿Esta labor requiere consumo de insumo/desinfectante?</span>
+            </label>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalCat('modal-labor')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 2: HORARIO / TURNO -->
+<div id="modal-horario" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 my-auto space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-horario-titulo" class="font-headline font-bold text-base text-on-surface">Nuevo Horario / Turno</h3>
+            <button type="button" onclick="cerrarModalCat('modal-horario')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarHorario" class="space-y-3 text-xs">
+            <input type="hidden" name="Id" id="hor-id" />
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Código *</label>
+                    <input type="text" name="Codigo" id="hor-codigo" required placeholder="TUR-ESP" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="block font-bold mb-1">Nombre Descriptivo *</label>
+                    <input type="text" name="Nombre" id="hor-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Tipo Horario *</label>
+                    <select name="TipoHorario" id="hor-tipo" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        <option value="TURNO_JORNADA">TURNO_JORNADA</option>
+                        <option value="TOMA_ALIMENTO">TOMA_ALIMENTO</option>
+                        <option value="DOSIS_IA">DOSIS_IA</option>
+                        <option value="PLANTILLA_AGENDA">PLANTILLA_AGENDA</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Hora Inicio *</label>
+                    <input type="time" name="HoraInicio" id="hor-inicio" value="07:00" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Hora Fin</label>
+                    <input type="time" name="HoraFin" id="hor-fin" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Categoría Actividad</label>
+                    <select name="CategoriaActividad" id="hor-cat" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        <option value="Manejo">Manejo</option>
+                        <option value="Alimentacion">Alimentación</option>
+                        <option value="Sanidad">Sanidad</option>
+                        <option value="Reproduccion">Reproducción</option>
+                        <option value="Bioseguridad">Bioseguridad</option>
+                        <option value="Mantenimiento">Mantenimiento</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Etapa Aplicable</label>
+                    <select name="EtapaAplicable" id="hor-etapa" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        <option value="Todas">Todas</option>
+                        <option value="Maternidad">Maternidad</option>
+                        <option value="Precebo">Precebo</option>
+                        <option value="Crecimiento">Crecimiento</option>
+                        <option value="Engorde">Engorde</option>
+                        <option value="Gestación">Gestación</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Rol Responsable</label>
+                    <select name="RolResponsable" id="hor-rol" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        <option value="Operario">Operario</option>
+                        <option value="Veterinario">Veterinario</option>
+                        <option value="Administrador">Administrador</option>
+                    </select>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Prioridad Predeterminada</label>
+                    <select name="PrioridadDefault" id="hor-prio" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        <option value="Baja">Baja</option>
+                        <option value="Media">Media</option>
+                        <option value="Alta">Alta</option>
+                        <option value="Urgente">Urgente</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Orden</label>
+                    <input type="number" min="1" name="Orden" id="hor-orden" value="100" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Descripción / Protocolo</label>
+                <input type="text" name="Descripcion" id="hor-desc" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalCat('modal-horario')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 3: CLÍNICO -->
+<div id="modal-clinico" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-clinico-titulo" class="font-headline font-bold text-base text-on-surface">Nuevo Ítem Clínico</h3>
+            <button type="button" onclick="cerrarModalCat('modal-clinico')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarClinico" class="space-y-3 text-xs">
+            <input type="hidden" name="Id" id="cli-id" />
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Código *</label>
+                    <input type="text" name="Codigo" id="cli-codigo" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Tipo Catálogo *</label>
+                    <select name="TipoCatalogo" id="cli-tipo" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        <option value="DIAGNOSTICO_CLINICO">DIAGNOSTICO_CLINICO</option>
+                        <option value="CAUSA_MORTALIDAD">CAUSA_MORTALIDAD</option>
+                        <option value="VIA_ADMINISTRACION">VIA_ADMINISTRACION</option>
+                        <option value="TECNICA_IA">TECNICA_IA</option>
+                        <option value="ETAPA_ZOOTECNICA">ETAPA_ZOOTECNICA</option>
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Nombre *</label>
+                <input type="text" name="Nombre" id="cli-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+                <div class="col-span-1">
+                    <label class="block font-bold mb-1">Subcategoría / Clave</label>
+                    <input type="text" name="Subcategoria" id="cli-subcat" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Días Retiro Ref.</label>
+                    <input type="number" min="0" name="DiasRetiroReferencia" id="cli-retiro" value="0" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Orden</label>
+                    <input type="number" min="1" name="Orden" id="cli-orden" value="100" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalCat('modal-clinico')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-teal-700 text-white font-bold hover:bg-teal-800">Guardar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 4: PROTOCOLO SANITARIO -->
+<div id="modal-protocolo" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-protocolo-titulo" class="font-headline font-bold text-base text-on-surface">Nuevo Protocolo Sanitario</h3>
+            <button type="button" onclick="cerrarModalCat('modal-protocolo')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarProtocolo" class="space-y-3 text-xs">
+            <input type="hidden" name="Id" id="prot-id" />
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Código Plan *</label>
+                    <input type="text" name="CodigoPlan" id="prot-codigo" required placeholder="PROT-D90" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+                <div class="col-span-2">
+                    <label class="block font-bold mb-1">Nombre Protocolo *</label>
+                    <input type="text" name="Nombre" id="prot-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Etapa Aplicación *</label>
+                    <select name="EtapaAplicacion" id="prot-etapa" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        <option value="Maternidad">Maternidad</option>
+                        <option value="Precebo">Precebo</option>
+                        <option value="Crecimiento">Crecimiento</option>
+                        <option value="Engorde">Engorde</option>
+                        <option value="Gestación">Gestación</option>
+                        <option value="Reemplazo">Reemplazo</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Día de Vida *</label>
+                    <input type="number" min="0" name="DiaVidaAplicacion" id="prot-dia" value="21" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Tipo Biológico / Vacuna *</label>
+                <input type="text" name="TipoBiologico" id="prot-biologico" required class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Dosis Recomendada *</label>
+                    <input type="text" name="DosisRecomendada" id="prot-dosis" required placeholder="2.0 ml" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Vía Administración *</label>
+                    <input type="text" name="ViaAdministracion" id="prot-via" required placeholder="Intramuscular" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalCat('modal-protocolo')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 5: SILO -->
+<div id="modal-silo" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-silo-titulo" class="font-headline font-bold text-base text-on-surface">Nuevo Silo / Depósito</h3>
+            <button type="button" onclick="cerrarModalCat('modal-silo')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarSilo" class="space-y-3 text-xs">
+            <input type="hidden" name="Id" id="silo-id" />
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Código *</label>
+                    <input type="text" name="Codigo" id="silo-codigo" required placeholder="SILO-C1" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+                <div class="col-span-2">
+                    <label class="block font-bold mb-1">Nombre del Silo *</label>
+                    <input type="text" name="Nombre" id="silo-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Capacidad Máxima (kg) *</label>
+                    <input type="number" step="0.01" min="1" name="CapacidadMaximaKg" id="silo-cap" value="25000.00" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Nivel Actual (kg) *</label>
+                    <input type="number" step="0.01" min="0" name="NivelActualKg" id="silo-niv" value="0.00" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Insumo Principal</label>
+                    <input type="text" name="TipoInsumoPrincipal" id="silo-insumo" placeholder="Sin asignar" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Estado Sensor</label>
+                    <select name="EstadoSensor" id="silo-sensor" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        <option value="online">online</option>
+                        <option value="mantenimiento">mantenimiento</option>
+                        <option value="offline">offline</option>
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Sistema Dispensador</label>
+                <input type="text" name="SistemaDispensador" id="silo-dispensador" value="Auger Sinfín Automatizado" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalCat('modal-silo')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 6: CATEGORÍA INSUMO -->
+<div id="modal-categoria" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="w-full max-w-md bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-categoria-titulo" class="font-headline font-bold text-base text-on-surface">Nueva Categoría de Insumo</h3>
+            <button type="button" onclick="cerrarModalCat('modal-categoria')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarCategoria" class="space-y-3 text-xs">
+            <input type="hidden" name="Id" id="cat-id" />
+            <div>
+                <label class="block font-bold mb-1">Código *</label>
+                <input type="text" name="Codigo" id="cat-codigo" required placeholder="SUP" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Nombre *</label>
+                <input type="text" name="Nombre" id="cat-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Descripción</label>
+                <textarea name="Descripcion" id="cat-desc" rows="2" class="w-full px-3 py-2 rounded-xl border border-outline-variant"></textarea>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalCat('modal-categoria')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 7: CENTRO DE COSTO -->
+<div id="modal-cc" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="w-full max-w-md bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-cc-titulo" class="font-headline font-bold text-base text-on-surface">Nuevo Centro de Costo</h3>
+            <button type="button" onclick="cerrarModalCat('modal-cc')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarCentroCosto" class="space-y-3 text-xs">
+            <input type="hidden" name="Id" id="cc-id" />
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Código *</label>
+                    <input type="text" name="Codigo" id="cc-codigo" required placeholder="CC-GEN" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Peso Presupuestal (%)</label>
+                    <input type="number" step="0.01" min="0" max="100" name="PorcentajePesoPresupuestal" id="cc-peso" value="0.00" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Nombre *</label>
+                <input type="text" name="Nombre" id="cc-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalCat('modal-cc')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 8: LÍNEA GENÉTICA -->
+<div id="modal-genetica" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-gen-titulo" class="font-headline font-bold text-base text-on-surface">Nueva Línea Genética</h3>
+            <button type="button" onclick="cerrarModalCat('modal-genetica')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarLineaGenetica" class="space-y-3 text-xs">
+            <input type="hidden" name="Id" id="gen-id" />
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Nombre de Línea *</label>
+                    <input type="text" name="Nombre" id="gen-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Casa Genética *</label>
+                    <input type="text" name="CasaGenetica" id="gen-casa" required class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">GMD Obj. (g/día)</label>
+                    <input type="number" min="0" name="PotencialGmdGDia" id="gen-gmd" value="980" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">FCR Objetivo</label>
+                    <input type="number" step="0.01" min="0" name="FcrTeoricoObjetivo" id="gen-fcr" value="2.38" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Prolificidad (NV)</label>
+                    <input type="number" step="0.01" min="0" name="ProlificidadObjetivoNacVivos" id="gen-prol" value="15.00" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Descripción / Perfil</label>
+                <textarea name="Descripcion" id="gen-desc" rows="2" class="w-full px-3 py-2 rounded-xl border border-outline-variant"></textarea>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalCat('modal-genetica')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        let filtroTipoLaborActual = '';
+
+        function cambiarTabCat(tab) {
+            document.querySelectorAll('.tab-cat-panel').forEach(p => p.classList.add('hidden'));
+            const panel = document.getElementById('tab-panel-' + tab);
+            if (panel) panel.classList.remove('hidden');
+
+            document.querySelectorAll('.tab-cat-btn').forEach(b => {
+                b.classList.remove('border-primary', 'text-primary', 'bg-primary-fixed/30');
+                b.classList.add('border-transparent', 'text-on-surface-variant');
+            });
+            const btn = document.getElementById('btn-tab-' + tab);
+            if (btn) {
+                btn.classList.add('border-primary', 'text-primary', 'bg-primary-fixed/30');
+                btn.classList.remove('border-transparent', 'text-on-surface-variant');
+            }
+        }
+
+        function setFiltroTipoLabor(tipo) {
+            filtroTipoLaborActual = tipo;
+            document.querySelectorAll('.filtro-labor-btn').forEach(b => {
+                const match = (tipo === '' && b.textContent.includes('Todos')) ||
+                    (tipo === 'LABOR_CAMPO' && b.textContent.includes('Labores')) ||
+                    (tipo === 'GASTO_OPERATIVO' && b.textContent.includes('Conceptos'));
+                b.classList.toggle('bg-primary', match);
+                b.classList.toggle('text-on-primary', match);
+                b.classList.toggle('bg-surface-container', !match);
+                b.classList.toggle('text-on-surface-variant', !match);
+            });
+            filtrarLabores();
+        }
+
+        function filtrarLabores() {
+            const q = (document.getElementById('buscar-labor')?.value || '').trim().toLowerCase();
+            document.querySelectorAll('.fila-labor').forEach(tr => {
+                const okTipo = !filtroTipoLaborActual || tr.dataset.tipo === filtroTipoLaborActual;
+                const okQ = !q || (tr.dataset.search || '').includes(q);
+                tr.style.display = (okTipo && okQ) ? '' : 'none';
+            });
+        }
+
+        function setFiltroHorario(tipo) {
+            document.querySelectorAll('.filtro-horario-btn').forEach(b => {
+                const match = (!tipo && b.textContent.includes('Todos')) ||
+                    (tipo === 'TURNO_JORNADA' && b.textContent.includes('Turnos')) ||
+                    (tipo === 'TOMA_ALIMENTO' && b.textContent.includes('Tomas')) ||
+                    (tipo === 'DOSIS_IA' && b.textContent.includes('Dosis')) ||
+                    (tipo === 'PLANTILLA_AGENDA' && b.textContent.includes('Plantillas'));
+                b.classList.toggle('bg-primary', match);
+                b.classList.toggle('text-on-primary', match);
+                b.classList.toggle('bg-surface-container', !match);
+                b.classList.toggle('text-on-surface-variant', !match);
+            });
+            document.querySelectorAll('.fila-horario').forEach(tr => {
+                tr.style.display = (!tipo || tr.dataset.tipo === tipo) ? '' : 'none';
+            });
+        }
+
+        function setFiltroClinico(tipo) {
+            document.querySelectorAll('.filtro-clinico-btn').forEach(b => {
+                const match = (!tipo && b.textContent.includes('Todos')) ||
+                    (tipo === 'DIAGNOSTICO_CLINICO' && b.textContent.includes('Diagnósticos')) ||
+                    (tipo === 'CAUSA_MORTALIDAD' && b.textContent.includes('Mortalidad')) ||
+                    (tipo === 'VIA_ADMINISTRACION' && b.textContent.includes('Vías')) ||
+                    (tipo === 'TECNICA_IA' && b.textContent.includes('Técnicas')) ||
+                    (tipo === 'ETAPA_ZOOTECNICA' && b.textContent.includes('Etapas'));
+                b.classList.toggle('bg-primary', match);
+                b.classList.toggle('text-on-primary', match);
+                b.classList.toggle('bg-surface-container', !match);
+                b.classList.toggle('text-on-surface-variant', !match);
+            });
+            document.querySelectorAll('.fila-clinico').forEach(tr => {
+                tr.style.display = (!tipo || tr.dataset.tipo === tipo) ? '' : 'none';
+            });
+        }
+
+        function abrirModalCat(id) {
+            const m = document.getElementById(id);
+            if (!m) return;
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+        function cerrarModalCat(id) {
+            const m = document.getElementById(id);
+            if (!m) return;
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+
+        function abrirModalLabor() {
+            document.getElementById('modal-labor-titulo').textContent = 'Nueva Labor / Concepto Operativo';
+            document.getElementById('labor-id').value = '';
+            document.getElementById('labor-codigo').value = '';
+            document.getElementById('labor-nombre').value = '';
+            document.getElementById('labor-tipo').value = 'LABOR_CAMPO';
+            document.getElementById('labor-categoria').value = 'Manejo';
+            document.getElementById('labor-etapa').value = 'Todas';
+            document.getElementById('labor-galpon').value = '';
+            document.getElementById('labor-duracion').value = '';
+            document.getElementById('labor-rol').value = 'Operario';
+            document.getElementById('labor-req').checked = false;
+            document.getElementById('labor-orden').value = '100';
+            if (document.getElementById('labor-tarifa')) document.getElementById('labor-tarifa').value = '0.00';
+            if (document.getElementById('labor-cc')) document.getElementById('labor-cc').value = '';
+            abrirModalCat('modal-labor');
+        }
+        function editarLabor(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-labor-titulo').textContent = 'Editar Labor: ' + d.codigo;
+            document.getElementById('labor-id').value = d.id;
+            document.getElementById('labor-codigo').value = d.codigo;
+            document.getElementById('labor-nombre').value = d.nombre;
+            document.getElementById('labor-tipo').value = d.tipo;
+            document.getElementById('labor-categoria').value = d.categoria;
+            document.getElementById('labor-etapa').value = d.etapa || 'Todas';
+            document.getElementById('labor-galpon').value = d.galpon || '';
+            document.getElementById('labor-duracion').value = d.duracion || '';
+            document.getElementById('labor-rol').value = d.rol || 'Operario';
+            document.getElementById('labor-req').checked = d.req === 'true';
+            document.getElementById('labor-orden').value = d.orden || '100';
+            if (document.getElementById('labor-tarifa')) document.getElementById('labor-tarifa').value = d.tarifa || '0.00';
+            if (document.getElementById('labor-cc')) document.getElementById('labor-cc').value = d.cc || '';
+            abrirModalCat('modal-labor');
+        }
+
+        function abrirModalHorario() {
+            document.getElementById('modal-horario-titulo').textContent = 'Nuevo Horario / Turno';
+            document.getElementById('hor-id').value = '';
+            document.getElementById('hor-codigo').value = '';
+            document.getElementById('hor-nombre').value = '';
+            document.getElementById('hor-tipo').value = 'TURNO_JORNADA';
+            document.getElementById('hor-inicio').value = '07:00';
+            document.getElementById('hor-fin').value = '';
+            document.getElementById('hor-cat').value = 'Manejo';
+            document.getElementById('hor-etapa').value = 'Todas';
+            document.getElementById('hor-rol').value = 'Operario';
+            document.getElementById('hor-prio').value = 'Media';
+            document.getElementById('hor-desc').value = '';
+            document.getElementById('hor-orden').value = '100';
+            abrirModalCat('modal-horario');
+        }
+        function editarHorario(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-horario-titulo').textContent = 'Editar Horario: ' + d.codigo;
+            document.getElementById('hor-id').value = d.id;
+            document.getElementById('hor-codigo').value = d.codigo;
+            document.getElementById('hor-nombre').value = d.nombre;
+            document.getElementById('hor-tipo').value = d.tipo;
+            document.getElementById('hor-inicio').value = d.inicio || '07:00';
+            document.getElementById('hor-fin').value = d.fin || '';
+            document.getElementById('hor-cat').value = d.cat || 'Manejo';
+            document.getElementById('hor-etapa').value = d.etapa || 'Todas';
+            document.getElementById('hor-rol').value = d.rol || 'Operario';
+            document.getElementById('hor-prio').value = d.prio || 'Media';
+            document.getElementById('hor-desc').value = d.desc || '';
+            document.getElementById('hor-orden').value = d.orden || '100';
+            abrirModalCat('modal-horario');
+        }
+
+        function abrirModalClinico() {
+            document.getElementById('modal-clinico-titulo').textContent = 'Nuevo Ítem Clínico / Sanitario';
+            document.getElementById('cli-id').value = '';
+            document.getElementById('cli-codigo').value = '';
+            document.getElementById('cli-tipo').value = 'DIAGNOSTICO_CLINICO';
+            document.getElementById('cli-nombre').value = '';
+            document.getElementById('cli-subcat').value = '';
+            document.getElementById('cli-retiro').value = '0';
+            document.getElementById('cli-orden').value = '100';
+            abrirModalCat('modal-clinico');
+        }
+        function editarClinico(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-clinico-titulo').textContent = 'Editar Ítem Clínico: ' + d.codigo;
+            document.getElementById('cli-id').value = d.id;
+            document.getElementById('cli-codigo').value = d.codigo;
+            document.getElementById('cli-tipo').value = d.tipo;
+            document.getElementById('cli-nombre').value = d.nombre;
+            document.getElementById('cli-subcat').value = d.subcat || '';
+            document.getElementById('cli-retiro').value = d.retiro || '0';
+            document.getElementById('cli-orden').value = d.orden || '100';
+            abrirModalCat('modal-clinico');
+        }
+
+        function abrirModalProtocolo() {
+            document.getElementById('modal-protocolo-titulo').textContent = 'Nuevo Protocolo Sanitario';
+            document.getElementById('prot-id').value = '';
+            document.getElementById('prot-codigo').value = '';
+            document.getElementById('prot-nombre').value = '';
+            document.getElementById('prot-etapa').value = 'Precebo';
+            document.getElementById('prot-dia').value = '21';
+            document.getElementById('prot-biologico').value = '';
+            document.getElementById('prot-dosis').value = '2.0 ml';
+            document.getElementById('prot-via').value = 'Intramuscular';
+            abrirModalCat('modal-protocolo');
+        }
+        function editarProtocolo(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-protocolo-titulo').textContent = 'Editar Protocolo: ' + d.codigo;
+            document.getElementById('prot-id').value = d.id;
+            document.getElementById('prot-codigo').value = d.codigo;
+            document.getElementById('prot-nombre').value = d.nombre;
+            document.getElementById('prot-etapa').value = d.etapa;
+            document.getElementById('prot-dia').value = d.dia;
+            document.getElementById('prot-biologico').value = d.biologico;
+            document.getElementById('prot-dosis').value = d.dosis;
+            document.getElementById('prot-via').value = d.via;
+            abrirModalCat('modal-protocolo');
+        }
+
+        function abrirModalSilo() {
+            document.getElementById('modal-silo-titulo').textContent = 'Nuevo Silo / Depósito';
+            document.getElementById('silo-id').value = '';
+            document.getElementById('silo-codigo').value = '';
+            document.getElementById('silo-nombre').value = '';
+            document.getElementById('silo-cap').value = '25000.00';
+            document.getElementById('silo-niv').value = '0.00';
+            document.getElementById('silo-insumo').value = 'Sin asignar';
+            document.getElementById('silo-dispensador').value = 'Auger Sinfín Automatizado';
+            document.getElementById('silo-sensor').value = 'online';
+            abrirModalCat('modal-silo');
+        }
+        function editarSilo(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-silo-titulo').textContent = 'Editar Silo: ' + d.codigo;
+            document.getElementById('silo-id').value = d.id;
+            document.getElementById('silo-codigo').value = d.codigo;
+            document.getElementById('silo-nombre').value = d.nombre;
+            document.getElementById('silo-cap').value = d.cap;
+            document.getElementById('silo-niv').value = d.niv;
+            document.getElementById('silo-insumo').value = d.insumo;
+            document.getElementById('silo-dispensador').value = d.dispensador;
+            document.getElementById('silo-sensor').value = d.sensor;
+            abrirModalCat('modal-silo');
+        }
+
+        function abrirModalCategoria() {
+            document.getElementById('modal-categoria-titulo').textContent = 'Nueva Categoría de Insumo';
+            document.getElementById('cat-id').value = '';
+            document.getElementById('cat-codigo').value = '';
+            document.getElementById('cat-nombre').value = '';
+            document.getElementById('cat-desc').value = '';
+            abrirModalCat('modal-categoria');
+        }
+        function editarCategoria(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-categoria-titulo').textContent = 'Editar Categoría: ' + d.codigo;
+            document.getElementById('cat-id').value = d.id;
+            document.getElementById('cat-codigo').value = d.codigo;
+            document.getElementById('cat-nombre').value = d.nombre;
+            document.getElementById('cat-desc').value = d.desc || '';
+            abrirModalCat('modal-categoria');
+        }
+
+        function abrirModalCentroCosto() {
+            document.getElementById('modal-cc-titulo').textContent = 'Nuevo Centro de Costo';
+            document.getElementById('cc-id').value = '';
+            document.getElementById('cc-codigo').value = '';
+            document.getElementById('cc-nombre').value = '';
+            document.getElementById('cc-peso').value = '0.00';
+            abrirModalCat('modal-cc');
+        }
+        function editarCentroCosto(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-cc-titulo').textContent = 'Editar Centro de Costo: ' + d.codigo;
+            document.getElementById('cc-id').value = d.id;
+            document.getElementById('cc-codigo').value = d.codigo;
+            document.getElementById('cc-nombre').value = d.nombre;
+            document.getElementById('cc-peso').value = d.peso || '0.00';
+            abrirModalCat('modal-cc');
+        }
+
+        function abrirModalLineaGenetica() {
+            document.getElementById('modal-gen-titulo').textContent = 'Nueva Línea Genética';
+            document.getElementById('gen-id').value = '';
+            document.getElementById('gen-nombre').value = '';
+            document.getElementById('gen-casa').value = '';
+            document.getElementById('gen-gmd').value = '980';
+            document.getElementById('gen-fcr').value = '2.38';
+            document.getElementById('gen-prol').value = '15.00';
+            document.getElementById('gen-desc').value = '';
+            abrirModalCat('modal-genetica');
+        }
+        function editarLineaGenetica(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-gen-titulo').textContent = 'Editar Línea Genética';
+            document.getElementById('gen-id').value = d.id;
+            document.getElementById('gen-nombre').value = d.nombre;
+            document.getElementById('gen-casa').value = d.casa;
+            document.getElementById('gen-gmd').value = d.gmd;
+            document.getElementById('gen-fcr').value = d.fcr;
+            document.getElementById('gen-prol').value = d.prol;
+            document.getElementById('gen-desc').value = d.desc || '';
+            abrirModalCat('modal-genetica');
+        }
+    </script>
+}

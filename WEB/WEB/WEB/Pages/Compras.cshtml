@@ -1,7 +1,9 @@
 @page
 @model WEB.Pages.ComprasModel
 @inject WEB.Services.UserRoleService RoleService
+@using System.Globalization
 @{
+    var inv = CultureInfo.InvariantCulture;
     var verCostos = RoleService.EsAdmin;
     ViewData["Title"] = verCostos ? "Compras, Proveedores & Catálogo - AgroPig Suite" : "Catálogo & Requisiciones Técnicas - AgroPig Suite";
 }
@@ -310,9 +312,42 @@
                         }
                     </div>
 
-                    <!-- Action to add to purchase order -->
-                    <div class="mt-4 pt-3 border-t border-outline-variant/60 flex items-center justify-between">
-                        <span class="text-[11px] text-outline">Disponible para órdenes</span>
+                    <!-- Action to add to purchase order + Edit/Delete CRUD -->
+                    <div class="mt-4 pt-3 border-t border-outline-variant/60 flex items-center justify-between gap-2">
+                        @if (verCostos)
+                        {
+                            <div class="inline-flex items-center gap-1">
+                                <button type="button" onclick="editarProductoCatalogo(this)"
+                                        data-id="@prod.Id"
+                                        data-prov="@prod.ProveedorId"
+                                        data-codigo="@prod.CodigoProducto"
+                                        data-nombre="@prod.NombreProducto"
+                                        data-unidad="@prod.UnidadMedida"
+                                        data-pusd="@prod.PrecioUnitarioUsd.ToString("0.00", inv)"
+                                        data-pnio="@prod.PrecioUnitarioNio.ToString("0.00", inv)"
+                                        data-aplica="@(prod.AplicaDescuento ? "true" : "false")"
+                                        data-min="@prod.UnidadesMinimasDescuento"
+                                        data-tipodesc="@prod.TipoDescuento"
+                                        data-pctdesc="@prod.DescuentoPorcentaje.ToString("0.##", inv)"
+                                        data-monusd="@prod.DescuentoMonetarioUsd.ToString("0.00", inv)"
+                                        data-monnio="@prod.DescuentoMonetarioNio.ToString("0.00", inv)"
+                                        data-notas="@prod.NotasPromocion"
+                                        class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                    Editar
+                                </button>
+                                <form method="post" asp-page-handler="EliminarProducto" class="inline"
+                                      onsubmit="return confirm('¿Eliminar o archivar @prod.NombreProducto del catálogo de compras?');">
+                                    <input type="hidden" name="id" value="@prod.Id" />
+                                    <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar producto">
+                                        <span class="material-symbols-outlined text-[15px]">delete</span>
+                                    </button>
+                                </form>
+                            </div>
+                        }
+                        else
+                        {
+                            <span class="text-[11px] text-outline">Disponible para órdenes</span>
+                        }
                         <button type="button" onclick="agregarAOrdenDirecta('@prod.Id', '@prod.ProveedorId')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary text-primary hover:text-white text-xs font-bold transition-all">
                             <span class="material-symbols-outlined text-[14px]">add_shopping_cart</span>
                             <span>Pedir Insumo</span>
@@ -621,12 +656,38 @@
                         </div>
                     </div>
 
-                    <div class="mt-4 pt-3 border-t border-outline-variant/60 flex items-center justify-between text-xs">
-                        <span class="text-outline font-semibold">@prv.TotalProductosOfrecidos productos en catálogo</span>
-                        <button type="button" onclick="filtrarCatalogoPorProveedorYVer('@prv.Id')" class="text-primary hover:underline font-bold flex items-center gap-1">
-                            <span>Ver Insumos</span>
-                            <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
-                        </button>
+                    <div class="mt-4 pt-3 border-t border-outline-variant/60 flex items-center justify-between text-xs gap-2">
+                        <span class="text-outline font-semibold">@prv.TotalProductosOfrecidos productos</span>
+                        <div class="inline-flex items-center gap-1.5">
+                            @if (verCostos)
+                            {
+                                <button type="button" onclick="editarProveedorModal(this)"
+                                        data-id="@prv.Id"
+                                        data-codigo="@prv.Codigo"
+                                        data-nombre="@prv.NombreComercial"
+                                        data-razon="@prv.RazonSocial"
+                                        data-ruc="@prv.Ruc"
+                                        data-contacto="@prv.ContactoNombre"
+                                        data-tel="@prv.Telefono"
+                                        data-email="@prv.Email"
+                                        data-dir="@prv.Direccion"
+                                        data-cond="@prv.CondicionesPago"
+                                        class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                    Editar
+                                </button>
+                                <form method="post" asp-page-handler="EliminarProveedor" class="inline"
+                                      onsubmit="return confirm('¿Eliminar o archivar al proveedor @prv.NombreComercial?');">
+                                    <input type="hidden" name="id" value="@prv.Id" />
+                                    <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar proveedor">
+                                        <span class="material-symbols-outlined text-[15px]">delete</span>
+                                    </button>
+                                </form>
+                            }
+                            <button type="button" onclick="filtrarCatalogoPorProveedorYVer('@prv.Id')" class="text-primary hover:underline font-bold flex items-center gap-1">
+                                <span>Ver Insumos</span>
+                                <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
             }
@@ -638,51 +699,58 @@
 <!-- MODALES: NUEVO PROVEEDOR, NUEVO PRODUCTO Y DETALLE DE ORDEN -->
 <!-- ========================================================================= -->
 
-<!-- Modal: Nuevo Proveedor -->
+<!-- Modal: Nuevo / Editar Proveedor -->
 <div id="modal-nuevo-proveedor" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
     <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-6 shadow-xl flex flex-col gap-4">
         <div class="flex items-center justify-between border-b border-outline-variant pb-3">
             <h2 class="text-base font-bold font-headline text-on-surface flex items-center gap-2">
                 <span class="material-symbols-outlined text-primary">add_business</span>
-                <span>Registrar Nuevo Proveedor</span>
+                <span id="modal-prov-titulo">Registrar Nuevo Proveedor</span>
             </h2>
             <button type="button" onclick="cerrarModalNuevoProveedor()" class="text-outline hover:text-on-surface">
                 <span class="material-symbols-outlined">close</span>
             </button>
         </div>
         <form method="post" asp-page-handler="GuardarProveedor" class="flex flex-col gap-3 text-xs">
-            <div>
-                <label class="block font-bold text-on-surface mb-1">Nombre Comercial *</label>
-                <input type="text" name="NombreComercial" required placeholder="Ej: Nutrición Animal S.A." class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
+            <input type="hidden" name="Id" id="prov-id" />
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Código</label>
+                    <input type="text" name="Codigo" id="prov-codigo" placeholder="Auto PRV-..." class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-mono uppercase" />
+                </div>
+                <div class="col-span-2">
+                    <label class="block font-bold text-on-surface mb-1">Nombre Comercial *</label>
+                    <input type="text" name="NombreComercial" id="prov-nombre" required placeholder="Ej: Nutrición Animal S.A." class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
+                </div>
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Razón Social</label>
-                    <input type="text" name="RazonSocial" placeholder="Nombre legal" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
+                    <input type="text" name="RazonSocial" id="prov-razon" placeholder="Nombre legal" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
                 </div>
                 <div>
                     <label class="block font-bold text-on-surface mb-1">RUC</label>
-                    <input type="text" name="Ruc" placeholder="J031000000000" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
+                    <input type="text" name="Ruc" id="prov-ruc" placeholder="J031000000000" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
                 </div>
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Contacto Principal</label>
-                    <input type="text" name="ContactoNombre" placeholder="Ing. o Lic. encargado" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
+                    <input type="text" name="ContactoNombre" id="prov-contacto" placeholder="Ing. o Lic. encargado" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
                 </div>
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Teléfono</label>
-                    <input type="text" name="Telefono" placeholder="+505 8888-0000" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
+                    <input type="text" name="Telefono" id="prov-tel" placeholder="+505 8888-0000" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
                 </div>
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Correo Electrónico</label>
-                    <input type="email" name="Email" placeholder="ventas@proveedor.com" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
+                    <input type="email" name="Email" id="prov-email" placeholder="ventas@proveedor.com" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
                 </div>
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Condiciones de Pago</label>
-                    <select name="CondicionesPago" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold">
+                    <select name="CondicionesPago" id="prov-cond" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold">
                         <option value="Contado">Contado</option>
                         <option value="Crédito 15 días">Crédito 15 días</option>
                         <option value="Crédito 30 días">Crédito 30 días</option>
@@ -692,7 +760,7 @@
             </div>
             <div>
                 <label class="block font-bold text-on-surface mb-1">Dirección Física</label>
-                <input type="text" name="Direccion" placeholder="Dirección o Km carretera" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
+                <input type="text" name="Direccion" id="prov-dir" placeholder="Dirección o Km carretera" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
             </div>
             <div class="flex items-center justify-end gap-2 pt-3 border-t border-outline-variant">
                 <button type="button" onclick="cerrarModalNuevoProveedor()" class="px-3 py-2 rounded-lg border border-outline-variant font-bold text-on-surface hover:bg-surface-container">Cancelar</button>
@@ -702,22 +770,23 @@
     </div>
 </div>
 
-<!-- Modal: Nuevo Producto al Catálogo con Reglas de Descuento -->
+<!-- Modal: Nuevo / Editar Producto al Catálogo con Reglas de Descuento -->
 <div id="modal-nuevo-producto" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
     <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-6 shadow-xl flex flex-col gap-4">
         <div class="flex items-center justify-between border-b border-outline-variant pb-3">
             <h2 class="text-base font-bold font-headline text-on-surface flex items-center gap-2">
                 <span class="material-symbols-outlined text-primary">add_box</span>
-                <span>Agregar Producto &amp; Regla de Descuento</span>
+                <span id="modal-prod-titulo">Agregar Producto &amp; Regla de Descuento</span>
             </h2>
             <button type="button" onclick="cerrarModalNuevoProducto()" class="text-outline hover:text-on-surface">
                 <span class="material-symbols-outlined">close</span>
             </button>
         </div>
         <form method="post" asp-page-handler="GuardarProducto" class="flex flex-col gap-3 text-xs">
+            <input type="hidden" name="Id" id="prod-id" />
             <div>
                 <label class="block font-bold text-on-surface mb-1">Proveedor Distribuidor *</label>
-                <select name="ProveedorId" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold">
+                <select name="ProveedorId" id="prod-prov" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold">
                     <option value="">-- Seleccionar --</option>
                     @foreach (var prv in Model.Data.Proveedores)
                     {
@@ -728,16 +797,16 @@
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Código / SKU</label>
-                    <input type="text" name="CodigoProducto" placeholder="ALIM-ENG-02" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
+                    <input type="text" name="CodigoProducto" id="prod-codigo" placeholder="ALIM-ENG-02" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-mono uppercase" />
                 </div>
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Unidad de Medida *</label>
-                    <input type="text" name="UnidadMedida" value="qq (100 lbs)" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold" />
+                    <input type="text" name="UnidadMedida" id="prod-unidad" value="qq (100 lbs)" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold" />
                 </div>
             </div>
             <div>
                 <label class="block font-bold text-on-surface mb-1">Nombre Comercial del Producto *</label>
-                <input type="text" name="NombreProducto" required placeholder="Ej: Concentrado Cerdas Gestantes Fibra Alta" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold" />
+                <input type="text" name="NombreProducto" id="prod-nombre" required placeholder="Ej: Concentrado Cerdas Gestantes Fibra Alta" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold" />
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <div>
@@ -763,7 +832,7 @@
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-on-surface mb-1">A partir de cuántas unidades:</label>
-                            <input type="number" name="UnidadesMinimasDescuento" value="10" min="1" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-on-surface font-bold" />
+                            <input type="number" name="UnidadesMinimasDescuento" id="prod-min-uds" value="10" min="1" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-on-surface font-bold" />
                         </div>
                         <div>
                             <label class="block font-bold text-on-surface mb-1">Tipo de Descuento:</label>
@@ -776,23 +845,23 @@
 
                     <div id="campo-dto-porcentaje" class="grid grid-cols-1 gap-2">
                         <label class="block font-bold text-on-surface mb-0.5">Porcentaje de Descuento (%):</label>
-                        <input type="number" step="0.1" min="0" max="100" name="DescuentoPorcentaje" value="8.0" placeholder="Ej: 8.0%" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-on-surface font-bold text-purple-700" />
+                        <input type="number" step="0.1" min="0" max="100" name="DescuentoPorcentaje" id="prod-pct-desc" value="8.0" placeholder="Ej: 8.0%" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-on-surface font-bold text-purple-700" />
                     </div>
 
                     <div id="campo-dto-monetario" class="hidden grid grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-on-surface mb-0.5">Rebaja por unidad ($ USD):</label>
-                            <input type="number" step="0.01" min="0" name="DescuentoMonetarioUsd" value="0.00" placeholder="2.50" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-on-surface font-bold text-emerald-700" />
+                            <input type="number" step="0.01" min="0" name="DescuentoMonetarioUsd" id="prod-mon-usd" value="0.00" placeholder="2.50" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-on-surface font-bold text-emerald-700" />
                         </div>
                         <div>
                             <label class="block font-bold text-on-surface mb-0.5">Rebaja por unidad (C$ NIO):</label>
-                            <input type="number" step="0.01" min="0" name="DescuentoMonetarioNio" value="0.00" placeholder="92.00" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-on-surface font-bold text-emerald-700" />
+                            <input type="number" step="0.01" min="0" name="DescuentoMonetarioNio" id="prod-mon-nio" value="0.00" placeholder="92.00" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white text-on-surface font-bold text-emerald-700" />
                         </div>
                     </div>
 
                     <div>
                         <label class="block font-bold text-on-surface mb-0.5">Nota o condición de la promoción:</label>
-                        <input type="text" name="NotasPromocion" placeholder="Ej: 8% de descuento por compra de 20 quintales o más" class="w-full px-3 py-1.5 rounded-lg border border-outline-variant bg-white text-on-surface" />
+                        <input type="text" name="NotasPromocion" id="prod-notas" placeholder="Ej: 8% de descuento por compra de 20 quintales o más" class="w-full px-3 py-1.5 rounded-lg border border-outline-variant bg-white text-on-surface" />
                     </div>
                 </div>
             </div>
@@ -868,12 +937,12 @@
                     <input type="date" name="fechaVencimiento" value="@DateTime.Today.AddMonths(12).ToString("yyyy-MM-dd")" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold" />
                 </div>
                 <div>
-                    <label class="block font-bold text-on-surface mb-1">Bodega / Silo Destino *</label>
+                    <label class="block font-bold text-on-surface mb-1">Bodega / Silo Destino (BD) *</label>
                     <select name="bodegaDestino" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold">
-                        <option value="Silo Alimento N° 1 - Gestación">Silo N° 1 - Gestación</option>
-                        <option value="Silo Alimento N° 2 - Engorde">Silo N° 2 - Engorde</option>
-                        <option value="Bodega Central de Insumos">Bodega Central Insumos</option>
-                        <option value="Farmacia Veterinaria Maternidad">Farmacia Veterinaria</option>
+                        @foreach (var dest in Model.Data.BodegasSilosDestino)
+                        {
+                            <option value="@dest">@dest</option>
+                        }
                     </select>
                 </div>
             </div>
@@ -1335,12 +1404,76 @@
 
     // Modal Helpers
     function abrirModalNuevoProveedor() {
+        document.getElementById('modal-prov-titulo').textContent = 'Registrar Nuevo Proveedor';
+        document.getElementById('prov-id').value = '';
+        document.getElementById('prov-codigo').value = '';
+        document.getElementById('prov-nombre').value = '';
+        document.getElementById('prov-razon').value = '';
+        document.getElementById('prov-ruc').value = '';
+        document.getElementById('prov-contacto').value = '';
+        document.getElementById('prov-tel').value = '';
+        document.getElementById('prov-email').value = '';
+        document.getElementById('prov-cond').value = 'Contado';
+        document.getElementById('prov-dir').value = '';
+        document.getElementById('modal-nuevo-proveedor').style.display = 'flex';
+    }
+    function editarProveedorModal(btn) {
+        const d = btn.dataset;
+        document.getElementById('modal-prov-titulo').textContent = 'Editar Proveedor: ' + d.codigo;
+        document.getElementById('prov-id').value = d.id || '';
+        document.getElementById('prov-codigo').value = d.codigo || '';
+        document.getElementById('prov-nombre').value = d.nombre || '';
+        document.getElementById('prov-razon').value = d.razon || '';
+        document.getElementById('prov-ruc').value = d.ruc || '';
+        document.getElementById('prov-contacto').value = d.contacto || '';
+        document.getElementById('prov-tel').value = d.tel || '';
+        document.getElementById('prov-email').value = d.email || '';
+        document.getElementById('prov-cond').value = d.cond || 'Contado';
+        document.getElementById('prov-dir').value = d.dir || '';
         document.getElementById('modal-nuevo-proveedor').style.display = 'flex';
     }
     function cerrarModalNuevoProveedor() {
         document.getElementById('modal-nuevo-proveedor').style.display = 'none';
     }
     function abrirModalNuevoProducto() {
+        document.getElementById('modal-prod-titulo').textContent = 'Agregar Producto & Regla de Descuento';
+        document.getElementById('prod-id').value = '';
+        document.getElementById('prod-prov').value = '';
+        document.getElementById('prod-codigo').value = '';
+        document.getElementById('prod-unidad').value = 'qq (100 lbs)';
+        document.getElementById('prod-nombre').value = '';
+        document.getElementById('modal-precio-usd').value = '';
+        document.getElementById('modal-precio-nio').value = '';
+        document.getElementById('chk-aplica-descuento').checked = false;
+        document.getElementById('prod-min-uds').value = '10';
+        document.getElementById('modal-tipo-descuento').value = 'porcentaje';
+        document.getElementById('prod-pct-desc').value = '8.0';
+        document.getElementById('prod-mon-usd').value = '0.00';
+        document.getElementById('prod-mon-nio').value = '0.00';
+        document.getElementById('prod-notas').value = '';
+        toggleSeccionDescuentoModal();
+        actualizarTipoDescuentoModal();
+        document.getElementById('modal-nuevo-producto').style.display = 'flex';
+    }
+    function editarProductoCatalogo(btn) {
+        const d = btn.dataset;
+        document.getElementById('modal-prod-titulo').textContent = 'Editar Producto: ' + d.codigo;
+        document.getElementById('prod-id').value = d.id || '';
+        document.getElementById('prod-prov').value = d.prov || '';
+        document.getElementById('prod-codigo').value = d.codigo || '';
+        document.getElementById('prod-unidad').value = d.unidad || 'qq (100 lbs)';
+        document.getElementById('prod-nombre').value = d.nombre || '';
+        document.getElementById('modal-precio-usd').value = d.pusd || '';
+        document.getElementById('modal-precio-nio').value = d.pnio || '';
+        document.getElementById('chk-aplica-descuento').checked = d.aplica === 'true';
+        document.getElementById('prod-min-uds').value = d.min || '10';
+        document.getElementById('modal-tipo-descuento').value = d.tipodesc || 'porcentaje';
+        document.getElementById('prod-pct-desc').value = d.pctdesc || '0';
+        document.getElementById('prod-mon-usd').value = d.monusd || '0.00';
+        document.getElementById('prod-mon-nio').value = d.monnio || '0.00';
+        document.getElementById('prod-notas').value = d.notas || '';
+        toggleSeccionDescuentoModal();
+        actualizarTipoDescuentoModal();
         document.getElementById('modal-nuevo-producto').style.display = 'flex';
     }
     function cerrarModalNuevoProducto() {

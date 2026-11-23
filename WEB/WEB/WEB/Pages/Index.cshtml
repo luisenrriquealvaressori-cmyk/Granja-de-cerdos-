@@ -1,9 +1,11 @@
 @page
 @model IndexModel
 @inject WEB.Services.UserRoleService RoleService
+@inject WEB.Services.AgroPigDataService DataService
 @{
     ViewData["Title"] = "Consola Lógica & Costes";
     var invCulture = System.Globalization.CultureInfo.InvariantCulture;
+    var nombreGranja = await DataService.GetNombreGranjaPrincipalAsync();
     var centrosJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.BarrasCentroCosto);
     var flujoJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.BarrasMensuales);
     var pref = Model.PreferenciasUi ?? new WEB.Services.PreferenciasUiUsuarioDto();
@@ -20,7 +22,7 @@
         <div>
             <div class="flex items-center gap-2">
                 <span class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-primary-fixed text-on-primary-fixed">
-                    Granja Porcina San José
+                    @nombreGranja
                 </span>
                 <span class="text-[11px] text-on-surface-variant font-semibold">Motor en vivo PostgreSQL</span>
                 @if (!string.IsNullOrWhiteSpace(pref.GalponPredeterminado))
@@ -774,7 +776,7 @@
                     chartFlujo = new Chart(ctxFlujo, {
                         type: 'bar',
                         data: {
-                            labels: flujoData.map(m => `${m.MesNombre} ${m.Anio}`),
+                            labels: flujoData.map(m => m.MesNombre),
                             datasets: [
                                 {
                                     label: 'Ingresos',

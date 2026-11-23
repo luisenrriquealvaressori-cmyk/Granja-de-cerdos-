@@ -68,14 +68,7 @@ public class AuthService
                 -- Valores heredados guardados en texto plano o con otro formato: se re-hashean con bcrypt y se obliga a cambiarlos
                 UPDATE usuarios_operadores
                 SET password_hash = crypt(password_hash, gen_salt('bf', 10)), debe_cambiar_password = TRUE
-                WHERE password_hash !~ '^\$2[abxy]\$';
-
-                -- Contraseña predeterminada conocida: debe rotarse en el siguiente ingreso
-                UPDATE usuarios_operadores
-                SET debe_cambiar_password = TRUE
-                WHERE debe_cambiar_password = FALSE
-                  AND password_hash ~ '^\$2[abxy]\$'
-                  AND password_hash = crypt('1234', password_hash);";
+                WHERE password_hash !~ '^\$2[abxy]\$';";
             await using var cmd = new NpgsqlCommand(ddl, conn);
             await cmd.ExecuteNonQueryAsync();
             _schemaLista = true;

@@ -57,6 +57,16 @@
         <div class="flex flex-wrap items-center gap-2">
             @if (puedeGestionar)
             {
+                <a href="/Catalogos"
+                   class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface text-xs font-bold hover:bg-surface-container-low transition">
+                    <span class="material-symbols-outlined text-[16px] text-primary">tune</span>
+                    <span>Catálogo de Labores</span>
+                </a>
+                <button type="button" onclick="abrirModalNuevaRutina('@fechaActual.ToString("yyyy-MM-dd")')"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-primary/40 bg-primary-fixed/40 text-primary text-xs font-bold hover:bg-primary-fixed transition">
+                    <span class="material-symbols-outlined text-[16px]">repeat</span>
+                    <span>Nueva Labor Repetitiva</span>
+                </button>
                 <button type="button" onclick="abrirModalNuevaTarea('@fechaActual.ToString("yyyy-MM-dd")')"
                         class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition shadow-xs">
                     <span class="material-symbols-outlined text-[16px]">add_task</span>
@@ -229,6 +239,13 @@
                                         Sync Móvil
                                     </span>
                                 }
+                                @if (tarea.RutinaId.HasValue)
+                                {
+                                    <span class="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200" title="Generada automáticamente desde una rutina repetitiva">
+                                        <span class="material-symbols-outlined text-[11px]">repeat</span>
+                                        Recurrente
+                                    </span>
+                                }
                             </div>
 
                             <div class="flex-1 min-w-0">
@@ -346,15 +363,33 @@
 
                                     @if (puedeGestionar)
                                     {
-                                        <form method="post" asp-page-handler="EliminarTarea" onsubmit="return confirm('¿Eliminar esta actividad del cronograma?');" class="inline ml-auto">
-                                            <input type="hidden" name="id" value="@tarea.Id" />
-                                            <input type="hidden" name="Fecha" value="@fechaActual.ToString("yyyy-MM-dd")" />
-                                            <input type="hidden" name="Mes" value="@data.MesSeleccionado" />
-                                            <input type="hidden" name="Anio" value="@data.AnioSeleccionado" />
-                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30 transition" title="Eliminar">
-                                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                        <div class="inline-flex items-center gap-1 ml-auto">
+                                            <button type="button" onclick="abrirModalEditarTarea(this)"
+                                                    data-id="@tarea.Id"
+                                                    data-titulo="@tarea.Titulo"
+                                                    data-desc="@tarea.Descripcion"
+                                                    data-tipo="@tarea.TipoActividad"
+                                                    data-prioridad="@tarea.Prioridad.ToLowerInvariant()"
+                                                    data-estado="@tarea.Estado"
+                                                    data-fecha="@tarea.FechaProgramada.ToString("yyyy-MM-dd")"
+                                                    data-hora="@tarea.HoraProgramada"
+                                                    data-galpon="@tarea.GalponNombre"
+                                                    data-lote="@tarea.LoteCodigo"
+                                                    data-asignado="@tarea.AsignadoANombre"
+                                                    data-rol="@tarea.AsignadoARol"
+                                                    class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40 transition" title="Editar actividad">
+                                                Editar
                                             </button>
-                                        </form>
+                                            <form method="post" asp-page-handler="EliminarTarea" onsubmit="return confirm('¿Eliminar esta actividad del cronograma?');" class="inline">
+                                                <input type="hidden" name="id" value="@tarea.Id" />
+                                                <input type="hidden" name="Fecha" value="@fechaActual.ToString("yyyy-MM-dd")" />
+                                                <input type="hidden" name="Mes" value="@data.MesSeleccionado" />
+                                                <input type="hidden" name="Anio" value="@data.AnioSeleccionado" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30 transition" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
                                     }
                                 </div>
                             </div>
@@ -475,18 +510,153 @@
             </div>
         </div>
     </div>
+
+    <!-- 5. RUTINAS & LABORES REPETITIVAS (AUTO-AGENDA WEB + APP MÓVIL) -->
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-2xs">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-outline-variant/60">
+            <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-200 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[18px]">repeat</span>
+                </span>
+                <div>
+                    <h2 class="font-headline font-bold text-base text-on-surface">
+                        Rutinas &amp; Labores Repetitivas
+                        <span class="text-xs font-semibold text-primary ml-1">(@data.RutinasRecurrentes.Count(r => r.Activa) activa(s) / @data.RutinasRecurrentes.Count total)</span>
+                    </h2>
+                    <p class="text-[11px] text-on-surface-variant">
+                        Se materializan automáticamente en el calendario diario, Dashboard y App Móvil según su frecuencia.
+                    </p>
+                </div>
+            </div>
+            @if (puedeGestionar)
+            {
+                <button type="button" onclick="abrirModalNuevaRutina('@fechaActual.ToString("yyyy-MM-dd")')"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition self-start sm:self-auto">
+                    <span class="material-symbols-outlined text-[16px]">add</span>
+                    <span>Crear Rutina Repetitiva</span>
+                </button>
+            }
+        </div>
+
+        @if (data.RutinasRecurrentes.Count == 0)
+        {
+            <div class="py-8 text-center space-y-1.5">
+                <span class="material-symbols-outlined text-3xl text-outline">event_repeat</span>
+                <p class="text-xs font-bold text-on-surface">Aún no hay rutinas repetitivas configuradas</p>
+                <p class="text-[11px] text-on-surface-variant max-w-md mx-auto">
+                    Crea una labor diaria, de lunes a sábado, días específicos o cada N días para automatizar rondas, limpieza, alimentación o revisiones veterinarias.
+                </p>
+            </div>
+        }
+        else
+        {
+            <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                @foreach (var rut in data.RutinasRecurrentes)
+                {
+                    <div class="p-3.5 rounded-xl border @(rut.Activa ? "border-outline-variant bg-surface-container-lowest" : "border-outline-variant/60 bg-surface-container-low/50 opacity-75") flex flex-col justify-between gap-2.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 inline-flex items-center gap-1">
+                                        <span class="material-symbols-outlined text-[12px]">repeat</span>
+                                        @rut.ResumenFrecuencia
+                                    </span>
+                                    <span class="text-[11px] font-extrabold font-mono text-primary">@rut.HoraProgramada</span>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-surface-container text-on-surface-variant">@rut.TipoActividad</span>
+                                </div>
+                                <h3 class="font-headline font-bold text-xs sm:text-sm text-on-surface mt-1.5 truncate">@rut.Titulo</h3>
+                                @if (!string.IsNullOrWhiteSpace(rut.Descripcion))
+                                {
+                                    <p class="text-[11px] text-on-surface-variant mt-0.5 line-clamp-2">@rut.Descripcion</p>
+                                }
+                            </div>
+                            <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border @(rut.Activa ? "bg-emerald-50 text-emerald-800 border-emerald-300" : "bg-stone-100 text-stone-700 border-stone-300")">
+                                @(rut.Activa ? "Activa" : "Pausada")
+                            </span>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2 text-[11px] text-on-surface-variant">
+                            @if (!string.IsNullOrWhiteSpace(rut.GalponNombre))
+                            {
+                                <span class="inline-flex items-center gap-0.5">
+                                    <span class="material-symbols-outlined text-[13px] text-primary">location_on</span>
+                                    @rut.GalponNombre
+                                </span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(rut.AsignadoANombre))
+                            {
+                                <span class="inline-flex items-center gap-0.5">
+                                    <span class="material-symbols-outlined text-[13px] text-primary">person</span>
+                                    @rut.AsignadoANombre (@rut.AsignadoARol)
+                                </span>
+                            }
+                            <span class="inline-flex items-center gap-0.5 text-[10px] text-outline">
+                                <span class="material-symbols-outlined text-[12px]">date_range</span>
+                                Desde @rut.FechaInicio.ToString("dd/MM/yyyy") @(rut.FechaFin.HasValue ? $"hasta {rut.FechaFin.Value:dd/MM/yyyy}" : "(sin fecha fin)")
+                            </span>
+                        </div>
+
+                        @if (puedeGestionar)
+                        {
+                            <div class="pt-2 border-t border-outline-variant/50 flex items-center justify-end gap-1.5 flex-wrap">
+                                <button type="button" onclick="abrirModalEditarRutina(this)"
+                                        data-id="@rut.Id"
+                                        data-titulo="@rut.Titulo"
+                                        data-desc="@rut.Descripcion"
+                                        data-tipo="@rut.TipoActividad"
+                                        data-prioridad="@rut.Prioridad"
+                                        data-frecuencia="@rut.Frecuencia"
+                                        data-dias="@rut.DiasSemanaCsv"
+                                        data-intervalo="@rut.IntervaloDias"
+                                        data-diames="@rut.DiaMes"
+                                        data-hora="@rut.HoraProgramada"
+                                        data-galpon="@rut.GalponNombre"
+                                        data-lote="@rut.LoteCodigo"
+                                        data-asignado="@rut.AsignadoANombre"
+                                        data-rol="@rut.AsignadoARol"
+                                        data-inicio="@rut.FechaInicio.ToString("yyyy-MM-dd")"
+                                        data-fin="@(rut.FechaFin.HasValue ? rut.FechaFin.Value.ToString("yyyy-MM-dd") : "")"
+                                        class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40 transition">
+                                    Editar
+                                </button>
+                                <form method="post" asp-page-handler="ToggleRutina" class="inline">
+                                    <input type="hidden" name="id" value="@rut.Id" />
+                                    <input type="hidden" name="activa" value="@(rut.Activa ? "false" : "true")" />
+                                    <input type="hidden" name="Fecha" value="@fechaActual.ToString("yyyy-MM-dd")" />
+                                    <input type="hidden" name="Mes" value="@data.MesSeleccionado" />
+                                    <input type="hidden" name="Anio" value="@data.AnioSeleccionado" />
+                                    <button type="submit" class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface hover:bg-surface-container-low transition">
+                                        @(rut.Activa ? "Pausar" : "Reanudar")
+                                    </button>
+                                </form>
+                                <form method="post" asp-page-handler="EliminarRutina" onsubmit="return confirm('¿Eliminar esta rutina repetitiva? Se eliminarán las repeticiones futuras pendientes y se conservará el historial completado.');" class="inline">
+                                    <input type="hidden" name="id" value="@rut.Id" />
+                                    <input type="hidden" name="Fecha" value="@fechaActual.ToString("yyyy-MM-dd")" />
+                                    <input type="hidden" name="Mes" value="@data.MesSeleccionado" />
+                                    <input type="hidden" name="Anio" value="@data.AnioSeleccionado" />
+                                    <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30 transition" title="Eliminar rutina">
+                                        <span class="material-symbols-outlined text-[16px]">delete</span>
+                                    </button>
+                                </form>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
 </div>
 
-<!-- MODAL: PROGRAMAR ACTIVIDAD -->
+<!-- MODAL: PROGRAMAR ACTIVIDAD / RUTINA REPETITIVA -->
 <div id="modal-tarea" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/40 backdrop-blur-[2px]">
-    <div class="relative w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-outline-variant p-6 transform transition-all duration-200 scale-95 opacity-0" id="panel-modal-tarea">
+    <div class="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-outline-variant p-6 transform transition-all duration-200 scale-95 opacity-0" id="panel-modal-tarea">
         <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
             <div class="flex items-center gap-2.5">
                 <div class="w-9 h-9 rounded-xl bg-primary text-on-primary flex items-center justify-center shadow-xs">
                     <span class="material-symbols-outlined text-[20px]">add_task</span>
                 </div>
                 <div>
-                    <h3 class="font-headline font-bold text-base text-on-surface">Programar Nueva Actividad</h3>
+                    <h3 id="titulo-modal-tarea" class="font-headline font-bold text-base text-on-surface">Programar Nueva Actividad</h3>
                     <p class="text-xs text-on-surface-variant">Disponible de inmediato en la App Móvil al sincronizar</p>
                 </div>
             </div>
@@ -496,6 +666,9 @@
         </div>
 
         <form method="post" asp-page-handler="GuardarTarea" class="mt-4 flex flex-col gap-3.5">
+            <input type="hidden" name="Id" id="input-id-tarea" />
+            <input type="hidden" name="RutinaEditId" id="input-rutina-edit-id" />
+            <input type="hidden" name="Estado" id="input-estado-tarea" value="pendiente" />
             <div>
                 <label class="block text-xs font-bold text-on-surface mb-1">Actividad / Labor del Catálogo (PostgreSQL) *</label>
                 <select id="select-plantilla-tarea" onchange="aplicarPlantillaTarea(this)" class="w-full rounded-xl border-outline-variant text-xs py-2 px-3 bg-surface-container-lowest font-semibold">
@@ -581,7 +754,7 @@
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-on-surface mb-1">Lote Asociado (BD)</label>
-                    <select name="LoteCodigo" class="w-full rounded-xl border-outline-variant text-xs py-2 px-3">
+                    <select name="LoteCodigo" id="select-lote-tarea" class="w-full rounded-xl border-outline-variant text-xs py-2 px-3">
                         <option value="">Sin lote específico</option>
                         @if (Model.Catalogos.Lotes.Count > 0)
                         {
@@ -641,6 +814,61 @@
             <div>
                 <label class="block text-xs font-bold text-on-surface mb-1">Protocolo / Instrucciones</label>
                 <textarea name="Descripcion" id="input-desc-tarea" rows="2" placeholder="Indicaciones de dosis, herramientas o bioseguridad..." class="w-full rounded-xl border-outline-variant text-xs py-2 px-3"></textarea>
+            </div>
+
+            <!-- BLOQUE DE REPETICIÓN / RUTINA AUTOMÁTICA -->
+            <div id="bloque-recurrencia" class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/80 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <label class="text-xs font-bold text-on-surface flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px] text-primary">repeat</span>
+                        <span>¿Repetir esta labor automáticamente?</span>
+                    </label>
+                </div>
+                <select name="FrecuenciaRepeticion" id="select-frecuencia-tarea" onchange="actualizarControlesRecurrencia()"
+                        class="w-full rounded-xl border-outline-variant text-xs py-2 px-3 bg-surface-container-lowest font-semibold">
+                    <option value="ninguna">Una sola vez (fecha puntual)</option>
+                    <option value="diaria">Todos los días (Diaria)</option>
+                    <option value="lunes_sabado">Lunes a Sábado</option>
+                    <option value="dias_semana">Días específicos de la semana (L M X J V S D)</option>
+                    <option value="cada_n_dias">Cada N días (intervalo personalizado)</option>
+                    <option value="mensual">Mensual (mismo día cada mes)</option>
+                </select>
+
+                <div id="wrap-dias-semana" class="hidden">
+                    <div class="text-[11px] font-bold text-on-surface-variant mb-1.5">Selecciona los días de ejecución:</div>
+                    <div class="grid grid-cols-7 gap-1 text-center">
+                        @{
+                            var diasMap = new (int Val, string Etq)[] { (1, "L"), (2, "M"), (3, "X"), (4, "J"), (5, "V"), (6, "S"), (7, "D") };
+                        }
+                        @foreach (var d in diasMap)
+                        {
+                            <label class="cursor-pointer select-none">
+                                <input type="checkbox" name="DiasSemanaSeleccionados" value="@d.Val" class="peer sr-only chk-dia-semana" />
+                                <span class="block py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest text-xs font-bold text-on-surface-variant peer-checked:bg-primary peer-checked:text-on-primary peer-checked:border-primary transition">
+                                    @d.Etq
+                                </span>
+                            </label>
+                        }
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div id="wrap-intervalo-dias" class="hidden">
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Repetir cada (días):</label>
+                        <input type="number" name="IntervaloDias" id="input-intervalo-dias" min="1" max="365" value="2"
+                               class="w-full rounded-xl border-outline-variant text-xs py-1.5 px-3 bg-surface-container-lowest" />
+                    </div>
+                    <div id="wrap-dia-mes" class="hidden">
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Día del mes (1 - 31):</label>
+                        <input type="number" name="DiaMes" id="input-dia-mes" min="1" max="31" value="@fechaActual.Day"
+                               class="w-full rounded-xl border-outline-variant text-xs py-1.5 px-3 bg-surface-container-lowest" />
+                    </div>
+                    <div id="wrap-fecha-fin" class="hidden sm:col-span-2">
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Repetir hasta (opcional, vacío = indefinido):</label>
+                        <input type="date" name="FechaFinRepeticion" id="input-fecha-fin-rutina"
+                               class="w-full rounded-xl border-outline-variant text-xs py-1.5 px-3 bg-surface-container-lowest" />
+                    </div>
+                </div>
             </div>
 
             <div class="mt-3 flex items-center justify-end gap-2 pt-3 border-t border-outline-variant/60">
@@ -712,16 +940,48 @@
             else selRol.value = 'Operario';
         }
 
+        function actualizarControlesRecurrencia() {
+            const freq = document.getElementById('select-frecuencia-tarea')?.value || 'ninguna';
+            const wrapDias = document.getElementById('wrap-dias-semana');
+            const wrapInt = document.getElementById('wrap-intervalo-dias');
+            const wrapDiaMes = document.getElementById('wrap-dia-mes');
+            const wrapFin = document.getElementById('wrap-fecha-fin');
+
+            if (wrapDias) wrapDias.classList.toggle('hidden', freq !== 'dias_semana');
+            if (wrapInt) wrapInt.classList.toggle('hidden', freq !== 'cada_n_dias');
+            if (wrapDiaMes) wrapDiaMes.classList.toggle('hidden', freq !== 'mensual');
+            if (wrapFin) wrapFin.classList.toggle('hidden', freq === 'ninguna');
+        }
+
+        function resetControlesRecurrencia() {
+            const inpRutId = document.getElementById('input-rutina-edit-id');
+            if (inpRutId) inpRutId.value = '';
+            const selFreq = document.getElementById('select-frecuencia-tarea');
+            if (selFreq) selFreq.value = 'ninguna';
+            document.querySelectorAll('.chk-dia-semana').forEach(chk => chk.checked = false);
+            const inpInt = document.getElementById('input-intervalo-dias');
+            if (inpInt) inpInt.value = '2';
+            const inpFin = document.getElementById('input-fecha-fin-rutina');
+            if (inpFin) inpFin.value = '';
+            actualizarControlesRecurrencia();
+        }
+
         function abrirModalNuevaTarea(fecha) {
+            resetControlesRecurrencia();
+            document.getElementById('titulo-modal-tarea').textContent = 'Programar Nueva Actividad';
+            document.getElementById('input-id-tarea').value = '';
+            document.getElementById('input-estado-tarea').value = 'pendiente';
             if (fecha) {
                 const inp = document.getElementById('input-fecha-modal');
                 if (inp) inp.value = fecha;
             }
             const plSel = document.getElementById('select-plantilla-tarea');
-            if (plSel && plSel.options.length > 1 && !plSel.value) {
+            if (plSel && plSel.options.length > 1) {
                 plSel.selectedIndex = 1;
                 aplicarPlantillaTarea(plSel);
             }
+            const inpDesc = document.getElementById('input-desc-tarea');
+            if (inpDesc) inpDesc.value = '';
             const opSel = document.getElementById('select-operador-modal');
             if (opSel) sincronizarRolOperador(opSel);
 
@@ -733,6 +993,96 @@
                 panel.classList.remove('scale-95', 'opacity-0');
                 panel.classList.add('scale-100', 'opacity-100');
             }, 10);
+        }
+
+        function abrirModalNuevaRutina(fecha) {
+            abrirModalNuevaTarea(fecha);
+            document.getElementById('titulo-modal-tarea').textContent = 'Nueva Labor Repetitiva (Auto-Agenda)';
+            const selFreq = document.getElementById('select-frecuencia-tarea');
+            if (selFreq) selFreq.value = 'diaria';
+            actualizarControlesRecurrencia();
+        }
+
+        function abrirModalEditarTarea(btn) {
+            resetControlesRecurrencia();
+            const d = btn.dataset;
+            document.getElementById('titulo-modal-tarea').textContent = 'Editar Actividad Programada';
+            document.getElementById('input-id-tarea').value = d.id || '';
+            document.getElementById('input-estado-tarea').value = d.estado || 'pendiente';
+            document.getElementById('input-fecha-modal').value = d.fecha || '';
+            document.getElementById('input-hora-modal').value = d.hora || '08:00';
+            document.getElementById('select-tipo-tarea').value = d.tipo || 'Sanidad';
+            document.getElementById('select-prioridad-tarea').value = d.prioridad || 'media';
+            document.getElementById('input-desc-tarea').value = d.desc || '';
+
+            const plSel = document.getElementById('select-plantilla-tarea');
+            const inpTit = document.getElementById('input-titulo-tarea');
+            let matched = false;
+            if (plSel) {
+                for (let i = 0; i < plSel.options.length; i++) {
+                    if (plSel.options[i].value === d.titulo) {
+                        plSel.selectedIndex = i;
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched) {
+                    plSel.value = '__CUSTOM__';
+                    inpTit.classList.remove('hidden');
+                } else {
+                    inpTit.classList.add('hidden');
+                }
+            }
+            inpTit.value = d.titulo || '';
+
+            const galSel = document.getElementById('select-galpon-tarea');
+            if (galSel) galSel.value = d.galpon || '';
+            const loteSel = document.getElementById('select-lote-tarea');
+            if (loteSel) loteSel.value = d.lote || '';
+            const opSel = document.getElementById('select-operador-modal');
+            if (opSel && d.asignado) opSel.value = d.asignado;
+            const rolSel = document.getElementById('select-rol-modal');
+            if (rolSel && d.rol) rolSel.value = d.rol;
+
+            const modal = document.getElementById('modal-tarea');
+            const panel = document.getElementById('panel-modal-tarea');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => {
+                panel.classList.remove('scale-95', 'opacity-0');
+                panel.classList.add('scale-100', 'opacity-100');
+            }, 10);
+        }
+
+        function abrirModalEditarRutina(btn) {
+            const d = btn.dataset;
+            abrirModalEditarTarea({
+                dataset: {
+                    id: '',
+                    estado: 'pendiente',
+                    fecha: d.inicio || '',
+                    hora: d.hora || '08:00',
+                    tipo: d.tipo || 'Manejo',
+                    prioridad: d.prioridad || 'media',
+                    desc: d.desc || '',
+                    titulo: d.titulo || '',
+                    galpon: d.galpon || '',
+                    lote: d.lote || '',
+                    asignado: d.asignado || '',
+                    rol: d.rol || 'Operario'
+                }
+            });
+            document.getElementById('titulo-modal-tarea').textContent = 'Editar Rutina Repetitiva';
+            document.getElementById('input-rutina-edit-id').value = d.id || '';
+            document.getElementById('select-frecuencia-tarea').value = d.frecuencia || 'diaria';
+            const diasSet = new Set((d.dias || '').split(',').map(x => x.trim()).filter(Boolean));
+            document.querySelectorAll('.chk-dia-semana').forEach(chk => {
+                chk.checked = diasSet.has(chk.value);
+            });
+            document.getElementById('input-intervalo-dias').value = d.intervalo || '2';
+            document.getElementById('input-dia-mes').value = d.diames || '1';
+            document.getElementById('input-fecha-fin-rutina').value = d.fin || '';
+            actualizarControlesRecurrencia();
         }
 
         function cerrarModalNuevaTarea() {

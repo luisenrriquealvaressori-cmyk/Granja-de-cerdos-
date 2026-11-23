@@ -21,12 +21,16 @@ public class CerdosModel : PageModel
 
     public CerdosPageViewModel Data { get; set; } = new();
     public CatalogosFormularioWebViewModel Catalogos { get; set; } = new();
+    public List<GalponTecnicoItem> GalponesInfra { get; set; } = new();
 
     [BindProperty(SupportsGet = true)]
     public string? EtapaFiltro { get; set; }
 
     [BindProperty(SupportsGet = true)]
     public string? Busqueda { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public string? Tab { get; set; }
 
     [TempData]
     public string? MensajeExito { get; set; }
@@ -38,6 +42,7 @@ public class CerdosModel : PageModel
     {
         Data = await _dataService.GetCerdosPageDataAsync(EtapaFiltro, Busqueda);
         Catalogos = await _dataService.GetCatalogosFormularioWebAsync();
+        GalponesInfra = await _dataService.GetGalponesConJaulasAsync();
     }
 
     [RequierePolitica(Policies.CerdosEditar)]
@@ -111,5 +116,33 @@ public class CerdosModel : PageModel
         }
 
         return RedirectToPage(new { etapa = EtapaFiltro, busqueda = Busqueda });
+    }
+
+    [RequierePolitica(Policies.LotesGestionar)]
+    public async Task<IActionResult> OnPostGuardarJaulaAsync(
+        [FromForm] Guid id,
+        [FromForm] Guid galponId,
+        [FromForm] string codigo,
+        [FromForm] string nombre,
+        [FromForm] string etapaZootecnica,
+        [FromForm] decimal largoMetros,
+        [FromForm] decimal anchoMetros,
+        [FromForm] int capacidadLechones,
+        [FromForm] int capacidadAdultos,
+        [FromForm] int capacidadMaxima,
+        [FromForm] string? tipoInstalacion,
+        [FromForm] string? observaciones,
+        [FromForm] int? numeroJaula)
+    {
+        var res = await _dataService.GuardarJaulaCorralAsync(
+            id, galponId, codigo, nombre, etapaZootecnica,
+            largoMetros, anchoMetros, capacidadLechones, capacidadAdultos,
+            capacidadMaxima, tipoInstalacion ?? "", observaciones, numeroJaula);
+        if (res.Ok)
+            MensajeExito = res.Message;
+        else
+            MensajeError = res.Message;
+
+        return RedirectToPage(new { tab = "jaulas", etapa = EtapaFiltro, busqueda = Busqueda });
     }
 }

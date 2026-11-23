@@ -41,6 +41,8 @@ import com.example.porciapp.data.model.UserProfile
 import com.example.porciapp.data.model.UserRole
 import com.example.porciapp.data.net.ApiClient
 import com.example.porciapp.data.net.ApiResult
+import com.example.porciapp.data.net.NetworkMonitor
+import com.example.porciapp.data.repository.FarmRepository
 import com.example.porciapp.ui.components.TactileButton
 import com.example.porciapp.ui.components.TactileCard
 import com.example.porciapp.ui.theme.*
@@ -55,6 +57,8 @@ fun LoginScreen(
     val coroutineScope = rememberCoroutineScope()
     val sessionManager = remember { SessionManager.get(context) }
     val apiClient = remember { ApiClient(sessionManager) }
+    val networkMonitor = remember { NetworkMonitor.get(context) }
+    val isOnline by networkMonitor.isOnline.collectAsState()
 
     var userName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -79,6 +83,10 @@ fun LoginScreen(
         }
         if (password.isBlank()) {
             errorMessage = "Ingresa tu contraseña de acceso"
+            return
+        }
+        if (!networkMonitor.isCurrentlyOnline()) {
+            errorMessage = "Sin conexión a internet o Wi-Fi. Activa tus datos móviles o Wi-Fi para iniciar turno."
             return
         }
 
@@ -200,10 +208,10 @@ fun LoginScreen(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (isCloudServer) FieldGreenPositive else FieldOrangeWarning)
+                            .background(if (isOnline && isCloudServer) FieldGreenPositive else FieldOrangeWarning)
                     )
                     Icon(
-                        imageVector = if (isCloudServer) Icons.Default.CloudQueue else Icons.Default.Dns,
+                        imageVector = if (!isOnline) Icons.Default.WifiOff else if (isCloudServer) Icons.Default.CloudQueue else Icons.Default.Dns,
                         contentDescription = null,
                         tint = FieldPrimary,
                         modifier = Modifier.size(14.dp)
@@ -212,7 +220,11 @@ fun LoginScreen(
                         .removePrefix("https://")
                         .removePrefix("http://")
                     Text(
-                        text = if (isCloudServer) "Nube: $displayHost" else "Local: $displayHost",
+                        text = when {
+                            !isOnline -> "Sin internet ($displayHost)"
+                            isCloudServer -> "Nube: $displayHost"
+                            else -> "Local: $displayHost"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = FieldOnSurface,
@@ -510,8 +522,11 @@ fun LoginScreen(
         }
     }
 
-    // Modal para Configurar URL del Servidor
+    // Modal para Configurar URL del Servidor y Probar Conectividad
     if (showServerConfigDialog) {
+        var isTestingConnection by remember { mutableStateOf(false) }
+        var connectionTestResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
         Dialog(onDismissRequest = { showServerConfigDialog = false }) {
             TactileCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -550,7 +565,10 @@ fun LoginScreen(
 
                     OutlinedTextField(
                         value = serverUrlInput,
-                        onValueChange = { serverUrlInput = it },
+                        onValueChange = {
+                            serverUrlInput = it
+                            connectionTestResult = null
+                        },
                         label = { Text("URL del Servidor") },
                         placeholder = { Text(SessionManager.DEFAULT_SERVER) },
                         singleLine = true,
@@ -562,7 +580,10 @@ fun LoginScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         AssistChip(
-                            onClick = { serverUrlInput = SessionManager.DEFAULT_SERVER },
+                            onClick = {
+                                serverUrlInput = SessionManager.DEFAULT_SERVER
+                                connectionTestResult = null
+                            },
                             label = {
                                 Text(
                                     "Nube Render (${SessionManager.DEFAULT_SERVER.removePrefix("https://")})",
@@ -586,14 +607,61 @@ fun LoginScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             AssistChip(
-                                onClick = { serverUrlInput = SessionManager.LEGACY_LAN_SERVER },
+                                onClick = {
+                                    serverUrlInput = SessionManager.LEGACY_LAN_SERVER
+                                    connectionTestResult = null
+                                },
                                 label = { Text("Red Local", fontSize = 10.sp) },
                                 modifier = Modifier.weight(1f)
                             )
                             AssistChip(
-                                onClick = { serverUrlInput = "http://10.0.2.2:5153" },
+                                onClick = {
+                                    serverUrlInput = "http://10.0.2.2:5153"
+                                    connectionTestResult = null
+                                },
                                 label = { Text("Emulador", fontSize = 10.sp) },
                                 modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            isTestingConnection = true
+                            connectionTestResult = null
+                            coroutineScope.launch {
+                                val normalized = SessionManager.normalizeUrl(serverUrlInput)
+                                serverUrlInput = normalized
+                                connectionTestResult = FarmRepository(context).checkServerConnection(normalized)
+                                isTestingConnection = false
+                            }
+                        },
+                        enabled = !isTestingConnection,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = if (isTestingConnection) Icons.Default.HourglassEmpty else Icons.Default.NetworkCheck,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isTestingConnection) "Probando servidor..." else "Probar conexión")
+                    }
+
+                    connectionTestResult?.let { (ok, msg) ->
+                        Surface(
+                            color = if (ok) FieldGreenPositive.copy(alpha = 0.14f) else FieldErrorContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (ok) FieldGreenPositive else FieldError)
+                        ) {
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (ok) FieldPrimary else FieldOnErrorContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp)
                             )
                         }
                     }

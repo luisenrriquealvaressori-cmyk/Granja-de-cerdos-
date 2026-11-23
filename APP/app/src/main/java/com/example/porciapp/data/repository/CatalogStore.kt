@@ -89,10 +89,19 @@ class CatalogStore private constructor(context: Context) {
     private val _catalog = MutableStateFlow(read())
     val catalog: StateFlow<Catalog> = _catalog.asStateFlow()
 
+    private val _lastSyncAtMillis = MutableStateFlow(prefs.getLong(KEY_LAST_SYNC, 0L))
+    val lastSyncAtMillis: StateFlow<Long> = _lastSyncAtMillis.asStateFlow()
+
     private fun read(): Catalog = try {
         prefs.getString("json", null)?.let { gson.fromJson(it, Catalog::class.java)?.sanitized() } ?: Catalog()
     } catch (_: Exception) {
         Catalog()
+    }
+
+    fun cachedUserKey(): String = prefs.getString(KEY_USER_KEY, "").orEmpty()
+
+    fun setCachedUserKey(key: String) {
+        prefs.edit().putString(KEY_USER_KEY, key).apply()
     }
 
     /** Descarga y guarda el catálogo. Devuelve true si se actualizó. */
@@ -100,8 +109,13 @@ class CatalogStore private constructor(context: Context) {
         is ApiResult.Fail -> r
         is ApiResult.Ok -> try {
             val parsed = (gson.fromJson(r.value, Catalog::class.java) ?: Catalog()).sanitized()
-            prefs.edit().putString("json", gson.toJson(parsed)).apply()
+            val syncedAt = System.currentTimeMillis()
+            prefs.edit()
+                .putString("json", gson.toJson(parsed))
+                .putLong(KEY_LAST_SYNC, syncedAt)
+                .apply()
             _catalog.value = parsed
+            _lastSyncAtMillis.value = syncedAt
             ApiResult.Ok(parsed)
         } catch (_: Exception) {
             ApiResult.Fail(ApiResult.Kind.SERVER, "El catálogo recibido no tiene el formato esperado.")
@@ -111,9 +125,13 @@ class CatalogStore private constructor(context: Context) {
     fun clear() {
         prefs.edit().clear().apply()
         _catalog.value = Catalog()
+        _lastSyncAtMillis.value = 0L
     }
 
     companion object {
+        private const val KEY_LAST_SYNC = "last_sync_at_ms"
+        private const val KEY_USER_KEY = "cached_user_key"
+
         @Volatile
         private var instance: CatalogStore? = null
 

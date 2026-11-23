@@ -65,6 +65,7 @@ fun TreatmentScreen(
     jaulasCatalog: List<CatJaulaEntity> = emptyList(),
     cerdosFromDb: List<CerdoEntity> = emptyList(),
     uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol),
+    isOnline: Boolean = true,
     onSaveRecord: (com.example.porciapp.data.model.MedicalTreatmentRecord) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -365,8 +366,8 @@ fun TreatmentScreen(
                     title = "Nuevo Tratamiento Sanitario",
                     subtitle = "VADEMÉCUM & CONTROL DE INVENTARIO",
                     onBackClick = onBackClick,
-                    statusText = "Offline Local",
-                    statusIcon = Icons.Default.Save
+                    statusText = if (isOnline) "En línea" else "Sin internet",
+                    statusIcon = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff
                 )
                 // Sub-banner de trazabilidad del profesional
                 Row(
@@ -509,6 +510,22 @@ fun TreatmentScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = FieldDarkBorder,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else if (vademecum.isEmpty()) {
+                                Icon(
+                                    imageVector = Icons.Default.Medication,
+                                    contentDescription = null,
+                                    tint = FieldError,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Sin medicamentos en inventario",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = FieldError,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -772,6 +789,25 @@ fun TreatmentScreen(
                         enabled = vademecum.isNotEmpty(),
                         onClick = { showMedSheet = true }
                     )
+
+                    if (vademecum.isEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(FieldOrangeWarning.copy(alpha = 0.16f))
+                                .border(BorderStroke(1.dp, FieldOrangeWarning), RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = "No hay medicamentos activos en el inventario. Agrégalos desde la Web (/Inventario) y pulsa Sincronizar en Inicio.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = FieldDarkBorder
+                            )
+                        }
+                    }
 
                     if (kitCatalog.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(8.dp))

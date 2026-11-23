@@ -46,6 +46,8 @@ import com.example.porciapp.data.model.WorkspaceUiPreferences
 import com.example.porciapp.data.repository.CatalogStore
 import com.example.porciapp.ui.components.*
 import com.example.porciapp.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -71,6 +73,9 @@ private data class QuickSearchEntry(
 fun DashboardScreen(
     pendingSyncCount: Int = 0,
     failedSyncCount: Int = 0,
+    isOnline: Boolean = true,
+    isSyncing: Boolean = false,
+    lastSyncAtMillis: Long = 0L,
     partosHoy: Int = 0,
     lechonesHoy: Int = 0,
     alimentoKgHoy: Double = 0.0,
@@ -370,6 +375,8 @@ fun DashboardScreen(
             DashboardCompactTopBar(
                 pendingSyncCount = pendingSyncCount,
                 failedSyncCount = failedSyncCount,
+                isOnline = isOnline,
+                isSyncing = isSyncing,
                 notificacionesNoLeidasCount = notificacionesNoLeidasCount,
                 onSyncClick = onSyncNow,
                 onNotificationsClick = { showNotificationsSheet = true }
@@ -403,6 +410,9 @@ fun DashboardScreen(
                     horariosCatalog = horariosCatalog,
                     pendingSyncCount = pendingSyncCount,
                     failedSyncCount = failedSyncCount,
+                    isOnline = isOnline,
+                    isSyncing = isSyncing,
+                    lastSyncAtMillis = lastSyncAtMillis,
                     onProfileClick = { showProfileDialog = true },
                     onCustomizeClick = { showCustomizeDialog = true },
                     onSyncNow = onSyncNow,
@@ -1375,6 +1385,8 @@ fun DashboardScreen(
 private fun DashboardCompactTopBar(
     pendingSyncCount: Int,
     failedSyncCount: Int,
+    isOnline: Boolean = true,
+    isSyncing: Boolean = false,
     notificacionesNoLeidasCount: Int,
     onSyncClick: () -> Unit,
     onNotificationsClick: () -> Unit
@@ -1446,27 +1458,52 @@ private fun DashboardCompactTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Pastilla de estado de sincronización (1 toque para sincronizar)
+                // Pastilla de estado de conectividad y sincronización (1 toque para sincronizar)
                 val hasPending = pendingSyncCount > 0 || failedSyncCount > 0
+                val totalPending = pendingSyncCount + failedSyncCount
+                val pillBg = when {
+                    isSyncing -> FieldSecondaryContainer
+                    !isOnline -> FieldOrangeWarning.copy(alpha = 0.25f)
+                    hasPending -> FieldOrangeWarning.copy(alpha = 0.2f)
+                    else -> FieldGreenPositive.copy(alpha = 0.15f)
+                }
+                val pillBorder = when {
+                    isSyncing -> FieldPrimary
+                    !isOnline || hasPending -> FieldOrangeWarning
+                    else -> FieldGreenPositive
+                }
+                val pillIcon = when {
+                    isSyncing -> Icons.Default.Sync
+                    !isOnline -> Icons.Default.WifiOff
+                    hasPending -> Icons.Default.Sync
+                    else -> Icons.Default.CloudDone
+                }
+                val pillText = when {
+                    isSyncing -> "Sync..."
+                    !isOnline && hasPending -> "Offline · $totalPending"
+                    !isOnline -> "Offline"
+                    hasPending -> "$totalPending Sync"
+                    else -> "Al día"
+                }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (hasPending) FieldOrangeWarning.copy(alpha = 0.2f) else FieldGreenPositive.copy(alpha = 0.15f),
-                    border = BorderStroke(1.5.dp, if (hasPending) FieldOrangeWarning else FieldGreenPositive),
-                    modifier = Modifier.clickable { onSyncClick() }
+                    color = pillBg,
+                    border = BorderStroke(1.5.dp, pillBorder),
+                    modifier = Modifier.clickable(enabled = !isSyncing) { onSyncClick() }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = if (hasPending) Icons.Default.Sync else Icons.Default.CloudDone,
+                            imageVector = pillIcon,
                             contentDescription = "Sincronización",
-                            tint = if (hasPending) FieldDarkBorder else FieldGreenPositive,
+                            tint = if (isSyncing) FieldPrimary else if (!isOnline || hasPending) FieldDarkBorder else FieldGreenPositive,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (hasPending) "${pendingSyncCount + failedSyncCount} Sync" else "Al día",
+                            text = pillText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = FieldDarkBorder,
@@ -1525,6 +1562,9 @@ private fun RoleShiftHeaderCard(
     horariosCatalog: List<CatHorarioEntity>,
     pendingSyncCount: Int,
     failedSyncCount: Int,
+    isOnline: Boolean = true,
+    isSyncing: Boolean = false,
+    lastSyncAtMillis: Long = 0L,
     onProfileClick: () -> Unit,
     onCustomizeClick: () -> Unit,
     onSyncNow: () -> Unit,
@@ -1620,46 +1660,70 @@ private fun RoleShiftHeaderCard(
             }
         }
 
-        if (galponLabel.isNotBlank() || turnoLabel.isNotBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (galponLabel.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = FieldSurfaceContainerHigh,
-                        border = BorderStroke(1.dp, FieldOutlineVariant)
-                    ) {
-                        Text(
-                            text = "Galpón: $galponLabel",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = FieldOnSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
+        val syncStatusText = remember(isOnline, isSyncing, lastSyncAtMillis) {
+            when {
+                isSyncing -> "Sincronizando con servidor..."
+                !isOnline -> "Sin internet · Modo local SQLite"
+                lastSyncAtMillis > 0L -> {
+                    val hora = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lastSyncAtMillis))
+                    "En línea · Sync $hora"
                 }
-                if (turnoLabel.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = roleBadgeBg.copy(alpha = 0.7f),
-                        border = BorderStroke(1.dp, roleAccent.copy(alpha = 0.25f))
-                    ) {
-                        Text(
-                            text = "Turno: $turnoLabel",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = roleAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
+                else -> "En línea · Servidor Neon"
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (!isOnline) FieldOrangeWarning.copy(alpha = 0.2f) else FieldGreenPositive.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, if (!isOnline) FieldOrangeWarning else FieldGreenPositive.copy(alpha = 0.55f))
+            ) {
+                Text(
+                    text = syncStatusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (!isOnline) FieldDarkBorder else FieldGreenPositive,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            if (galponLabel.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = FieldSurfaceContainerHigh,
+                    border = BorderStroke(1.dp, FieldOutlineVariant)
+                ) {
+                    Text(
+                        text = "Galpón: $galponLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FieldOnSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            if (turnoLabel.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = roleBadgeBg.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, roleAccent.copy(alpha = 0.25f))
+                ) {
+                    Text(
+                        text = "Turno: $turnoLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = roleAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
                 }
             }
         }
@@ -1732,13 +1796,14 @@ private fun RoleShiftHeaderCard(
                 ) {
                     TactileButton(
                         onClick = if (failedSyncCount > 0) onRetryFailed else onSyncNow,
-                        text = if (failedSyncCount > 0) "Reintentar" else "Sincronizar",
+                        text = if (isSyncing) "Sincronizando..." else if (failedSyncCount > 0) "Reintentar" else "Sincronizar",
                         icon = Icons.Default.Sync,
                         backgroundColor = roleAccent,
                         contentColor = Color.White,
                         minHeight = 38.dp,
                         shadowOffset = 1.dp,
                         compact = true,
+                        enabled = !isSyncing,
                         modifier = Modifier.weight(1f)
                     )
                     if (failedSyncCount > 0) {

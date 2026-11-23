@@ -53,6 +53,7 @@ fun ReproductiveEventScreen(
     jaulasCatalog: List<CatJaulaEntity> = emptyList(),
     cerdosFromDb: List<CerdoEntity> = emptyList(),
     uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol),
+    isOnline: Boolean = true,
     onSaveRecord: (ReproductiveEventRecord) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -235,8 +236,8 @@ fun ReproductiveEventScreen(
                     title = "Eventos Reproductivos",
                     subtitle = "MONTA IA • PARTO • DESTETE (CICLO 114d)",
                     onBackClick = onBackClick,
-                    statusText = "Outbox OK",
-                    statusIcon = Icons.Default.CloudDone
+                    statusText = if (isOnline) "En línea" else "Sin internet",
+                    statusIcon = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff
                 )
                 Row(
                     modifier = Modifier

@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.porciapp"
         minSdk = 29
         targetSdk = 37
-        versionCode = 7
-        versionName = "2.5"
+        versionCode = 9
+        versionName = "2.6.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

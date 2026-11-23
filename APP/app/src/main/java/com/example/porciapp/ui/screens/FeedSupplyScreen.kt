@@ -54,6 +54,7 @@ fun FeedSupplyScreen(
     insumosCatalog: List<CatInsumoEntity> = emptyList(),
     horariosCatalog: List<CatHorarioEntity> = emptyList(),
     uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol),
+    isOnline: Boolean = true,
     onSaveRecord: (com.example.porciapp.data.model.FeedSupplyRecord) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -304,8 +305,8 @@ fun FeedSupplyScreen(
                     title = "Suministro de Alimento",
                     subtitle = "REGISTRO DE RACIÓN & SILO",
                     onBackClick = onBackClick,
-                    statusText = "Modo Offline",
-                    statusIcon = Icons.Default.CloudOff
+                    statusText = if (isOnline) "En línea" else "Sin internet",
+                    statusIcon = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff
                 )
                 // Sub-banner de rol y operador
                 Row(
@@ -445,6 +446,22 @@ fun FeedSupplyScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = FieldDarkBorder,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else if (availableFeeds.isEmpty()) {
+                                Icon(
+                                    imageVector = Icons.Default.Inventory2,
+                                    contentDescription = null,
+                                    tint = FieldError,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Sin alimentos en inventario",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = FieldError,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -642,6 +659,24 @@ fun FeedSupplyScreen(
                         enabled = availableFeeds.isNotEmpty(),
                         onClick = { showFeedSheet = true }
                     )
+
+                    if (availableFeeds.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(FieldOrangeWarning.copy(alpha = 0.16f))
+                                .border(BorderStroke(1.dp, FieldOrangeWarning), RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = "No hay alimentos registrados en el inventario todavía. Agrégalos desde la Web (/Inventario) y pulsa Sincronizar en Inicio.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = FieldDarkBorder
+                            )
+                        }
+                    }
                 }
             }
 

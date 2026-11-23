@@ -111,6 +111,7 @@
         var bloqueadoPorPassword = RoleService.DebeCambiarPassword;
         var toast = ViewContext.TempData["Toast"] as string;
         var notifs = await DataService.GetNotificacionesActivasAsync(rol, user.Nombre);
+        var nombreGranja = await DataService.GetNombreGranjaPrincipalAsync();
     }
 
     <!-- Backdrop para dispositivos móviles -->
@@ -127,7 +128,7 @@
                     </div>
                     <div>
                         <div class="font-headline font-bold text-lg text-primary tracking-tight leading-none">AgroPig</div>
-                        <div class="text-[10px] font-semibold text-on-surface-variant mt-0.5">Granja San José • Lógica &amp; Costes</div>
+                        <div class="text-[10px] font-semibold text-on-surface-variant mt-0.5 truncate max-w-[160px]" title="@nombreGranja">@nombreGranja • Lógica &amp; Costes</div>
                     </div>
                 </div>
                 <button type="button" aria-label="Cerrar menú de navegación" onclick="toggleMobileSidebar()" class="md:hidden p-1 rounded-lg text-outline hover:text-on-surface">
@@ -212,6 +213,15 @@
                     </div>
                 </a>
 
+                <!-- 3b. Centro Dinámico de Infraestructura (Galpones, Jaulas, Silos & Sensores) -->
+                <a class="flex items-center justify-between px-3 py-2 text-xs font-semibold rounded transition-colors duration-150 @(currentPage == "/Instalaciones" ? "text-primary bg-primary-fixed" : "text-on-surface-variant hover:bg-surface-container-low")" href="/Instalaciones">
+                    <div class="flex items-center gap-2.5">
+                        <span class="material-symbols-outlined @(currentPage == "/Instalaciones" ? "fill" : "")">domain</span>
+                        <span>Galpones, Jaulas &amp; Silos</span>
+                    </div>
+                    <span class="text-[9px] font-bold px-1.5 py-0.2 bg-primary/10 text-primary rounded">Dinámico</span>
+                </a>
+
                 <div class="text-[10px] font-bold uppercase tracking-wider text-outline px-3 pt-2.5 pb-0.5">
                     @(RoleService.EsOperario ? "Campo & Agenda" : "Ciclo & Operaciones")
                 </div>
@@ -272,6 +282,18 @@
                     </a>
                 }
 
+                <!-- 8b. Catálogos Maestros, Labores & Horarios (Admin y Veterinario) -->
+                @if (RoleService.EsAdmin || RoleService.EsVeterinario)
+                {
+                    <a class="flex items-center justify-between px-3 py-2 text-xs font-semibold rounded transition-colors duration-150 @(currentPage == "/Catalogos" ? "text-primary bg-primary-fixed" : "text-on-surface-variant hover:bg-surface-container-low")" href="/Catalogos">
+                        <div class="flex items-center gap-2.5">
+                            <span class="material-symbols-outlined @(currentPage == "/Catalogos" ? "fill" : "")">tune</span>
+                            <span>@(RoleService.EsAdmin ? "Catálogos & Horarios" : "Catálogos Clínicos")</span>
+                        </div>
+                        <span class="text-[9px] font-bold px-1.5 py-0.2 bg-primary/10 text-primary rounded">CRUD</span>
+                    </a>
+                }
+
                 <!-- 9. Usuarios & Roles (Exclusivo Administrador) -->
                 @if (RoleService.EsAdmin)
                 {
@@ -323,7 +345,7 @@
 
                 <div class="flex items-center gap-1.5 sm:gap-2 bg-surface-container-low px-2.5 py-1.5 rounded-lg border border-outline-variant">
                     <span class="material-symbols-outlined text-primary text-[18px]">location_on</span>
-                    <span class="text-xs font-semibold text-on-surface">Granja San José (Principal)</span>
+                    <span class="text-xs font-semibold text-on-surface">@nombreGranja</span>
                 </div>
 
                 <!-- Rol asignado (solo informativo: lo define el administrador, no se puede cambiar desde el navegador) -->

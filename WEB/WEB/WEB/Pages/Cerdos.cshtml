@@ -4,6 +4,7 @@
 @{
     ViewData["Title"] = "Padrón de Cerdos, Jaulas & Planes Zootécnicos";
     var user = RoleService.CurrentUser;
+    var invCulture = System.Globalization.CultureInfo.InvariantCulture;
     var jaulasJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.Jaulas);
     var cerdosJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.Cerdos);
 }
@@ -335,7 +336,7 @@
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3.5 rounded-xl border border-outline-variant bg-surface-container-lowest">
             <div>
                 <h3 class="font-headline font-bold text-sm text-on-surface">Capacidad de Jaulas y Corrales según Etapa Zootécnica</h3>
-                <p class="text-xs text-on-surface-variant">Diseño estándar de galpones con 6 jaulas técnicas (5.0m fondo × 3.0m ancho = 15.0 m²). Capacidad: 15-20 lechones ó 5-6 cerdos adultos.</p>
+                <p class="text-xs text-on-surface-variant">Inventario vivo en PostgreSQL: <strong>@Model.Data.Jaulas.Count</strong> jaulas/corrales distribuidos en <strong>@Model.GalponesInfra.Count</strong> galpones (@Model.Data.TotalCapacidadJaulas plazas reglamentadas).</p>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
                 <button type="button" onclick="filtrarJaulas('Todas')" class="jaula-filtro-btn px-3 py-1 rounded-full text-xs font-bold bg-primary text-on-primary">Todas</button>
@@ -347,16 +348,24 @@
             </div>
         </div>
 
-        <!-- Banner de Especificación Técnica de Galpones y Jaulas -->
-        <div class="p-3.5 rounded-xl bg-primary-fixed/20 border border-primary/30 flex items-start gap-3 text-xs">
-            <span class="material-symbols-outlined text-primary text-[22px] shrink-0">architecture</span>
-            <div class="flex flex-col gap-0.5">
-                <span class="font-bold text-on-surface">Diseño Constructivo de Galpones: 6 Jaulas Técnicas por Galpón (5m × 3m = 15 m²)</span>
-                <p class="text-on-surface-variant leading-relaxed">
-                    Cada galpón cuenta por norma con <strong>6 jaulas técnicas</strong> de <strong>5.00 m de fondo por 3.00 m de ancho</strong> (Área total útil = 15.0 m²). 
-                    Capacidad zootécnica reglamentada: <strong>15 a 20 lechones</strong> en etapa de recría / precebo (0.75 - 1.0 m²/lechon) o <strong>5 a 6 cerdos adultos</strong> en etapa de finalización / engorde (2.5 - 3.0 m²/adulto).
-                </p>
+        <!-- Banner Dinámico de Capacidad e Infraestructura -->
+        <div class="p-3.5 rounded-xl bg-primary-fixed/20 border border-primary/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div class="flex items-start gap-3">
+                <span class="material-symbols-outlined text-primary text-[22px] shrink-0">architecture</span>
+                <div class="flex flex-col gap-0.5">
+                    <span class="font-bold text-on-surface">Resumen Dinámico de Infraestructura: @Model.Data.Jaulas.Count Jaulas / Corrales en @Model.GalponesInfra.Count Galpones (@Model.Data.TotalOcupacionJaulas / @Model.Data.TotalCapacidadJaulas plazas ocupadas)</span>
+                    <p class="text-on-surface-variant leading-relaxed">
+                        Cada corral registra sus propias dimensiones reales en metros, capacidad en lechones o adultos y galpón asignado en base de datos. Edita cualquiera directamente desde su tarjeta o administra galpones y silos completos.
+                    </p>
+                </div>
             </div>
+            @if (RoleService.EsAdmin || RoleService.EsVeterinario)
+            {
+                <a href="/Instalaciones" class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition shadow-xs">
+                    <span class="material-symbols-outlined text-[16px]">warehouse</span>
+                    <span>Galpones, Jaulas &amp; Silos →</span>
+                </a>
+            }
         </div>
 
         <!-- Grid de Jaulas / Corrales -->
@@ -438,7 +447,28 @@
                         </div>
                     </div>
 
-                    <div class="mt-2 pt-2 border-t border-outline-variant/60 flex items-center justify-end">
+                    <div class="mt-2 pt-2 border-t border-outline-variant/60 flex items-center justify-end gap-2">
+                        @if (RoleService.EsAdmin || RoleService.EsVeterinario)
+                        {
+                            <button type="button" onclick="abrirModalEditarJaulaCerdos(this)"
+                                    data-id="@j.Id"
+                                    data-galpon-id="@(j.GalponId?.ToString() ?? "")"
+                                    data-codigo="@j.Codigo"
+                                    data-nombre="@j.Nombre"
+                                    data-etapa="@j.EtapaZootecnica"
+                                    data-largo="@j.LargoFondoMetros.ToString("0.##", invCulture)"
+                                    data-ancho="@j.AnchoMetros.ToString("0.##", invCulture)"
+                                    data-cap-max="@j.CapacidadMaxima"
+                                    data-cap-lechones="@j.CapacidadLechones"
+                                    data-cap-adultos="@j.CapacidadAdultos"
+                                    data-tipo="@j.TipoInstalacion"
+                                    data-obs="@j.Observaciones"
+                                    data-num="@j.NumeroJaula"
+                                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-primary-fixed/40 text-primary text-xs font-bold transition-colors">
+                                <span class="material-symbols-outlined text-14px">edit</span>
+                                <span>Editar</span>
+                            </button>
+                        }
                         <button type="button" onclick="asignarCerdoAJaula('@j.Id', '@j.Codigo', '@j.EtapaZootecnica')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container hover:bg-primary hover:text-on-primary text-xs font-bold transition-colors">
                             <span class="material-symbols-outlined text-14px">add</span>
                             <span>Asignar Cerdo</span>
@@ -640,6 +670,95 @@
                 Cerrar Ficha
             </button>
         </div>
+    </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODAL: EDITAR JAULA / CORRAL DESDE RADAR DE CAPACIDAD -->
+<!-- ========================================================================= -->
+<div id="modal-editar-jaula-cerdos" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs hidden items-center justify-center p-4">
+    <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div class="px-6 py-4 border-b border-outline-variant flex items-center justify-between bg-surface-container-low/40">
+            <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-primary text-24px">fence</span>
+                <div>
+                    <h2 class="font-headline font-bold text-base text-on-surface" id="modal-edit-jaula-titulo">Editar Jaula / Corral</h2>
+                    <p class="text-11px text-on-surface-variant">Actualiza dimensiones físicas, etapa zootécnica, galpón y capacidad reglamentada.</p>
+                </div>
+            </div>
+            <button type="button" onclick="cerrarModalEditarJaulaCerdos()" class="text-on-surface-variant hover:text-on-surface">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+        <form method="post" asp-page-handler="GuardarJaula" class="flex-1 overflow-y-auto p-6 flex flex-col gap-3.5 text-xs">
+            <input type="hidden" name="id" id="cj-id" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Galpón Destino *</label>
+                    <select name="galponId" id="cj-galpon" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest">
+                        @foreach (var g in Model.GalponesInfra)
+                        {
+                            <option value="@g.Id">@g.Codigo — @g.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Etapa Zootécnica *</label>
+                    <select name="etapaZootecnica" id="cj-etapa" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest">
+                        <option value="Maternidad">Maternidad</option>
+                        <option value="Precebo">Precebo</option>
+                        <option value="Crecimiento">Crecimiento</option>
+                        <option value="Engorde">Engorde</option>
+                        <option value="Gestación">Gestación</option>
+                        <option value="Reemplazo">Reemplazo</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Código *</label>
+                    <input type="text" name="codigo" id="cj-codigo" required class="w-full px-3 py-2 rounded-lg border border-outline-variant font-bold uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Nº de Jaula / Corral</label>
+                    <input type="number" name="numeroJaula" id="cj-num" min="1" max="500" value="1" class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="block font-bold text-on-surface mb-1">Nombre Descriptivo *</label>
+                    <input type="text" name="nombre" id="cj-nombre" required class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Largo / Fondo (m) *</label>
+                    <input type="number" step="0.1" min="0.5" max="100" name="largoMetros" id="cj-largo" required class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Ancho (m) *</label>
+                    <input type="number" step="0.1" min="0.5" max="100" name="anchoMetros" id="cj-ancho" required class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Capacidad Máxima (cabezas) *</label>
+                    <input type="number" min="1" max="500" name="capacidadMaxima" id="cj-cap-max" required class="w-full px-3 py-2 rounded-lg border border-outline-variant font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Capacidad Lechones</label>
+                    <input type="number" min="0" max="500" name="capacidadLechones" id="cj-cap-lechones" class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Capacidad Adultos</label>
+                    <input type="number" min="0" max="500" name="capacidadAdultos" id="cj-cap-adultos" class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Tipo de Instalación</label>
+                    <input type="text" name="tipoInstalacion" id="cj-tipo" class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="block font-bold text-on-surface mb-1">Observaciones</label>
+                    <textarea name="observaciones" id="cj-obs" rows="2" class="w-full px-3 py-2 rounded-lg border border-outline-variant"></textarea>
+                </div>
+            </div>
+            <div class="pt-3 border-t border-outline-variant flex items-center justify-end gap-2">
+                <button type="button" onclick="cerrarModalEditarJaulaCerdos()" class="px-4 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-lg bg-primary text-on-primary font-bold hover:bg-secondary">Guardar Jaula</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -1185,5 +1304,40 @@
 
         document.getElementById("sim-resultados").innerHTML = html;
     }
+
+    function abrirModalEditarJaulaCerdos(btn) {
+        const d = btn.dataset;
+        document.getElementById("modal-edit-jaula-titulo").innerText = "Editar Jaula / Corral: " + (d.codigo || "");
+        document.getElementById("cj-id").value = d.id || "";
+        if (d.galponId) document.getElementById("cj-galpon").value = d.galponId;
+        document.getElementById("cj-codigo").value = d.codigo || "";
+        document.getElementById("cj-nombre").value = d.nombre || "";
+        if (d.etapa) document.getElementById("cj-etapa").value = d.etapa;
+        document.getElementById("cj-largo").value = d.largo || "5";
+        document.getElementById("cj-ancho").value = d.ancho || "3";
+        document.getElementById("cj-cap-max").value = d.capMax || "20";
+        document.getElementById("cj-cap-lechones").value = d.capLechones || "20";
+        document.getElementById("cj-cap-adultos").value = d.capAdultos || "6";
+        document.getElementById("cj-tipo").value = d.tipo || "";
+        document.getElementById("cj-obs").value = d.obs || "";
+        document.getElementById("cj-num").value = d.num || "1";
+
+        const modal = document.getElementById("modal-editar-jaula-cerdos");
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+    }
+
+    function cerrarModalEditarJaulaCerdos() {
+        const modal = document.getElementById("modal-editar-jaula-cerdos");
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+        const tabReq = "@(Model.Tab ?? "")" || new URLSearchParams(window.location.search).get("tab");
+        if (tabReq === "jaulas" || tabReq === "calculadora") {
+            cambiarTab(tabReq);
+        }
+    });
 </script>
 }

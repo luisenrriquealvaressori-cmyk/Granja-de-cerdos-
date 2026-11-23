@@ -564,7 +564,7 @@
                 pChart2 = new Chart(c2, {
                     type: 'bar',
                     data: {
-                        labels: pFlujoData.map(x => `${x.MesNombre} ${x.Anio}`),
+                        labels: pFlujoData.map(x => x.MesNombre),
                         datasets: [
                             { label: 'Ingresos', data: pFlujoData.map(x => Number((x.IngresosUsd * mult).toFixed(2))), backgroundColor: '#45664b', borderRadius: 6 },
                             { label: 'Gastos', data: pFlujoData.map(x => Number((x.GastosUsd * mult).toFixed(2))), backgroundColor: '#ba1a1a', borderRadius: 6 }

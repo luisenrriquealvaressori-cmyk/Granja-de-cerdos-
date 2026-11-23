@@ -152,4 +152,22 @@ public class ComprasModel : PageModel
 
         return RedirectToPage(new { tab = "catalogo" });
     }
+
+    [RequierePolitica(Policies.InventarioGestionar)]
+    public async Task<IActionResult> OnPostEliminarProveedorAsync([FromForm] Guid id)
+    {
+        var res = await _dataService.EliminarProveedorAsync(id);
+        if (res.Ok) MensajeExito = res.Message;
+        else MensajeError = res.Message;
+        return RedirectToPage(new { tab = "proveedores" });
+    }
+
+    [RequierePolitica(Policies.InventarioGestionar)]
+    public async Task<IActionResult> OnPostEliminarProductoAsync([FromForm] Guid id)
+    {
+        var res = await _dataService.EliminarProductoCatalogoAsync(id);
+        if (res.Ok) MensajeExito = res.Message;
+        else MensajeError = res.Message;
+        return RedirectToPage(new { tab = "catalogo" });
+    }
 }

@@ -124,6 +124,9 @@ interface TareaDao {
     @Query("DELETE FROM tareas WHERE id LIKE 'TASK-%'")
     suspend fun deleteLegacySeed()
 
+    @Query("SELECT id FROM tareas WHERE sincronizado = 0")
+    suspend fun getUnsyncedIds(): List<String>
+
     @Query("DELETE FROM tareas WHERE sincronizado = 1")
     suspend fun deleteSynced()
 }

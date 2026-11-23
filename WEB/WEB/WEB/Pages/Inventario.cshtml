@@ -131,9 +131,19 @@
                     <div class="h-full rounded-full @(Model.Data.PorcentajeOcupacionSilos < 25m ? "bg-error" : "bg-primary")" style="width: @pctSiloBar%"></div>
                 </div>
             </div>
-            <input type="text" id="filtro-inventario" oninput="filtrarTablaInventario()"
-                   placeholder="Buscar SKU, insumo o silo..."
-                   class="h-9 px-3 rounded-xl border border-outline-variant text-xs w-full sm:w-64 focus:ring-1 focus:ring-primary" />
+            <div class="flex flex-wrap items-center gap-2">
+                @if (RoleService.EsAdmin)
+                {
+                    <a href="/Instalaciones?tab=silos"
+                       class="h-9 px-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100 inline-flex items-center gap-1 whitespace-nowrap transition">
+                        <span class="material-symbols-outlined text-[15px]">silo</span>
+                        <span>Gestionar / Eliminar Silos →</span>
+                    </a>
+                }
+                <input type="text" id="filtro-inventario" oninput="filtrarTablaInventario()"
+                       placeholder="Buscar SKU, insumo o silo..."
+                       class="h-9 px-3 rounded-xl border border-outline-variant text-xs w-full sm:w-64 focus:ring-1 focus:ring-primary" />
+            </div>
         </div>
 
         <!-- Chips de categoría adaptados al rol -->

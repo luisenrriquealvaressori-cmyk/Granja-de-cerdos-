@@ -52,7 +52,14 @@ public class CalendarioModel : PageModel
     }
 
     [RequierePolitica(Policies.TareasGestionar)]
-    public async Task<IActionResult> OnPostGuardarTareaAsync([FromForm] TareaActividadInputModel input)
+    public async Task<IActionResult> OnPostGuardarTareaAsync(
+        [FromForm] TareaActividadInputModel input,
+        [FromForm] Guid? rutinaEditId,
+        [FromForm] string? frecuenciaRepeticion,
+        [FromForm] List<int>? diasSemanaSeleccionados,
+        [FromForm] int intervaloDias = 1,
+        [FromForm] int diaMes = 1,
+        [FromForm] DateTime? fechaFinRepeticion = null)
     {
         if (string.IsNullOrWhiteSpace(input.Titulo))
         {
@@ -60,9 +67,58 @@ public class CalendarioModel : PageModel
             return RedirectToPage(new { Fecha, Mes, Anio, Tipo, Estado, Rol });
         }
 
+        if (rutinaEditId.HasValue || (!string.IsNullOrWhiteSpace(frecuenciaRepeticion) && frecuenciaRepeticion != "ninguna"))
+        {
+            var diasCsv = diasSemanaSeleccionados != null && diasSemanaSeleccionados.Count > 0
+                ? string.Join(",", diasSemanaSeleccionados.Distinct().OrderBy(d => d))
+                : null;
+
+            var rutinaInput = new RutinaRecurrenteInputModel
+            {
+                Id = rutinaEditId,
+                Titulo = input.Titulo,
+                Descripcion = input.Descripcion,
+                TipoActividad = input.TipoActividad,
+                Prioridad = input.Prioridad,
+                Frecuencia = string.IsNullOrWhiteSpace(frecuenciaRepeticion) || frecuenciaRepeticion == "ninguna" ? "diaria" : frecuenciaRepeticion,
+                DiasSemanaCsv = diasCsv,
+                IntervaloDias = intervaloDias,
+                DiaMes = diaMes > 0 ? diaMes : input.FechaProgramada.Day,
+                HoraProgramada = input.HoraProgramada,
+                GalponNombre = input.GalponNombre,
+                LoteCodigo = input.LoteCodigo,
+                CerdaCaravana = input.CerdaCaravana,
+                AsignadoANombre = input.AsignadoANombre,
+                AsignadoARol = input.AsignadoARol,
+                FechaInicio = input.FechaProgramada,
+                FechaFin = fechaFinRepeticion,
+                Activa = true
+            };
+
+            var res = await _dataService.GuardarRutinaRecurrenteAsync(rutinaInput);
+            TempData["Toast"] = res.Ok ? $"success: {res.Message}" : $"error: {res.Message}";
+            return RedirectToPage(new { Fecha = input.FechaProgramada.ToString("yyyy-MM-dd"), Mes, Anio, Tipo, Estado, Rol });
+        }
+
         var ok = await _dataService.GuardarTareaAsync(input);
         TempData["Toast"] = ok ? "success: Actividad programada en el cronograma exitosamente." : "error: No se pudo programar la actividad.";
         return RedirectToPage(new { Fecha = input.FechaProgramada.ToString("yyyy-MM-dd"), Mes, Anio, Tipo, Estado, Rol });
+    }
+
+    [RequierePolitica(Policies.TareasGestionar)]
+    public async Task<IActionResult> OnPostToggleRutinaAsync([FromForm] Guid id, [FromForm] bool activa)
+    {
+        var res = await _dataService.ToggleRutinaRecurrenteAsync(id, activa);
+        TempData["Toast"] = res.Ok ? $"info: {res.Message}" : $"error: {res.Message}";
+        return RedirectToPage(new { Fecha, Mes, Anio, Tipo, Estado, Rol });
+    }
+
+    [RequierePolitica(Policies.TareasGestionar)]
+    public async Task<IActionResult> OnPostEliminarRutinaAsync([FromForm] Guid id, [FromForm] bool eliminarFuturas = true)
+    {
+        var res = await _dataService.EliminarRutinaRecurrenteAsync(id, eliminarFuturas);
+        TempData["Toast"] = res.Ok ? $"success: {res.Message}" : $"error: {res.Message}";
+        return RedirectToPage(new { Fecha, Mes, Anio, Tipo, Estado, Rol });
     }
 
     public async Task<IActionResult> OnPostCompletarTareaAsync([FromForm] Guid id, [FromForm] string? observaciones)

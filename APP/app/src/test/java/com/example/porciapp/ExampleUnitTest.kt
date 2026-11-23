@@ -1,5 +1,6 @@
 package com.example.porciapp
 
+import com.example.porciapp.data.auth.Session
 import com.example.porciapp.data.auth.SessionManager
 import com.example.porciapp.data.model.UserRole
 import com.example.porciapp.data.model.WorkspaceUiPreferences
@@ -75,5 +76,25 @@ class ExampleUnitTest {
         val cleanAdmin = maliciousPrefs.sanitizedFor(UserRole.ADMINISTRADOR)
         assertTrue(cleanAdmin.modulosVisibles.contains("RESUMEN_FINANCIERO"))
         assertEquals("USD", cleanAdmin.monedaPreferida)
+    }
+
+    @Test
+    fun session_isExpired_respectsExpiryBoundary() {
+        val now = 1_700_000_000_000L
+        val validSession = Session(
+            token = "jwt.token.valido",
+            expiresAtMillis = now + 7L * 24 * 60 * 60 * 1000,
+            userId = "d0000000-0000-0000-0000-0000000000a1",
+            nombre = "Luis (Administrador General)",
+            email = "admin",
+            rolServidor = "Administrador",
+            matricula = "ADM-001",
+            cargo = "Administrador General",
+            debeCambiarPassword = false
+        )
+        assertFalse(validSession.isExpired(now))
+
+        val expiredSession = validSession.copy(expiresAtMillis = now - 1_000L)
+        assertTrue(expiredSession.isExpired(now))
     }
 }

@@ -145,7 +145,8 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.UsuariosGestionar, p => p.RequireRole(AppRoles.Administrador))
     .AddPolicy(Policies.ComprasGestionar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario))
     .AddPolicy(Policies.LotesGestionar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario))
-    .AddPolicy(Policies.TareasGestionar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario));
+    .AddPolicy(Policies.TareasGestionar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario))
+    .AddPolicy(Policies.CatalogosGestionar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario));
 
 builder.Services.AddRateLimiter(o =>
 {

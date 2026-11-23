@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.example.porciapp.data.model.UserProfile
 import com.example.porciapp.data.model.UserRole
 import com.example.porciapp.data.model.WorkspaceUiPreferences
+import com.example.porciapp.data.net.NetworkMonitor
 import com.example.porciapp.data.repository.FarmRepository
 import com.example.porciapp.data.sync.SyncManager
 import com.example.porciapp.ui.components.FieldBottomNavBar
@@ -28,12 +29,14 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private lateinit var farmRepository: FarmRepository
+    private lateinit var networkMonitor: NetworkMonitor
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         farmRepository = FarmRepository(applicationContext)
+        networkMonitor = NetworkMonitor.get(applicationContext)
 
         // Configurar sincronización periódica con WorkManager
         SyncManager.setupPeriodicSync(applicationContext)
@@ -44,8 +47,11 @@ class MainActivity : ComponentActivity() {
                 val snackbarHostState = remember { SnackbarHostState() }
                 val context = LocalContext.current
 
-                // Observar sesión JWT cifrada en Keystore
+                // Observar sesión JWT cifrada en Keystore y estado en vivo de red/sincronización
                 val activeSession by farmRepository.sessionManager.session.collectAsState()
+                val isOnline by networkMonitor.isOnline.collectAsState()
+                val isSyncing by farmRepository.isSyncing.collectAsState()
+                val lastSyncAtMillis by farmRepository.lastSyncAtMillis.collectAsState()
 
                 // Si no hay sesión válida, la pantalla de inicio es Login
                 var currentScreen by remember(activeSession) {
@@ -56,17 +62,55 @@ class MainActivity : ComponentActivity() {
                 val activeRole = activeSession?.rol ?: UserRole.ADMINISTRADOR
                 val activeProfile = activeSession?.toProfile() ?: UserProfile.defaultFor(activeRole)
 
-                // Sincronizar automáticamente el catálogo, tareas y cola pendiente desde el servidor al iniciar con sesión activa
-                LaunchedEffect(activeSession?.token) {
-                    if (activeSession != null && !activeSession!!.isExpired()) {
+                // Sincronizar automáticamente (enviar Outbox pendiente y actualizar catálogo) al abrir sesión activa
+                LaunchedEffect(activeSession?.userId, activeSession?.token) {
+                    val session = activeSession
+                    if (session != null && !session.isExpired()) {
                         try {
-                            farmRepository.refreshCatalog()
+                            farmRepository.clearRoleScopedCacheIfUserChanged(session.userId, session.rol)
                         } catch (_: Exception) {}
-                        try {
-                            if (farmRepository.getPendingCount() > 0) {
-                                farmRepository.syncOutboxNow()
+                        if (networkMonitor.isCurrentlyOnline()) {
+                            try {
+                                farmRepository.syncAll()
+                            } catch (_: Exception) {}
+                        } else {
+                            try {
+                                if (farmRepository.getPendingCount() > 0) {
+                                    SyncManager.enqueueReconnectSync(context)
+                                }
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+
+                // Sincronización automática inmediata en primer plano cuando regresa la señal de internet
+                var wasOffline by remember { mutableStateOf(!networkMonitor.isCurrentlyOnline()) }
+                LaunchedEffect(isOnline, activeSession?.token) {
+                    val session = activeSession
+                    if (!isOnline) {
+                        wasOffline = true
+                        return@LaunchedEffect
+                    }
+                    if (wasOffline && session != null && !session.isExpired()) {
+                        wasOffline = false
+                        when (val res = farmRepository.syncAll()) {
+                            is FarmRepository.SyncAllResult.Synced -> {
+                                val msg = if (res.savedCount > 0) {
+                                    "Conexión recuperada • ${res.savedCount} registro(s) subidos y catálogo al día"
+                                } else {
+                                    "Conexión recuperada • Catálogo actualizado con la base de datos"
+                                }
+                                snackbarHostState.showSnackbar(msg)
                             }
-                        } catch (_: Exception) {}
+                            is FarmRepository.SyncAllResult.AuthRequired -> {
+                                snackbarHostState.showSnackbar("Conexión recuperada • ${res.message}")
+                            }
+                            is FarmRepository.SyncAllResult.OfflineOrFailed -> {
+                                if (res.pendingRemaining > 0) {
+                                    SyncManager.enqueueReconnectSync(context)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -111,18 +155,27 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val syncAndNotify: suspend (String) -> Unit = { accion ->
-                    when (val res = farmRepository.syncOutboxNow()) {
-                        is com.example.porciapp.data.repository.FarmRepository.DirectSyncResult.Success -> {
-                            snackbarHostState.showSnackbar("$accion • ¡Sincronizado con la API (${res.savedCount} confirmados)!")
-                        }
-                        is com.example.porciapp.data.repository.FarmRepository.DirectSyncResult.Partial -> {
-                            snackbarHostState.showSnackbar("$accion • Parcial: ${res.message}")
-                        }
-                        is com.example.porciapp.data.repository.FarmRepository.DirectSyncResult.Failure -> {
-                            snackbarHostState.showSnackbar("$accion • Guardado en SQLite (Servidor offline)")
-                        }
-                        is com.example.porciapp.data.repository.FarmRepository.DirectSyncResult.NoPending -> {
-                            snackbarHostState.showSnackbar(accion)
+                    if (!networkMonitor.isCurrentlyOnline()) {
+                        SyncManager.enqueueReconnectSync(context)
+                        snackbarHostState.showSnackbar("$accion • Guardado sin internet (se actualizará al reconectar)")
+                    } else {
+                        when (val res = farmRepository.syncAll()) {
+                            is FarmRepository.SyncAllResult.Synced -> {
+                                val msg = when {
+                                    res.rejectedCount > 0 -> "$accion • ${res.savedCount} subidos, ${res.rejectedCount} rechazados"
+                                    res.savedCount > 0 -> "$accion • ¡Sincronizado con la base de datos (${res.savedCount} confirmados)!"
+                                    else -> "$accion • Catálogo al día"
+                                }
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                            is FarmRepository.SyncAllResult.AuthRequired -> {
+                                SyncManager.enqueueReconnectSync(context)
+                                snackbarHostState.showSnackbar("$accion • Guardado en SQLite (${res.message})")
+                            }
+                            is FarmRepository.SyncAllResult.OfflineOrFailed -> {
+                                SyncManager.enqueueReconnectSync(context)
+                                snackbarHostState.showSnackbar("$accion • Guardado en SQLite (se enviará al reconectar)")
+                            }
                         }
                     }
                 }
@@ -200,18 +253,6 @@ class MainActivity : ComponentActivity() {
                                         selectedTabIndex = 0
                                         coroutineScope.launch {
                                             snackbarHostState.showSnackbar("Bienvenido(a), ${profile.nombre} (${role.titulo})")
-                                            // Limpiar caché del perfil anterior y refrescar catálogo del rol actual
-                                            try {
-                                                farmRepository.clearRoleScopedCache()
-                                            } catch (_: Exception) {}
-                                            try {
-                                                farmRepository.refreshCatalog()
-                                            } catch (_: Exception) {}
-                                            try {
-                                                if (farmRepository.getPendingCount() > 0) {
-                                                    farmRepository.syncOutboxNow()
-                                                }
-                                            } catch (_: Exception) {}
                                         }
                                     }
                                 )
@@ -220,6 +261,9 @@ class MainActivity : ComponentActivity() {
                                 DashboardScreen(
                                     pendingSyncCount = pendingCount,
                                     failedSyncCount = failedItems.size,
+                                    isOnline = isOnline,
+                                    isSyncing = isSyncing,
+                                    lastSyncAtMillis = lastSyncAtMillis,
                                     partosHoy = partosHoy,
                                     lechonesHoy = lechonesHoy,
                                     alimentoKgHoy = alimentoKgHoy,
@@ -276,8 +320,24 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onSyncNow = {
                                         coroutineScope.launch {
-                                            snackbarHostState.showSnackbar("Transmitiendo cola Outbox al servidor...")
-                                            syncAndNotify("Sincronización")
+                                            if (!networkMonitor.isCurrentlyOnline()) {
+                                                SyncManager.enqueueReconnectSync(context)
+                                                snackbarHostState.showSnackbar("Sin internet: tus registros están guardados en SQLite y se subirán al reconectar")
+                                            } else {
+                                                snackbarHostState.showSnackbar("Sincronizando con la base de datos...")
+                                                when (val res = farmRepository.syncAll()) {
+                                                    is FarmRepository.SyncAllResult.Synced -> {
+                                                        snackbarHostState.showSnackbar(res.message)
+                                                    }
+                                                    is FarmRepository.SyncAllResult.AuthRequired -> {
+                                                        snackbarHostState.showSnackbar(res.message)
+                                                    }
+                                                    is FarmRepository.SyncAllResult.OfflineOrFailed -> {
+                                                        SyncManager.enqueueReconnectSync(context)
+                                                        snackbarHostState.showSnackbar("Sin respuesta del servidor: ${res.message}. Se reintentará al estabilizar red.")
+                                                    }
+                                                }
+                                            }
                                         }
                                     },
                                     onRetryFailed = {
@@ -313,6 +373,7 @@ class MainActivity : ComponentActivity() {
                                     jaulasCatalog = jaulasCat,
                                     cerdosFromDb = cerdosDb,
                                     uiPrefs = uiPrefs,
+                                    isOnline = isOnline,
                                     onBackClick = { currentScreen = Screen.Dashboard },
                                     onSaveRecord = { record ->
                                         coroutineScope.launch {
@@ -331,6 +392,7 @@ class MainActivity : ComponentActivity() {
                                     jaulasCatalog = jaulasCat,
                                     cerdosFromDb = cerdosDb,
                                     uiPrefs = uiPrefs,
+                                    isOnline = isOnline,
                                     onBackClick = { currentScreen = Screen.Dashboard },
                                     onSaveRecord = { record ->
                                         coroutineScope.launch {
@@ -348,6 +410,7 @@ class MainActivity : ComponentActivity() {
                                     insumosCatalog = insumosCat,
                                     horariosCatalog = horariosCat,
                                     uiPrefs = uiPrefs,
+                                    isOnline = isOnline,
                                     onBackClick = { currentScreen = Screen.Dashboard },
                                     onSaveRecord = { record ->
                                         coroutineScope.launch {
@@ -387,6 +450,7 @@ class MainActivity : ComponentActivity() {
                                     jaulasCatalog = jaulasCat,
                                     cerdosFromDb = cerdosDb,
                                     uiPrefs = uiPrefs,
+                                    isOnline = isOnline,
                                     onBackClick = {
                                         currentScreen = Screen.Dashboard
                                         selectedTabIndex = 0
@@ -408,6 +472,7 @@ class MainActivity : ComponentActivity() {
                                     insumosCatalog = insumosCat,
                                     horariosCatalog = horariosCat,
                                     uiPrefs = uiPrefs,
+                                    isOnline = isOnline,
                                     onBackClick = {
                                         currentScreen = Screen.Dashboard
                                         selectedTabIndex = 0

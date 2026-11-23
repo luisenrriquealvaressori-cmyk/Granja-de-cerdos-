@@ -16,8 +16,13 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Calendar
 import java.util.UUID
 
@@ -40,6 +45,8 @@ class FarmRepository(private val context: Context) {
     val sessionManager: SessionManager = SessionManager.get(context)
     val apiClient: ApiClient = ApiClient(sessionManager)
     val catalogStore: CatalogStore = CatalogStore.get(context)
+    val isSyncing: StateFlow<Boolean> = isSyncingFlow
+    val lastSyncAtMillis: StateFlow<Long> = catalogStore.lastSyncAtMillis
 
     // Timestamp de inicio del día local (00:00:00) para métricas precisas
     private fun getStartOfDayMillis(): Long {
@@ -102,6 +109,16 @@ class FarmRepository(private val context: Context) {
         tareaDao.deleteSynced()
         cerdoDao.deleteSynced()
         operacionGastoDao.deleteSynced()
+    }
+
+    /** Limpia cachés locales únicamente cuando cambia el usuario o rol respecto al último caché almacenado. */
+    suspend fun clearRoleScopedCacheIfUserChanged(userId: String, role: UserRole) {
+        val currentKey = userPrefKey(userId, role)
+        val cachedKey = catalogStore.cachedUserKey()
+        if (cachedKey.isNotBlank() && cachedKey != currentKey) {
+            clearRoleScopedCache()
+        }
+        catalogStore.setCachedUserKey(currentKey)
     }
 
     // Flujos de catálogos maestros desde SQLite
@@ -499,24 +516,29 @@ class FarmRepository(private val context: Context) {
                 }
                 notificacionDao.insertAll(notifs)
             }
+            val unsyncedTaskIds = tareaDao.getUnsyncedIds().toSet()
             tareaDao.deleteSynced()
             if (cat.tareas.isNotEmpty()) {
-                val tareas = cat.tareas.map { t ->
-                    TareaEntity(
-                        id = t.id,
-                        titulo = t.titulo,
-                        descripcion = t.descripcion,
-                        prioridad = t.prioridad,
-                        tipoActividad = t.tipoActividad,
-                        galponEtapa = t.galpon,
-                        loteCodigo = t.lote.ifBlank { null },
-                        completada = t.estado.equals("completada", ignoreCase = true),
-                        horaProgramada = t.horaProgramada.ifBlank { "08:00" },
-                        asignadoA = t.asignadoA.ifBlank { "Operario" },
-                        sincronizado = true
-                    )
+                val tareas = cat.tareas
+                    .filterNot { it.id in unsyncedTaskIds }
+                    .map { t ->
+                        TareaEntity(
+                            id = t.id,
+                            titulo = t.titulo,
+                            descripcion = t.descripcion,
+                            prioridad = t.prioridad,
+                            tipoActividad = t.tipoActividad,
+                            galponEtapa = t.galpon,
+                            loteCodigo = t.lote.ifBlank { null },
+                            completada = t.estado.equals("completada", ignoreCase = true),
+                            horaProgramada = t.horaProgramada.ifBlank { "08:00" },
+                            asignadoA = t.asignadoA.ifBlank { "Operario" },
+                            sincronizado = true
+                        )
+                    }
+                if (tareas.isNotEmpty()) {
+                    tareaDao.insertAll(tareas)
                 }
-                tareaDao.insertAll(tareas)
             }
 
             // Persistir los 7 catálogos maestros reales en Room SQLite
@@ -555,9 +577,9 @@ class FarmRepository(private val context: Context) {
             )
 
             // Sincronizar cerdos individuales y cerdas desde PostgreSQL preservando altas offline pendientes
+            val unsyncedCrotals = cerdoDao.getUnsynced().map { it.codigoCrotal.uppercase() }.toSet()
+            cerdoDao.deleteSynced()
             if (cat.cerdosIndividuales.isNotEmpty() || cat.cerdas.isNotEmpty()) {
-                val unsyncedCrotals = cerdoDao.getUnsynced().map { it.codigoCrotal.uppercase() }.toSet()
-                cerdoDao.deleteSynced()
                 val syncedList = mutableListOf<CerdoEntity>()
                 val seenCrotals = HashSet(unsyncedCrotals)
                 for (c in cat.cerdosIndividuales) {
@@ -599,14 +621,15 @@ class FarmRepository(private val context: Context) {
                 if (syncedList.isNotEmpty()) cerdoDao.insertAll(syncedList)
             }
 
-            // Fusionar preferencias de UI del servidor si el usuario aún no tiene local más reciente
+            // Fusionar preferencias de UI del servidor o subir cambios guardados sin conexión
             val activeSession = sessionManager.current()
-            val srvPref = cat.preferenciasUi
-            if (activeSession != null && srvPref != null) {
+            if (activeSession != null) {
                 val role = activeSession.rol
                 val key = userPrefKey(activeSession.userId, role)
+                catalogStore.setCachedUserKey(key)
+                val srvPref = cat.preferenciasUi
                 val localPref = masterCatalogDao.getPreferenciaSync(key)
-                if (localPref == null || srvPref.updatedAtMs >= localPref.updatedAtMs) {
+                if (srvPref != null && (localPref == null || srvPref.updatedAtMs >= localPref.updatedAtMs)) {
                     val clean = WorkspaceUiPreferences(
                         rolBase = role,
                         modulosVisibles = srvPref.modulosVisibles.orEmpty(),
@@ -632,6 +655,24 @@ class FarmRepository(private val context: Context) {
                             updatedAtMs = clean.updatedAtMs
                         )
                     )
+                } else if (localPref != null &&
+                    localPref.updatedAtMs > (srvPref?.updatedAtMs ?: 0L) &&
+                    !activeSession.token.startsWith("OFFLINE_BEARER")
+                ) {
+                    try {
+                        val payload = JsonObject().apply {
+                            addProperty("rolBase", role.titulo)
+                            add("modulosVisibles", gson.toJsonTree(parseJsonList(localPref.modulosVisiblesJson)))
+                            add("accionesRapidas", gson.toJsonTree(parseJsonList(localPref.accionesRapidasJson)))
+                            add("navInferior", gson.toJsonTree(parseJsonList(localPref.navInferiorJson)))
+                            addProperty("galponPredeterminado", localPref.galponPredeterminado)
+                            addProperty("turnoPredeterminado", localPref.turnoPredeterminado)
+                            addProperty("monedaPreferida", localPref.monedaPreferida)
+                            addProperty("modoCompacto", localPref.modoCompacto)
+                            addProperty("updatedAtMs", localPref.updatedAtMs)
+                        }
+                        apiClient.saveUiPreferences(payload)
+                    } catch (_: Exception) { /* Persiste en SQLite si falla la red */ }
                 }
             }
         }
@@ -645,34 +686,144 @@ class FarmRepository(private val context: Context) {
         data class Failure(val kind: ApiResult.Kind, val message: String) : DirectSyncResult()
     }
 
-    suspend fun checkServerConnection(): Pair<Boolean, String> {
-        val base = sessionManager.serverUrl()
+    sealed class SyncAllResult {
+        data class Synced(
+            val savedCount: Int,
+            val rejectedCount: Int,
+            val catalogUpdated: Boolean,
+            val message: String
+        ) : SyncAllResult()
+        data class AuthRequired(val message: String) : SyncAllResult()
+        data class OfflineOrFailed(
+            val kind: ApiResult.Kind,
+            val message: String,
+            val pendingRemaining: Int
+        ) : SyncAllResult()
+    }
+
+    suspend fun checkServerConnection(urlOverride: String? = null): Pair<Boolean, String> {
+        val base = urlOverride?.let { SessionManager.normalizeUrl(it) } ?: sessionManager.serverUrl()
+        val isHttps = base.startsWith("https://", ignoreCase = true)
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            fun probe(path: String): Pair<Int, String> {
+                val conn = java.net.URL("$base$path").openConnection() as java.net.HttpURLConnection
+                return try {
+                    conn.connectTimeout = if (isHttps) 15_000 else 4_000
+                    conn.readTimeout = if (isHttps) 35_000 else 8_000
+                    conn.requestMethod = "GET"
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    code to body
+                } finally {
+                    conn.disconnect()
+                }
+            }
             try {
-                val conn = java.net.URL("$base/api/v1/sync/status").openConnection() as java.net.HttpURLConnection
-                conn.connectTimeout = 3000
-                conn.readTimeout = 3000
-                conn.requestMethod = "GET"
-                val code = conn.responseCode
-                if (code == 200) Pair(true, "Servidor conectado ($base)")
-                else Pair(false, "Servidor respondió HTTP $code")
-            } catch (e: Exception) {
-                Pair(false, "Servidor no responde en $base")
+                val (code, body) = probe("/healthz")
+                if (code == 200) {
+                    val json = try { JsonParser.parseString(body).asJsonObject } catch (_: Exception) { null }
+                    val dbOk = json?.get("dbConfigured")?.takeIf { !it.isJsonNull }?.asBoolean
+                    return@withContext when (dbOk) {
+                        true -> true to "Servidor y base de datos Neon conectados ($base)"
+                        false -> false to "Servidor activo, pero falta DATABASE_URL en el backend ($base)"
+                        null -> true to "Servidor conectado ($base)"
+                    }
+                }
+                val (fallbackCode, _) = probe("/api/v1/sync/status")
+                if (fallbackCode == 200) true to "Servidor conectado ($base)"
+                else false to "El servidor respondió HTTP $fallbackCode"
+            } catch (_: Exception) {
+                false to "Sin respuesta del servidor en $base. Verifica conexión o espera unos segundos si Render está despertando."
             }
         }
     }
 
-    suspend fun syncOutboxNow(): DirectSyncResult {
+    /** Sincronización completa serializada: 1) sube Outbox pendiente, 2) descarga catálogo, tareas, silos y preferencias. */
+    suspend fun syncAll(): SyncAllResult = syncMutex.withLock {
+        _isSyncing.value = true
+        try {
+            val currentSession = sessionManager.valid()
+            if (currentSession == null || currentSession.token.startsWith("OFFLINE_BEARER")) {
+                return@withLock SyncAllResult.AuthRequired(
+                    "Inicia sesión con tu usuario y contraseña para sincronizar con el servidor."
+                )
+            }
+
+            var savedCount = 0
+            var rejectedCount = 0
+
+            when (val push = pushOutboxUnlocked()) {
+                is DirectSyncResult.NoPending -> Unit
+                is DirectSyncResult.Success -> savedCount = push.savedCount
+                is DirectSyncResult.Partial -> {
+                    savedCount = push.savedCount
+                    rejectedCount = push.rejectedCount
+                }
+                is DirectSyncResult.Failure -> {
+                    return@withLock if (push.kind == ApiResult.Kind.UNAUTHORIZED) {
+                        SyncAllResult.AuthRequired(push.message)
+                    } else {
+                        SyncAllResult.OfflineOrFailed(push.kind, push.message, syncQueueDao.getPendingCount())
+                    }
+                }
+            }
+
+            return@withLock when (val catRes = refreshCatalog()) {
+                is ApiResult.Ok -> {
+                    val msg = when {
+                        rejectedCount > 0 ->
+                            "Subidos: $savedCount confirmados, $rejectedCount rechazados • Catálogo al día"
+                        savedCount > 0 ->
+                            "¡Sincronizado ($savedCount enviados) y catálogo actualizado!"
+                        else ->
+                            "Catálogo actualizado con la base de datos"
+                    }
+                    SyncAllResult.Synced(savedCount, rejectedCount, catalogUpdated = true, message = msg)
+                }
+                is ApiResult.Fail -> {
+                    if (savedCount > 0 || rejectedCount > 0) {
+                        SyncAllResult.Synced(
+                            savedCount,
+                            rejectedCount,
+                            catalogUpdated = false,
+                            message = "Subidos: $savedCount confirmados (sin actualizar catálogo: ${catRes.message})"
+                        )
+                    } else if (catRes.kind == ApiResult.Kind.UNAUTHORIZED) {
+                        SyncAllResult.AuthRequired(catRes.message)
+                    } else {
+                        SyncAllResult.OfflineOrFailed(catRes.kind, catRes.message, syncQueueDao.getPendingCount())
+                    }
+                }
+            }
+        } finally {
+            _isSyncing.value = false
+        }
+    }
+
+    suspend fun syncOutboxNow(): DirectSyncResult = syncMutex.withLock {
+        _isSyncing.value = true
+        try {
+            val push = pushOutboxUnlocked()
+            if (push is DirectSyncResult.Success || push is DirectSyncResult.Partial) {
+                try { refreshCatalog() } catch (_: Exception) {}
+            }
+            push
+        } finally {
+            _isSyncing.value = false
+        }
+    }
+
+    private suspend fun pushOutboxUnlocked(): DirectSyncResult {
         syncQueueDao.resetInProgress()
         val pendingItems = syncQueueDao.getPendingItems()
         if (pendingItems.isEmpty()) {
             return DirectSyncResult.NoPending
         }
 
-        // 1. Verificar sesión autenticada vigente
+        // 1. Verificar sesión autenticada vigente (sin borrar caché local ni Outbox)
         val currentSession = sessionManager.valid()
         if (currentSession == null || currentSession.token.startsWith("OFFLINE_BEARER")) {
-            sessionManager.clear()
             return DirectSyncResult.Failure(
                 ApiResult.Kind.UNAUTHORIZED,
                 "Inicia sesión con tu usuario y contraseña para sincronizar los registros pendientes."
@@ -765,8 +916,6 @@ class FarmRepository(private val context: Context) {
                     }
                 }
 
-                try { refreshCatalog() } catch (_: Exception) {}
-
                 if (rejectedCount > 0) {
                     DirectSyncResult.Partial(
                         savedIds.size,
@@ -787,6 +936,12 @@ class FarmRepository(private val context: Context) {
                 DirectSyncResult.Failure(result.kind, result.message)
             }
         }
+    }
+
+    companion object {
+        private val syncMutex = Mutex()
+        private val _isSyncing = MutableStateFlow(false)
+        val isSyncingFlow: StateFlow<Boolean> = _isSyncing.asStateFlow()
     }
 }
 

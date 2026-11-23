@@ -38,6 +38,13 @@
             <span>@Model.MensajeExito</span>
         </div>
     }
+    @if (!string.IsNullOrEmpty(Model.MensajeError))
+    {
+        <div class="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-semibold flex items-center gap-2">
+            <span class="material-symbols-outlined text-rose-700">error</span>
+            <span>@Model.MensajeError</span>
+        </div>
+    }
 
     <!-- 4 KPIs Reales -->
     <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
@@ -88,7 +95,7 @@
                         <th class="p-3 text-right">Cabezas</th>
                         <th class="p-3 text-right">Peso Promedio</th>
                         <th class="p-3 text-right">Días de Ciclo</th>
-                        <th class="p-3 text-center">Proyectar</th>
+                        <th class="p-3 text-center">Acciones</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-outline-variant/60">
@@ -105,9 +112,39 @@
                             </td>
                             <td class="p-3 text-right font-semibold tabular-nums">@lc.DiasCiclo d</td>
                             <td class="p-3 text-center">
-                                <button type="button" onclick="cargarLoteEnSimulador('@lc.Codigo')" class="px-2.5 py-1 rounded-lg border border-primary/40 text-primary font-bold hover:bg-primary-fixed/40 text-[11px]">
-                                    Simular &rarr;
-                                </button>
+                                <div class="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                    <button type="button" onclick="cargarLoteEnSimulador('@lc.Codigo')" class="px-2.5 py-1 rounded-lg border border-primary/40 text-primary font-bold hover:bg-primary-fixed/40 text-[11px]">
+                                        Simular &rarr;
+                                    </button>
+                                    @if (RoleService.EsAdmin || RoleService.EsVeterinario)
+                                    {
+                                        <button type="button"
+                                                onclick="abrirModalEditarLote(this)"
+                                                data-id="@lc.Id"
+                                                data-codigo="@lc.Codigo"
+                                                data-etapa="@lc.FaseActual"
+                                                data-etapa-label="@lc.Etapa"
+                                                data-galpon-id="@(lc.GalponId?.ToString() ?? "")"
+                                                data-cabezas="@lc.Cabezas"
+                                                data-peso="@lc.PesoPromedioKg.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                data-fecha-inicio="@lc.FechaInicio.ToString("yyyy-MM-dd")"
+                                                data-fecha-cierre="@(lc.FechaCierreEstimada?.ToString("yyyy-MM-dd") ?? "")"
+                                                data-linea-id="@(lc.LineaGeneticaId?.ToString() ?? "")"
+                                                data-procedencia="@lc.Procedencia"
+                                                data-estado="@lc.Estado"
+                                                class="px-2.5 py-1 rounded-lg border border-outline-variant bg-surface text-on-surface font-bold hover:bg-surface-container-high text-[11px] inline-flex items-center gap-1">
+                                            <span class="material-symbols-outlined text-[13px]">edit</span>
+                                            <span>Editar</span>
+                                        </button>
+                                        <form method="post" asp-page-handler="EliminarLote" class="inline"
+                                              onsubmit="return confirm('¿Eliminar o cerrar el lote @lc.Codigo? Si tiene movimientos u otros registros vinculados se archivará como cerrado.');">
+                                            <input type="hidden" name="loteId" value="@lc.Id" />
+                                            <button type="submit" title="Eliminar o cerrar lote" class="px-2 py-1 rounded-lg border border-rose-300 text-rose-700 font-bold hover:bg-rose-50 text-[11px] inline-flex items-center">
+                                                <span class="material-symbols-outlined text-[14px]">delete</span>
+                                            </button>
+                                        </form>
+                                    }
+                                </div>
                             </td>
                         </tr>
                     }
@@ -117,6 +154,52 @@
                     }
                 </tbody>
             </table>
+
+            @if (Model.Data.LotesCerrados.Count > 0 && (RoleService.EsAdmin || RoleService.EsVeterinario))
+            {
+                <details class="mt-4 border border-outline-variant rounded-xl bg-surface-container-low/40 text-xs">
+                    <summary class="px-3.5 py-2.5 font-bold cursor-pointer text-on-surface-variant select-none">
+                        Historial de Lotes Cerrados / Vendidos (@Model.Data.LotesCerrados.Count)
+                    </summary>
+                    <div class="border-t border-outline-variant overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <tbody class="divide-y divide-outline-variant/50">
+                                @foreach (var lc in Model.Data.LotesCerrados)
+                                {
+                                    <tr>
+                                        <td class="p-2.5 font-bold">@lc.Codigo</td>
+                                        <td class="p-2.5 capitalize">@lc.Etapa.Replace('_', ' ')</td>
+                                        <td class="p-2.5 text-on-surface-variant">@lc.Galpon</td>
+                                        <td class="p-2.5 tabular-nums">@lc.Cabezas cab. · @lc.PesoPromedioKg.ToString("N1") Kg</td>
+                                        <td class="p-2.5">
+                                            <span class="px-2 py-0.5 rounded-full bg-surface-container-high font-bold uppercase text-[10px]">@lc.Estado</span>
+                                        </td>
+                                        <td class="p-2.5 text-right">
+                                            <button type="button"
+                                                    onclick="abrirModalEditarLote(this)"
+                                                    data-id="@lc.Id"
+                                                    data-codigo="@lc.Codigo"
+                                                    data-etapa="@lc.FaseActual"
+                                                    data-etapa-label="@lc.Etapa"
+                                                    data-galpon-id="@(lc.GalponId?.ToString() ?? "")"
+                                                    data-cabezas="@lc.Cabezas"
+                                                    data-peso="@lc.PesoPromedioKg.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                    data-fecha-inicio="@lc.FechaInicio.ToString("yyyy-MM-dd")"
+                                                    data-fecha-cierre="@(lc.FechaCierreEstimada?.ToString("yyyy-MM-dd") ?? "")"
+                                                    data-linea-id="@(lc.LineaGeneticaId?.ToString() ?? "")"
+                                                    data-procedencia="@lc.Procedencia"
+                                                    data-estado="@lc.Estado"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant font-bold hover:bg-surface-container-high text-[11px]">
+                                                Editar / Reactivar
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            }
         </div>
 
         <!-- Tab 2: Simulador Lógico & Costes -->
@@ -235,32 +318,113 @@
         </div>
 
         <!-- Tab 3: Galpones & Jaulas 5x3m -->
-        <div id="ltab-infra" class="hidden p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-            @foreach (var galpon in Model.Data.GalponesTecnicos)
+        <div id="ltab-infra" class="hidden p-4 flex flex-col gap-4">
+            @if (RoleService.EsAdmin || RoleService.EsVeterinario)
             {
-                <div class="border border-outline-variant rounded-xl p-4 bg-surface-container-low/50 flex flex-col gap-2.5 text-xs">
-                    <div class="flex items-center justify-between">
-                        <div class="font-headline font-extrabold text-sm text-on-surface">@galpon.Nombre</div>
-                        <span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed font-bold text-[10px]">@galpon.Codigo · Cap. @galpon.CapacidadMaxima</span>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        @foreach (var j in galpon.Jaulas)
-                        {
-                            <div class="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/70">
-                                <div class="flex items-center justify-between font-bold">
-                                    <span>@j.Codigo</span>
-                                    <span class="text-primary tabular-nums">@j.OcupacionActual / @j.CapacidadMaxima</span>
-                                </div>
-                                <div class="text-[10px] text-outline mt-0.5">@j.DimensionesTexto</div>
-                                <div class="text-[10px] text-on-surface-variant">@j.CapacidadesTexto</div>
-                                <div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden mt-1.5">
-                                    <div class="h-full bg-secondary rounded-full" style="width: @Math.Min(100, j.PorcentajeOcupacion)%;"></div>
-                                </div>
-                            </div>
-                        }
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline-variant/60 text-xs">
+                    <span class="text-on-surface-variant font-medium">Administra naves, capacidades y jaulas/corrales reales de la granja.</span>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <a href="/Instalaciones" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-primary/30 bg-primary-fixed/30 text-primary font-bold hover:bg-primary hover:text-on-primary transition">
+                            <span class="material-symbols-outlined text-[15px]">domain</span>
+                            <span>Abrir Centro Dinámico (Jaulas, Silos &amp; Sensores) →</span>
+                        </a>
+                        <button type="button" onclick="abrirModalNuevoGalpon()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary transition">
+                            <span class="material-symbols-outlined text-[16px]">add_business</span>
+                            <span>Nuevo Galpón</span>
+                        </button>
                     </div>
                 </div>
             }
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                @foreach (var galpon in Model.Data.GalponesTecnicos)
+                {
+                    <div class="border border-outline-variant rounded-xl p-4 bg-surface-container-low/50 flex flex-col gap-2.5 text-xs">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                                <div class="font-headline font-extrabold text-sm text-on-surface">@galpon.Nombre</div>
+                                <div class="text-[11px] text-on-surface-variant mt-0.5">
+                                    @galpon.Codigo · Cap. @galpon.CapacidadMaxima · @galpon.Temperatura.ToString("N1")°C · @galpon.Humedad.ToString("N0")% HR
+                                </div>
+                            </div>
+                            @if (RoleService.EsAdmin || RoleService.EsVeterinario)
+                            {
+                                <div class="inline-flex items-center gap-1.5">
+                                    <button type="button"
+                                            onclick="abrirModalEditarGalpon(this)"
+                                            data-id="@galpon.Id"
+                                            data-codigo="@galpon.Codigo"
+                                            data-nombre="@galpon.Nombre"
+                                            data-sistema="@galpon.TipoSistema"
+                                            data-capacidad="@galpon.CapacidadMaxima"
+                                            data-temperatura="@galpon.Temperatura.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                            data-humedad="@galpon.Humedad.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                            class="px-2 py-1 rounded-lg border border-outline-variant bg-surface font-bold hover:bg-surface-container-high text-[11px] inline-flex items-center gap-1">
+                                        <span class="material-symbols-outlined text-[13px]">edit</span>
+                                        <span>Editar</span>
+                                    </button>
+                                    <button type="button"
+                                            onclick="abrirModalNuevaJaula(this)"
+                                            data-galpon-id="@galpon.Id"
+                                            data-galpon-nombre="@galpon.Nombre"
+                                            class="px-2 py-1 rounded-lg border border-primary/40 text-primary font-bold hover:bg-primary-fixed/40 text-[11px] inline-flex items-center gap-1">
+                                        <span class="material-symbols-outlined text-[13px]">add</span>
+                                        <span>Corral</span>
+                                    </button>
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed font-bold text-[10px]">@galpon.Codigo · Cap. @galpon.CapacidadMaxima</span>
+                            }
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            @foreach (var j in galpon.Jaulas)
+                            {
+                                <div class="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/70">
+                                    <div class="flex items-center justify-between gap-1 font-bold">
+                                        <span>@j.Codigo <span class="text-[10px] font-medium text-on-surface-variant">(@j.EtapaZootecnica)</span></span>
+                                        <div class="inline-flex items-center gap-1">
+                                            <span class="text-primary tabular-nums">@j.OcupacionActual / @j.CapacidadMaxima</span>
+                                            @if (RoleService.EsAdmin || RoleService.EsVeterinario)
+                                            {
+                                                <button type="button"
+                                                        onclick="abrirModalEditarJaula(this)"
+                                                        data-id="@j.Id"
+                                                        data-galpon-id="@galpon.Id"
+                                                        data-galpon-nombre="@galpon.Nombre"
+                                                        data-codigo="@j.Codigo"
+                                                        data-nombre="@j.Nombre"
+                                                        data-etapa="@j.EtapaZootecnica"
+                                                        data-largo="@j.LargoFondoMetros.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                        data-ancho="@j.AnchoMetros.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                        data-cap-lechones="@j.CapacidadLechones"
+                                                        data-cap-adultos="@j.CapacidadAdultos"
+                                                        data-cap-max="@j.CapacidadMaxima"
+                                                        data-tipo="@j.TipoInstalacion"
+                                                        title="Editar corral / jaula"
+                                                        class="p-0.5 rounded hover:bg-surface-container-high text-on-surface-variant hover:text-primary">
+                                                    <span class="material-symbols-outlined text-[14px]">edit</span>
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                    <div class="text-[10px] text-outline mt-0.5">@j.DimensionesTexto</div>
+                                    <div class="text-[10px] text-on-surface-variant">@j.CapacidadesTexto</div>
+                                    <div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden mt-1.5">
+                                        <div class="h-full bg-secondary rounded-full" style="width: @Math.Min(100, j.PorcentajeOcupacion)%;"></div>
+                                    </div>
+                                </div>
+                            }
+                            @if (galpon.Jaulas.Count == 0)
+                            {
+                                <div class="col-span-full p-3 text-center text-on-surface-variant border border-dashed border-outline-variant rounded-lg">
+                                    Sin corrales o jaulas registradas en este galpón.
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
         </div>
     </div>
 </div>
@@ -273,14 +437,19 @@
             <button type="button" onclick="document.getElementById('modal-nuevo-lote').style.display='none'" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
         </div>
         <form method="post" asp-page-handler="CrearLote" class="flex flex-col gap-3 text-xs">
+            <div>
+                <label class="block font-bold mb-1">Código Lote (opcional)</label>
+                <input type="text" name="codigoLote" placeholder="Auto (ej. LOT-ENG-02)" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold uppercase" />
+            </div>
             <div class="grid grid-cols-2 gap-2">
                 <div>
                     <label class="block font-bold mb-1">Etapa *</label>
                     <select name="etapa" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        <option value="maternidad">Maternidad / Lactancia</option>
                         <option value="precebo">Precebo / Destete</option>
                         <option value="crecimiento">Crecimiento / Levante</option>
                         <option value="engorde_intensivo">Engorde Intensivo</option>
-                        <option value="reproduccion">Maternidad / Reproducción</option>
+                        <option value="reproduccion">Reproducción</option>
                     </select>
                 </div>
                 <div>
@@ -326,6 +495,219 @@
                 <button type="button" onclick="document.getElementById('modal-nuevo-lote').style.display='none'" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
                 <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Crear Lote</button>
             </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Editar Lote -->
+<div id="modal-editar-lote" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3 mb-3">
+            <h2 class="font-headline text-base font-extrabold">Editar Lote de Producción</h2>
+            <button type="button" onclick="cerrarModal('modal-editar-lote')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="EditarLote" class="flex flex-col gap-3 text-xs">
+            <input type="hidden" name="loteId" id="edit-lote-id" />
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Código Lote *</label>
+                    <input type="text" name="codigoLote" id="edit-lote-codigo" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Estado *</label>
+                    <select name="estado" id="edit-lote-estado" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        <option value="activo">Activo</option>
+                        <option value="cerrado">Cerrado</option>
+                        <option value="vendido">Vendido</option>
+                    </select>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Etapa Zootécnica *</label>
+                    <select name="etapa" id="edit-lote-etapa" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        <option value="maternidad">Maternidad / Lactancia</option>
+                        <option value="precebo">Precebo / Destete</option>
+                        <option value="crecimiento">Crecimiento / Levante</option>
+                        <option value="engorde_intensivo">Engorde Intensivo</option>
+                        <option value="reproduccion">Reproducción</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Galpón *</label>
+                    <select name="galponId" id="edit-lote-galpon" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        @foreach (var g in Model.Data.Galpones)
+                        {
+                            <option value="@g.Id">@g.Nombre (Cap. @g.Capacidad)</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Cabezas Actuales *</label>
+                    <input type="number" name="cantidadActual" id="edit-lote-cabezas" min="0" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Peso Promedio Actual (Kg) *</label>
+                    <input type="number" step="0.1" name="pesoPromedioKg" id="edit-lote-peso" min="0.5" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Fecha Inicio *</label>
+                    <input type="date" name="fechaInicio" id="edit-lote-f-inicio" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Fecha Cierre Estimada</label>
+                    <input type="date" name="fechaCierreEstimada" id="edit-lote-f-cierre" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Línea Genética</label>
+                    <select name="lineaGeneticaId" id="edit-lote-linea" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                        <option value="">Sin especificar</option>
+                        @foreach (var lg in Model.Data.LineasGeneticas)
+                        {
+                            <option value="@lg.Id">@lg.Nombre (@lg.Casa)</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Procedencia</label>
+                    <input type="text" name="procedencia" id="edit-lote-procedencia" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModal('modal-editar-lote')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Guardar Cambios</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Crear / Editar Galpón -->
+<div id="modal-galpon" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3 mb-3">
+            <h2 id="modal-galpon-titulo" class="font-headline text-base font-extrabold">Galpón / Nave</h2>
+            <button type="button" onclick="cerrarModal('modal-galpon')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarGalpon" class="flex flex-col gap-3 text-xs">
+            <input type="hidden" name="galponId" id="edit-galpon-id" />
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Código *</label>
+                    <input type="text" name="codigo" id="edit-galpon-codigo" required placeholder="Ej. GALP-05" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Capacidad Cabezas *</label>
+                    <input type="number" name="capacidadCabezas" id="edit-galpon-cap" min="1" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Nombre del Galpón *</label>
+                <input type="text" name="nombre" id="edit-galpon-nombre" required placeholder="Ej. Galpón 5 - Engorde" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold" />
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+                <div class="col-span-3 sm:col-span-1">
+                    <label class="block font-bold mb-1">Sistema</label>
+                    <select name="tipoSistema" id="edit-galpon-sistema" class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-2 font-semibold">
+                        <option value="climatizado_automatizado">Climatizado</option>
+                        <option value="ventilacion_natural">Vent. Natural</option>
+                        <option value="presion_negativa">Presión Negativa</option>
+                        <option value="tunel_viento">Túnel Viento</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Temp (°C)</label>
+                    <input type="number" step="0.5" name="temperatura" id="edit-galpon-temp" value="22.0" class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-2 font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Humedad (%)</label>
+                    <input type="number" step="1" name="humedad" id="edit-galpon-hum" value="60" min="0" max="100" class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-2 font-bold" />
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModal('modal-galpon')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Guardar Galpón</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Crear / Editar Corral o Jaula -->
+<div id="modal-jaula" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3 mb-3">
+            <div>
+                <h2 id="modal-jaula-titulo" class="font-headline text-base font-extrabold">Corral / Jaula</h2>
+                <div id="modal-jaula-subtitulo" class="text-[11px] text-on-surface-variant"></div>
+            </div>
+            <button type="button" onclick="cerrarModal('modal-jaula')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarJaula" class="flex flex-col gap-3 text-xs">
+            <input type="hidden" name="jaulaId" id="edit-jaula-id" />
+            <input type="hidden" name="galponId" id="edit-jaula-galpon-id" />
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Código Corral *</label>
+                    <input type="text" name="codigo" id="edit-jaula-codigo" required placeholder="Ej. C-ENG-07" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Etapa *</label>
+                    <select name="etapaZootecnica" id="edit-jaula-etapa" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        <option value="Maternidad">Maternidad</option>
+                        <option value="Gestación">Gestación</option>
+                        <option value="Precebo">Precebo</option>
+                        <option value="Crecimiento">Crecimiento</option>
+                        <option value="Engorde">Engorde</option>
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Nombre *</label>
+                <input type="text" name="nombre" id="edit-jaula-nombre" required placeholder="Ej. Corral Engorde 07" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Fondo (m) *</label>
+                    <input type="number" step="0.1" name="largoMetros" id="edit-jaula-largo" min="0.5" value="5.0" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Ancho (m) *</label>
+                    <input type="number" step="0.1" name="anchoMetros" id="edit-jaula-ancho" min="0.5" value="3.0" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Plazas Máx *</label>
+                    <input type="number" name="capacidadMaxima" id="edit-jaula-cap-max" min="1" value="20" required class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-2 font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Cap. Lechones</label>
+                    <input type="number" name="capacidadLechones" id="edit-jaula-cap-lechones" min="1" value="20" class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-2 font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Cap. Adultos</label>
+                    <input type="number" name="capacidadAdultos" id="edit-jaula-cap-adultos" min="1" value="6" class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-2 font-bold" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Tipo Instalación</label>
+                <input type="text" name="tipoInstalacion" id="edit-jaula-tipo" placeholder="Jaula técnica 5x3m" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" id="btn-desactivar-jaula" onclick="desactivarJaulaActual()" class="hidden px-3 py-2 rounded-lg border border-rose-300 text-rose-700 font-bold hover:bg-rose-50">Desactivar</button>
+                <div class="flex gap-2 ml-auto">
+                    <button type="button" onclick="cerrarModal('modal-jaula')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                    <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Guardar Corral</button>
+                </div>
+            </div>
+        </form>
+        <form id="form-eliminar-jaula" method="post" asp-page-handler="EliminarJaula" class="hidden">
+            <input type="hidden" name="jaulaId" id="del-jaula-id" />
         </form>
     </div>
 </div>
@@ -401,10 +783,119 @@
             }
         }
 
+        function cerrarModal(id) {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+        }
+
+        function setSelectByNormalized(selectEl, primaryVal, fallbackVal) {
+            const candidates = [primaryVal, fallbackVal].filter(Boolean).map(v => v.toLowerCase().replace(/\s+/g, '_'));
+            for (const opt of selectEl.options) {
+                const ov = opt.value.toLowerCase();
+                if (candidates.some(c => c === ov || c.includes(ov) || ov.includes(c))) {
+                    selectEl.value = opt.value;
+                    return;
+                }
+            }
+        }
+
+        function abrirModalEditarLote(btn) {
+            const d = btn.dataset;
+            document.getElementById('edit-lote-id').value = d.id || '';
+            document.getElementById('edit-lote-codigo').value = d.codigo || '';
+            setSelectByNormalized(document.getElementById('edit-lote-etapa'), d.etapa || '', d.etapaLabel || '');
+            document.getElementById('edit-lote-galpon').value = d.galponId || '';
+            document.getElementById('edit-lote-cabezas').value = d.cabezas || '0';
+            document.getElementById('edit-lote-peso').value = d.peso || '10';
+            document.getElementById('edit-lote-f-inicio').value = d.fechaInicio || '';
+            document.getElementById('edit-lote-f-cierre').value = d.fechaCierre || '';
+            document.getElementById('edit-lote-linea').value = d.lineaId || '';
+            document.getElementById('edit-lote-procedencia').value = d.procedencia || '';
+            document.getElementById('edit-lote-estado').value = d.estado || 'activo';
+            document.getElementById('modal-editar-lote').style.display = 'flex';
+        }
+
+        function abrirModalNuevoGalpon() {
+            document.getElementById('modal-galpon-titulo').textContent = 'Nuevo Galpón / Nave';
+            document.getElementById('edit-galpon-id').value = '';
+            document.getElementById('edit-galpon-codigo').value = '';
+            document.getElementById('edit-galpon-nombre').value = '';
+            document.getElementById('edit-galpon-sistema').value = 'ventilacion_natural';
+            document.getElementById('edit-galpon-cap').value = '300';
+            document.getElementById('edit-galpon-temp').value = '22.0';
+            document.getElementById('edit-galpon-hum').value = '60';
+            document.getElementById('modal-galpon').style.display = 'flex';
+        }
+
+        function abrirModalEditarGalpon(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-galpon-titulo').textContent = 'Editar Galpón';
+            document.getElementById('edit-galpon-id').value = d.id || '';
+            document.getElementById('edit-galpon-codigo').value = d.codigo || '';
+            document.getElementById('edit-galpon-nombre').value = d.nombre || '';
+            document.getElementById('edit-galpon-sistema').value = d.sistema || 'ventilacion_natural';
+            document.getElementById('edit-galpon-cap').value = d.capacidad || '100';
+            document.getElementById('edit-galpon-temp').value = d.temperatura || '22.0';
+            document.getElementById('edit-galpon-hum').value = d.humedad || '60';
+            document.getElementById('modal-galpon').style.display = 'flex';
+        }
+
+        function abrirModalNuevaJaula(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-jaula-titulo').textContent = 'Agregar Corral / Jaula';
+            document.getElementById('modal-jaula-subtitulo').textContent = d.galponNombre || '';
+            document.getElementById('edit-jaula-id').value = '';
+            document.getElementById('edit-jaula-galpon-id').value = d.galponId || '';
+            document.getElementById('edit-jaula-codigo').value = '';
+            document.getElementById('edit-jaula-nombre').value = '';
+            document.getElementById('edit-jaula-etapa').value = 'Engorde';
+            document.getElementById('edit-jaula-largo').value = '5.0';
+            document.getElementById('edit-jaula-ancho').value = '3.0';
+            document.getElementById('edit-jaula-cap-max').value = '20';
+            document.getElementById('edit-jaula-cap-lechones').value = '20';
+            document.getElementById('edit-jaula-cap-adultos').value = '6';
+            document.getElementById('edit-jaula-tipo').value = 'Jaula técnica 5x3m';
+            document.getElementById('btn-desactivar-jaula').classList.add('hidden');
+            document.getElementById('modal-jaula').style.display = 'flex';
+        }
+
+        function abrirModalEditarJaula(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-jaula-titulo').textContent = 'Editar Corral / Jaula';
+            document.getElementById('modal-jaula-subtitulo').textContent = d.galponNombre || '';
+            document.getElementById('edit-jaula-id').value = d.id || '';
+            document.getElementById('del-jaula-id').value = d.id || '';
+            document.getElementById('edit-jaula-galpon-id').value = d.galponId || '';
+            document.getElementById('edit-jaula-codigo').value = d.codigo || '';
+            document.getElementById('edit-jaula-nombre').value = d.nombre || '';
+            setSelectByNormalized(document.getElementById('edit-jaula-etapa'), d.etapa || 'Engorde', '');
+            document.getElementById('edit-jaula-largo').value = d.largo || '5.0';
+            document.getElementById('edit-jaula-ancho').value = d.ancho || '3.0';
+            document.getElementById('edit-jaula-cap-max').value = d.capMax || '20';
+            document.getElementById('edit-jaula-cap-lechones').value = d.capLechones || '20';
+            document.getElementById('edit-jaula-cap-adultos').value = d.capAdultos || '6';
+            document.getElementById('edit-jaula-tipo').value = d.tipo || '';
+            document.getElementById('btn-desactivar-jaula').classList.remove('hidden');
+            document.getElementById('modal-jaula').style.display = 'flex';
+        }
+
+        function desactivarJaulaActual() {
+            const cod = document.getElementById('edit-jaula-codigo').value;
+            if (confirm(`¿Desactivar el corral ${cod}? (Solo si no tiene cerdos activos asignados)`)) {
+                document.getElementById('form-eliminar-jaula').submit();
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', () => {
             const tab = new URLSearchParams(window.location.search).get('tab');
             if (tab === 'simulador') activarTabL('simulador');
             else if (tab === 'infra') activarTabL('infra');
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                ['modal-nuevo-lote', 'modal-editar-lote', 'modal-galpon', 'modal-jaula'].forEach(cerrarModal);
+            }
         });
     </script>
 }

@@ -1,0 +1,1358 @@
+@page
+@model WEB.Pages.InstalacionesModel
+@inject WEB.Services.UserRoleService RoleService
+@using System.Globalization
+@{
+    var inv = CultureInfo.InvariantCulture;
+    var esAdmin = RoleService.EsAdmin;
+    var puedeInfra = RoleService.EsAdmin || RoleService.EsVeterinario;
+    var tab = (Model.Tab ?? "mapa").Trim().ToLowerInvariant();
+    if (tab is not ("mapa" or "jaulas" or "silos" or "sensores"))
+    {
+        tab = "mapa";
+    }
+    ViewData["Title"] = "Galpones, Jaulas, Silos & Sensores";
+
+    var galponesActivos = Model.Data.Galpones.Count(g => g.Activo);
+    var jaulasActivas = Model.Data.TodasJaulas.Count(j => j.Activo);
+    var totalPlazasActivas = Model.Data.TodasJaulas.Where(j => j.Activo).Sum(j => j.CapacidadMaxima);
+    var cerdosAlojados = Model.Data.Galpones.Sum(g => g.CerdosActivos);
+    var capacidadNaves = Model.Data.Galpones.Where(g => g.Activo).Sum(g => g.CapacidadCabezas);
+    var tonSilosActual = Math.Round(Model.Data.Silos.Sum(s => s.NivelActualKg) / 1000m, 2);
+    var tonSilosCap = Math.Round(Model.Data.Silos.Sum(s => s.CapacidadMaximaKg) / 1000m, 2);
+}
+
+<div class="p-4 sm:p-6 space-y-6">
+    <!-- 1. ENCABEZADO -->
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-outline-variant pb-4">
+        <div>
+            <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary mb-1">
+                <span class="material-symbols-outlined text-[16px]">domain</span>
+                <span>Centro Dinámico de Infraestructura · PostgreSQL ↔ App Móvil</span>
+            </div>
+            <h1 class="text-2xl font-bold font-headline text-on-surface tracking-tight">
+                Galpones, Jaulas/Corrales, Silos &amp; Sensores
+            </h1>
+            <p class="text-xs text-on-surface-variant mt-0.5 max-w-3xl">
+                Crea, edita, genera en lote, ajusta niveles o elimina instalaciones físicas de la granja de forma dinámica con protección automática de animales activos.
+            </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            @if (puedeInfra)
+            {
+                <button type="button" onclick="abrirModalGalpon()"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition shadow-xs">
+                    <span class="material-symbols-outlined text-[16px]">add_business</span>
+                    <span>+ Nuevo Galpón</span>
+                </button>
+                <button type="button" onclick="abrirModalJaula('')"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-primary/40 bg-primary-fixed/40 text-primary text-xs font-bold hover:bg-primary hover:text-on-primary transition">
+                    <span class="material-symbols-outlined text-[16px]">grid_on</span>
+                    <span>+ Nueva Jaula</span>
+                </button>
+                <button type="button" onclick="abrirModalLoteJaulas('')"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface text-xs font-bold hover:bg-surface-container transition">
+                    <span class="material-symbols-outlined text-[16px]">auto_awesome_mosaic</span>
+                    <span>Generar en Lote</span>
+                </button>
+                @if (esAdmin)
+                {
+                    <button type="button" onclick="abrirModalSilo()"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-xs font-bold hover:bg-amber-100 transition">
+                        <span class="material-symbols-outlined text-[16px]">silo</span>
+                        <span>+ Nuevo Silo</span>
+                    </button>
+                }
+                <button type="button" onclick="abrirModalSensor()"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-teal-300 bg-teal-50 text-teal-900 text-xs font-bold hover:bg-teal-100 transition">
+                    <span class="material-symbols-outlined text-[16px]">sensors</span>
+                    <span>+ Sensor</span>
+                </button>
+            }
+            else
+            {
+                <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container text-on-surface-variant text-xs font-semibold border border-outline-variant">
+                    <span class="material-symbols-outlined text-[15px]">visibility</span>
+                    <span>Vista Operativa de Consulta</span>
+                </span>
+            }
+        </div>
+    </div>
+
+    <!-- ALERTAS -->
+    @if (!string.IsNullOrEmpty(Model.MensajeExito))
+    {
+        <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 flex items-center gap-2.5 text-xs font-medium shadow-2xs">
+            <span class="material-symbols-outlined text-emerald-700 text-[20px]">check_circle</span>
+            <span>@Model.MensajeExito</span>
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.MensajeError))
+    {
+        <div class="p-3.5 rounded-xl bg-error-container/60 border border-error text-on-error-container flex items-center gap-2.5 text-xs font-medium shadow-2xs">
+            <span class="material-symbols-outlined text-error text-[20px]">error</span>
+            <span>@Model.MensajeError</span>
+        </div>
+    }
+
+    <!-- 2. KPI CARDS -->
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 shadow-2xs">
+            <div class="text-[11px] font-semibold text-on-surface-variant uppercase">Galpones / Naves</div>
+            <div class="text-2xl font-bold font-headline text-primary mt-1 tabular-nums">@galponesActivos <span class="text-xs font-normal text-outline">/ @Model.Data.Galpones.Count</span></div>
+            <div class="text-[11px] text-outline mt-0.5">Cap. @capacidadNaves.ToString("N0") plazas nave</div>
+        </div>
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 shadow-2xs">
+            <div class="text-[11px] font-semibold text-on-surface-variant uppercase">Corrales &amp; Jaulas</div>
+            <div class="text-2xl font-bold font-headline text-on-surface mt-1 tabular-nums">@jaulasActivas <span class="text-xs font-normal text-outline">/ @Model.Data.TodasJaulas.Count</span></div>
+            <div class="text-[11px] text-outline mt-0.5">@totalPlazasActivas.ToString("N0") plazas en corrales</div>
+        </div>
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 shadow-2xs">
+            <div class="text-[11px] font-semibold text-on-surface-variant uppercase">Cerdos Alojados</div>
+            <div class="text-2xl font-bold font-headline text-teal-800 mt-1 tabular-nums">@cerdosAlojados</div>
+            <div class="text-[11px] text-outline mt-0.5">Individuos activos en padrón</div>
+        </div>
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 shadow-2xs">
+            <div class="text-[11px] font-semibold text-on-surface-variant uppercase">Silos (@Model.Data.Silos.Count)</div>
+            <div class="text-2xl font-bold font-headline text-amber-800 mt-1 tabular-nums">@tonSilosActual.ToString("N1") Tn</div>
+            <div class="text-[11px] text-outline mt-0.5">De @tonSilosCap.ToString("N1") Tn totales</div>
+        </div>
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 shadow-2xs col-span-2 lg:col-span-1">
+            <div class="text-[11px] font-semibold text-on-surface-variant uppercase">Sensores IoT</div>
+            <div class="text-2xl font-bold font-headline text-on-surface mt-1 tabular-nums">@Model.Data.Sensores.Count(s => s.EstadoOperativo == "activo") <span class="text-xs font-normal text-outline">/ @Model.Data.Sensores.Count</span></div>
+            <div class="text-[11px] text-outline mt-0.5">Monitoreo ambiental naves</div>
+        </div>
+    </div>
+
+    <!-- 3. TABS PRINCIPALES -->
+    <div class="flex items-center gap-2 border-b border-outline-variant pb-1 overflow-x-auto">
+        <button type="button" id="btn-itab-mapa" onclick="cambiarTabInfra('mapa')"
+                class="tab-infra-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 @(tab == "mapa" ? "border-primary text-primary bg-primary-fixed/30" : "border-transparent text-on-surface-variant hover:text-on-surface") flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[16px]">holiday_village</span>
+            <span>Mapa de Galpones &amp; Jaulas (@Model.Data.Galpones.Count)</span>
+        </button>
+        <button type="button" id="btn-itab-jaulas" onclick="cambiarTabInfra('jaulas')"
+                class="tab-infra-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 @(tab == "jaulas" ? "border-primary text-primary bg-primary-fixed/30" : "border-transparent text-on-surface-variant hover:text-on-surface") flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[16px]">table_chart</span>
+            <span>Todas las Jaulas &amp; Corrales (@Model.Data.TodasJaulas.Count)</span>
+        </button>
+        <button type="button" id="btn-itab-silos" onclick="cambiarTabInfra('silos')"
+                class="tab-infra-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 @(tab == "silos" ? "border-primary text-primary bg-primary-fixed/30" : "border-transparent text-on-surface-variant hover:text-on-surface") flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[16px]">silo</span>
+            <span>Silos &amp; Depósitos (@Model.Data.Silos.Count)</span>
+        </button>
+        <button type="button" id="btn-itab-sensores" onclick="cambiarTabInfra('sensores')"
+                class="tab-infra-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 @(tab == "sensores" ? "border-primary text-primary bg-primary-fixed/30" : "border-transparent text-on-surface-variant hover:text-on-surface") flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[16px]">sensors</span>
+            <span>Sensores &amp; Telemetría (@Model.Data.Sensores.Count)</span>
+        </button>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: MAPA VISUAL DE GALPONES Y JAULAS -->
+    <!-- ===================================================================== -->
+    <div id="itab-mapa" class="tab-infra-panel space-y-5 @(tab == "mapa" ? "" : "hidden")">
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+                <input type="text" id="filtro-mapa-texto" oninput="filtrarMapaInfra()"
+                       placeholder="Buscar galpón, código o corral..."
+                       class="h-9 px-3 rounded-xl border border-outline-variant text-xs w-64" />
+                <select id="filtro-mapa-etapa" onchange="filtrarMapaInfra()" class="h-9 px-3 rounded-xl border border-outline-variant text-xs font-semibold">
+                    <option value="">Todas las etapas</option>
+                    @foreach (var et in Model.Data.EtapasOpciones)
+                    {
+                        <option value="@et">@et</option>
+                    }
+                </select>
+                <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant cursor-pointer font-semibold">
+                    <input type="checkbox" id="chk-mapa-inactivos" onchange="filtrarMapaInfra()" checked class="w-4 h-4 rounded text-primary" />
+                    <span>Mostrar inactivos</span>
+                </label>
+            </div>
+            <span class="text-[11px] text-outline">Edita un galpón o corral directamente desde su tarjeta</span>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-5" id="grid-mapa-galpones">
+            @foreach (var g in Model.Data.Galpones)
+            {
+                var pctGalp = Math.Clamp((int)Math.Round(g.PorcentajeOcupacion), 0, 100);
+                <div class="galpon-card bg-surface-container-lowest border @(g.Activo ? "border-outline-variant" : "border-dashed border-outline opacity-75") rounded-2xl p-5 shadow-2xs flex flex-col gap-4"
+                     data-activo="@(g.Activo ? "true" : "false")"
+                     data-search="@($"{g.Codigo} {g.Nombre} {g.TipoSistema} {string.Join(' ', g.Jaulas.Select(j => j.Codigo + " " + j.Nombre + " " + j.EtapaZootecnica))}".ToLowerInvariant())">
+                    <!-- Cabecera Galpón -->
+                    <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-outline-variant/70">
+                        <div class="space-y-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono text-xs font-extrabold px-2 py-0.5 rounded-md bg-primary/10 text-primary">@g.Codigo</span>
+                                <h2 class="font-headline font-bold text-base text-on-surface">@g.Nombre</h2>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(g.Activo ? "bg-emerald-100 text-emerald-800" : "bg-surface-container-high text-outline")">
+                                    @(g.Activo ? "Activo" : "Inactivo")
+                                </span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 text-[11px] text-on-surface-variant">
+                                <span>@g.TipoSistema.Replace("_", " ")</span> ·
+                                <span class="font-mono font-semibold">@g.TemperaturaC.ToString("N1")°C</span> ·
+                                <span class="font-mono font-semibold">@g.HumedadPct.ToString("N0")% HR</span> ·
+                                <span class="text-teal-800 font-semibold">@g.EstadoSanitizacion</span>
+                            </div>
+                        </div>
+
+                        @if (puedeInfra)
+                        {
+                            <div class="flex flex-wrap items-center gap-1">
+                                <button type="button" onclick="editarGalpon(this)"
+                                        data-id="@g.Id"
+                                        data-codigo="@g.Codigo"
+                                        data-nombre="@g.Nombre"
+                                        data-sistema="@g.TipoSistema"
+                                        data-cap="@g.CapacidadCabezas"
+                                        data-temp="@g.TemperaturaC.ToString("0.0", inv)"
+                                        data-hum="@g.HumedadPct.ToString("0.0", inv)"
+                                        data-san="@g.EstadoSanitizacion"
+                                        class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                    Editar
+                                </button>
+                                <button type="button" onclick="abrirModalJaula('@g.Id')"
+                                        class="px-2.5 py-1 rounded-lg border border-primary/30 bg-primary-fixed/30 text-[11px] font-bold text-primary hover:bg-primary hover:text-on-primary">
+                                    + Jaula
+                                </button>
+                                <button type="button" onclick="abrirModalLoteJaulas('@g.Id')"
+                                        class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface hover:bg-surface-container" title="Generar varias jaulas consecutivas">
+                                    + Lote
+                                </button>
+                                <form method="post" asp-page-handler="ToggleGalpon" class="inline">
+                                    <input type="hidden" name="id" value="@g.Id" />
+                                    <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
+                                        @(g.Activo ? "Pausar" : "Activar")
+                                    </button>
+                                </form>
+                                <form method="post" asp-page-handler="EliminarGalpon" class="inline"
+                                      onsubmit="return confirm('¿Eliminar el galpón @g.Codigo? Sus corrales vacíos se limpiarán automáticamente; si tiene lotes cerrados o partos históricos pasará a inactivo.');">
+                                    <input type="hidden" name="id" value="@g.Id" />
+                                    <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar galpón">
+                                        <span class="material-symbols-outlined text-[16px]">delete</span>
+                                    </button>
+                                </form>
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Resumen ocupación galpón -->
+                    <div class="space-y-1 text-xs">
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span class="text-on-surface-variant">
+                                <strong>@g.CerdosActivos</strong> / @g.CapacidadCabezas plazas nave ·
+                                <strong>@g.LotesActivos</strong> lote(s) activo(s) ·
+                                <strong>@g.Jaulas.Count(j => j.Activo)</strong> corral(es) (@g.TotalPlazasJaulas plazas)
+                            </span>
+                            <span class="font-mono font-bold text-primary">@g.PorcentajeOcupacion.ToString("N1")%</span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                            <div class="h-full bg-primary rounded-full" style="width: @pctGalp%"></div>
+                        </div>
+                    </div>
+
+                    <!-- Cuadrícula interna de Jaulas / Corrales -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        @foreach (var j in g.Jaulas)
+                        {
+                            var pctJ = Math.Clamp((int)Math.Round(j.PorcentajeOcupacion), 0, 100);
+                            <div class="jaula-card-item p-3 rounded-xl border @(j.Activo ? "border-outline-variant bg-surface-container-low/40" : "border-dashed border-outline bg-surface-container/40 opacity-65") flex flex-col justify-between gap-2 text-xs"
+                                 data-etapa="@j.EtapaZootecnica.ToLowerInvariant()"
+                                 data-activo="@(j.Activo ? "true" : "false")"
+                                 data-search="@($"{j.Codigo} {j.Nombre} {j.EtapaZootecnica} {g.Codigo} {g.Nombre}".ToLowerInvariant())">
+                                <div class="flex items-start justify-between gap-1.5">
+                                    <div>
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="font-mono font-extrabold text-on-surface">@j.Codigo</span>
+                                            <span class="px-1.5 py-0.5 rounded bg-teal-50 text-teal-900 border border-teal-200 text-[10px] font-bold">@j.EtapaZootecnica</span>
+                                            @if (!j.Activo)
+                                            {
+                                                <span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] font-bold text-outline uppercase">Inactiva</span>
+                                            }
+                                        </div>
+                                        <div class="text-[11px] font-semibold text-on-surface-variant mt-0.5">@j.Nombre</div>
+                                    </div>
+                                    <span class="font-mono font-bold text-primary text-[11px] shrink-0">@j.OcupacionReal / @j.CapacidadMaxima</span>
+                                </div>
+
+                                <div class="text-[10px] text-outline space-y-0.5">
+                                    <div>Nº @j.NumeroJaula · @j.LargoMetros.ToString("0.0")×@j.AnchoMetros.ToString("0.0")m (@j.AreaM2.ToString("0.0") m²)</div>
+                                    <div>@j.CapacidadLechones lechones / @j.CapacidadAdultos adultos · @j.TipoInstalacion</div>
+                                </div>
+
+                                <div class="w-full h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
+                                    <div class="h-full bg-secondary rounded-full" style="width: @pctJ%"></div>
+                                </div>
+
+                                @if (puedeInfra)
+                                {
+                                    <div class="flex items-center justify-end gap-1 pt-1 border-t border-outline-variant/50">
+                                        <button type="button" onclick="editarJaula(this, 'mapa')"
+                                                data-id="@j.Id"
+                                                data-galpon-id="@(j.GalponId?.ToString() ?? "")"
+                                                data-codigo="@j.Codigo"
+                                                data-nombre="@j.Nombre"
+                                                data-etapa="@j.EtapaZootecnica"
+                                                data-largo="@j.LargoMetros.ToString("0.00", inv)"
+                                                data-ancho="@j.AnchoMetros.ToString("0.00", inv)"
+                                                data-cap-l="@j.CapacidadLechones"
+                                                data-cap-a="@j.CapacidadAdultos"
+                                                data-cap-m="@j.CapacidadMaxima"
+                                                data-num="@j.NumeroJaula"
+                                                data-tipo="@j.TipoInstalacion"
+                                                data-obs="@j.Observaciones"
+                                                class="px-2 py-0.5 rounded-md border border-outline-variant text-[10px] font-bold text-primary hover:bg-primary-fixed/40">
+                                            Editar
+                                        </button>
+                                        <form method="post" asp-page-handler="ToggleJaula" class="inline">
+                                            <input type="hidden" name="id" value="@j.Id" />
+                                            <input type="hidden" name="returnTab" value="mapa" />
+                                            <button type="submit" class="px-2 py-0.5 rounded-md border border-outline-variant text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container">
+                                                @(j.Activo ? "Pausar" : "Activar")
+                                            </button>
+                                        </form>
+                                        <form method="post" asp-page-handler="EliminarJaula" class="inline"
+                                              onsubmit="return confirm('¿Eliminar permanentemente la jaula/corral @j.Codigo?');">
+                                            <input type="hidden" name="id" value="@j.Id" />
+                                            <input type="hidden" name="returnTab" value="mapa" />
+                                            <button type="submit" class="p-0.5 rounded text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                <span class="material-symbols-outlined text-[15px]">delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        @if (g.Jaulas.Count == 0)
+                        {
+                            <div class="col-span-full p-4 rounded-xl border border-dashed border-outline-variant text-center text-xs text-outline">
+                                Sin jaulas ni corrales en este galpón. Usa <strong>+ Jaula</strong> o <strong>+ Lote</strong> para crearlos al instante.
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        @if (Model.Data.JaulasHuerfanas.Count > 0)
+        {
+            <div class="bg-surface-container-lowest border border-amber-300 rounded-2xl p-5 shadow-2xs space-y-3">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2 text-amber-900 font-bold text-sm">
+                        <span class="material-symbols-outlined text-[18px]">warning</span>
+                        <span>Corrales / Jaulas sin Galpón Asignado (@Model.Data.JaulasHuerfanas.Count)</span>
+                    </div>
+                    <span class="text-[11px] text-outline">Edita para reasignarlos a una nave o elimínalos si ya no se utilizan</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    @foreach (var j in Model.Data.JaulasHuerfanas)
+                    {
+                        <div class="p-3 rounded-xl border border-amber-200 bg-amber-50/40 flex items-center justify-between gap-2 text-xs">
+                            <div>
+                                <div class="font-mono font-bold text-on-surface">@j.Codigo · @j.EtapaZootecnica</div>
+                                <div class="text-[11px] text-on-surface-variant">@j.Nombre (@j.OcupacionReal / @j.CapacidadMaxima)</div>
+                            </div>
+                            @if (puedeInfra)
+                            {
+                                <div class="inline-flex items-center gap-1">
+                                    <button type="button" onclick="editarJaula(this, 'mapa')"
+                                            data-id="@j.Id"
+                                            data-galpon-id=""
+                                            data-codigo="@j.Codigo"
+                                            data-nombre="@j.Nombre"
+                                            data-etapa="@j.EtapaZootecnica"
+                                            data-largo="@j.LargoMetros.ToString("0.00", inv)"
+                                            data-ancho="@j.AnchoMetros.ToString("0.00", inv)"
+                                            data-cap-l="@j.CapacidadLechones"
+                                            data-cap-a="@j.CapacidadAdultos"
+                                            data-cap-m="@j.CapacidadMaxima"
+                                            data-num="@j.NumeroJaula"
+                                            data-tipo="@j.TipoInstalacion"
+                                            data-obs="@j.Observaciones"
+                                            class="px-2 py-1 rounded-lg border border-outline-variant bg-white text-[11px] font-bold text-primary">
+                                        Reasignar
+                                    </button>
+                                    <form method="post" asp-page-handler="EliminarJaula" class="inline" onsubmit="return confirm('¿Eliminar corral huérfano @j.Codigo?');">
+                                        <input type="hidden" name="id" value="@j.Id" />
+                                        <input type="hidden" name="returnTab" value="mapa" />
+                                        <button type="submit" class="p-1 rounded-lg text-outline hover:text-error">
+                                            <span class="material-symbols-outlined text-[15px]">delete</span>
+                                        </button>
+                                    </form>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: TABLA MAESTRA DE TODAS LAS JAULAS & CORRALES -->
+    <!-- ===================================================================== -->
+    <div id="itab-jaulas" class="tab-infra-panel space-y-4 @(tab == "jaulas" ? "" : "hidden")">
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+            <div class="p-4 border-b border-outline-variant flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <input type="text" id="filtro-tbl-texto" oninput="filtrarTablaJaulas()" placeholder="Buscar código o nombre..." class="h-9 px-3 rounded-xl border border-outline-variant w-56" />
+                    <select id="filtro-tbl-galpon" onchange="filtrarTablaJaulas()" class="h-9 px-3 rounded-xl border border-outline-variant font-semibold">
+                        <option value="">Todos los galpones</option>
+                        @foreach (var g in Model.Data.Galpones)
+                        {
+                            <option value="@g.Id">@g.Codigo — @g.Nombre</option>
+                        }
+                    </select>
+                    <select id="filtro-tbl-etapa" onchange="filtrarTablaJaulas()" class="h-9 px-3 rounded-xl border border-outline-variant font-semibold">
+                        <option value="">Todas las etapas</option>
+                        @foreach (var et in Model.Data.EtapasOpciones)
+                        {
+                            <option value="@et.ToLowerInvariant()">@et</option>
+                        }
+                    </select>
+                    <select id="filtro-tbl-estado" onchange="filtrarTablaJaulas()" class="h-9 px-3 rounded-xl border border-outline-variant font-semibold">
+                        <option value="">Todas</option>
+                        <option value="true">Solo activas</option>
+                        <option value="false">Solo inactivas</option>
+                    </select>
+                </div>
+                @if (puedeInfra)
+                {
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="abrirModalLoteJaulas('')" class="px-3 py-2 rounded-xl border border-outline-variant text-xs font-bold hover:bg-surface-container">
+                            Generar en Lote
+                        </button>
+                        <button type="button" onclick="abrirModalJaula('')" class="px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary">
+                            + Nueva Jaula
+                        </button>
+                    </div>
+                }
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                            <th class="py-2.5 px-3">Nº / Código</th>
+                            <th class="py-2.5 px-3">Nombre &amp; Tipo</th>
+                            <th class="py-2.5 px-3">Galpón</th>
+                            <th class="py-2.5 px-3">Etapa</th>
+                            <th class="py-2.5 px-3 text-center">Dimensiones</th>
+                            <th class="py-2.5 px-3 text-center">Ocupación / Cap.</th>
+                            <th class="py-2.5 px-3 text-center">Estado</th>
+                            @if (puedeInfra)
+                            {
+                                <th class="py-2.5 px-4 text-right">Acciones</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-surface-container">
+                        @foreach (var j in Model.Data.TodasJaulas)
+                        {
+                            <tr class="fila-jaula-tbl hover:bg-surface-container-low/40 @(!j.Activo ? "opacity-60" : "")"
+                                data-galpon="@(j.GalponId?.ToString() ?? "")"
+                                data-etapa="@j.EtapaZootecnica.ToLowerInvariant()"
+                                data-activo="@(j.Activo ? "true" : "false")"
+                                data-search="@($"{j.Codigo} {j.Nombre} {j.GalponCodigo} {j.GalponNombre} {j.TipoInstalacion}".ToLowerInvariant())">
+                                <td class="py-2.5 px-3 font-mono">
+                                    <div class="font-bold text-primary">@j.Codigo</div>
+                                    <div class="text-[10px] text-outline">Jaula #@j.NumeroJaula</div>
+                                </td>
+                                <td class="py-2.5 px-3">
+                                    <div class="font-bold text-on-surface">@j.Nombre</div>
+                                    <div class="text-[10px] text-outline max-w-xs truncate">@j.TipoInstalacion</div>
+                                </td>
+                                <td class="py-2.5 px-3 text-[11px]">
+                                    <div class="font-semibold">@j.GalponNombre</div>
+                                    <div class="font-mono text-[10px] text-outline">@j.GalponCodigo</div>
+                                </td>
+                                <td class="py-2.5 px-3">
+                                    <span class="px-2 py-0.5 rounded bg-teal-50 text-teal-900 border border-teal-200 text-[10px] font-bold">@j.EtapaZootecnica</span>
+                                </td>
+                                <td class="py-2.5 px-3 text-center font-mono text-[11px]">
+                                    <div>@j.LargoMetros.ToString("0.0")×@j.AnchoMetros.ToString("0.0")m (@j.AreaM2.ToString("0.0") m²)</div>
+                                    <div class="text-[10px] text-outline">@j.CapacidadLechones L / @j.CapacidadAdultos A</div>
+                                </td>
+                                <td class="py-2.5 px-3 text-center font-mono font-bold">
+                                    @j.OcupacionReal / @j.CapacidadMaxima
+                                </td>
+                                <td class="py-2.5 px-3 text-center">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(j.Activo ? "bg-emerald-100 text-emerald-800" : "bg-surface-container-high text-outline")">
+                                        @(j.Activo ? "Activa" : "Inactiva")
+                                    </span>
+                                </td>
+                                @if (puedeInfra)
+                                {
+                                    <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button" onclick="editarJaula(this, 'jaulas')"
+                                                    data-id="@j.Id"
+                                                    data-galpon-id="@(j.GalponId?.ToString() ?? "")"
+                                                    data-codigo="@j.Codigo"
+                                                    data-nombre="@j.Nombre"
+                                                    data-etapa="@j.EtapaZootecnica"
+                                                    data-largo="@j.LargoMetros.ToString("0.00", inv)"
+                                                    data-ancho="@j.AnchoMetros.ToString("0.00", inv)"
+                                                    data-cap-l="@j.CapacidadLechones"
+                                                    data-cap-a="@j.CapacidadAdultos"
+                                                    data-cap-m="@j.CapacidadMaxima"
+                                                    data-num="@j.NumeroJaula"
+                                                    data-tipo="@j.TipoInstalacion"
+                                                    data-obs="@j.Observaciones"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
+                                            </button>
+                                            <form method="post" asp-page-handler="ToggleJaula" class="inline">
+                                                <input type="hidden" name="id" value="@j.Id" />
+                                                <input type="hidden" name="returnTab" value="jaulas" />
+                                                <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
+                                                    @(j.Activo ? "Pausar" : "Activar")
+                                                </button>
+                                            </form>
+                                            <form method="post" asp-page-handler="EliminarJaula" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar permanentemente el corral @j.Codigo?');">
+                                                <input type="hidden" name="id" value="@j.Id" />
+                                                <input type="hidden" name="returnTab" value="jaulas" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 3: SILOS & DEPÓSITOS DE ALIMENTO -->
+    <!-- ===================================================================== -->
+    <div id="itab-silos" class="tab-infra-panel space-y-4 @(tab == "silos" ? "" : "hidden")">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h2 class="text-sm font-bold font-headline text-on-surface">Silos y Depósitos de Alimento Balanceado</h2>
+                <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">silos_depositos</code> — Crea, calibra el nivel en kg o elimina silos sin inventario activo.</p>
+            </div>
+            @if (esAdmin)
+            {
+                <button type="button" onclick="abrirModalSilo()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary">
+                    <span class="material-symbols-outlined text-[16px]">add</span>
+                    <span>Nuevo Silo</span>
+                </button>
+            }
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            @foreach (var s in Model.Data.Silos)
+            {
+                var pctS = Math.Clamp((int)Math.Round(s.Porcentaje), 0, 100);
+                <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 shadow-2xs flex flex-col justify-between gap-4 text-xs">
+                    <div class="space-y-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <span class="font-mono text-[11px] font-extrabold px-2 py-0.5 rounded bg-amber-100 text-amber-900">@s.Codigo</span>
+                                <h3 class="font-headline font-bold text-base text-on-surface mt-1.5">@s.Nombre</h3>
+                            </div>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(s.EstadoSensor == "online" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900")">
+                                @s.EstadoSensor
+                            </span>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/60 space-y-1.5">
+                            <div class="flex items-center justify-between font-mono">
+                                <span class="text-on-surface-variant">Nivel actual:</span>
+                                <strong class="text-sm text-primary">@s.NivelActualKg.ToString("N0") kg (@s.ToneladasActual.ToString("N2") Tn)</strong>
+                            </div>
+                            <div class="w-full h-2.5 rounded-full bg-surface-container overflow-hidden">
+                                <div class="h-full rounded-full @(s.Porcentaje < 15m ? "bg-error" : "bg-primary")" style="width: @pctS%"></div>
+                            </div>
+                            <div class="flex items-center justify-between text-[11px] text-outline">
+                                <span>Capacidad: @s.CapacidadMaximaKg.ToString("N0") kg (@s.ToneladasCapacidad.ToString("N1") Tn)</span>
+                                <span class="font-bold text-on-surface">@s.Porcentaje.ToString("N1")%</span>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1 text-[11px] text-on-surface-variant">
+                            <div><strong>Insumo principal:</strong> @s.TipoInsumoPrincipal</div>
+                            <div><strong>Dispensador:</strong> @s.SistemaDispensador</div>
+                            <div><strong>Vínculos:</strong> @s.InsumosVinculados insumo(s) activo(s) · @s.MovimientosKardex mov. Kardex</div>
+                        </div>
+                    </div>
+
+                    @if (esAdmin)
+                    {
+                        <div class="pt-3 border-t border-outline-variant/70 flex items-center justify-between gap-1.5">
+                            <button type="button" onclick="abrirModalAjustarSilo(this)"
+                                    data-id="@s.Id"
+                                    data-codigo="@s.Codigo"
+                                    data-nombre="@s.Nombre"
+                                    data-niv="@s.NivelActualKg.ToString("0.00", inv)"
+                                    data-cap="@s.CapacidadMaximaKg.ToString("0.00", inv)"
+                                    data-sensor="@s.EstadoSensor"
+                                    class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 font-bold hover:bg-amber-100">
+                                Ajustar Nivel
+                            </button>
+                            <div class="inline-flex items-center gap-1">
+                                <button type="button" onclick="editarSiloInfra(this)"
+                                        data-id="@s.Id"
+                                        data-codigo="@s.Codigo"
+                                        data-nombre="@s.Nombre"
+                                        data-cap="@s.CapacidadMaximaKg.ToString("0.00", inv)"
+                                        data-niv="@s.NivelActualKg.ToString("0.00", inv)"
+                                        data-insumo="@s.TipoInsumoPrincipal"
+                                        data-dispensador="@s.SistemaDispensador"
+                                        data-sensor="@s.EstadoSensor"
+                                        class="px-2.5 py-1.5 rounded-lg border border-outline-variant font-bold text-primary hover:bg-primary-fixed/40">
+                                    Editar
+                                </button>
+                                <form method="post" asp-page-handler="EliminarSilo" class="inline"
+                                      onsubmit="return confirm('¿Eliminar permanentemente el silo @s.Codigo (@s.Nombre)?');">
+                                    <input type="hidden" name="id" value="@s.Id" />
+                                    <button type="submit" class="p-1.5 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar silo">
+                                        <span class="material-symbols-outlined text-[16px]">delete</span>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 4: SENSORES DE TELEMETRÍA -->
+    <!-- ===================================================================== -->
+    <div id="itab-sensores" class="tab-infra-panel space-y-4 @(tab == "sensores" ? "" : "hidden")">
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+            <div class="p-4 border-b border-outline-variant flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-sm font-bold font-headline text-on-surface">Sensores Ambientales y Telemetría por Galpón</h2>
+                    <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">sensores_telemetria</code> (temperatura, humedad, amoníaco NH3, presión de agua)</p>
+                </div>
+                @if (puedeInfra)
+                {
+                    <button type="button" onclick="abrirModalSensor()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-bold hover:bg-teal-800">
+                        <span class="material-symbols-outlined text-[16px]">add</span>
+                        <span>Nuevo Sensor</span>
+                    </button>
+                }
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                            <th class="py-2.5 px-4">Código Sensor</th>
+                            <th class="py-2.5 px-3">Galpón</th>
+                            <th class="py-2.5 px-3">Variable &amp; Unidad</th>
+                            <th class="py-2.5 px-3 text-center">Umbral (Mín – Máx)</th>
+                            <th class="py-2.5 px-3 text-center">Última Lectura</th>
+                            <th class="py-2.5 px-3 text-center">Estado</th>
+                            @if (puedeInfra)
+                            {
+                                <th class="py-2.5 px-4 text-right">Acciones</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-surface-container">
+                        @if (Model.Data.Sensores.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="7" class="py-10 text-center text-on-surface-variant">
+                                    No hay sensores registrados en <code class="font-mono">sensores_telemetria</code> aún. Pulsa <strong>+ Nuevo Sensor</strong> para vincular sensores a tus galpones.
+                                </td>
+                            </tr>
+                        }
+                        @foreach (var sn in Model.Data.Sensores)
+                        {
+                            <tr class="hover:bg-surface-container-low/40">
+                                <td class="py-2.5 px-4 font-mono font-bold text-primary">@sn.CodigoSensor</td>
+                                <td class="py-2.5 px-3">
+                                    <div class="font-semibold text-on-surface">@sn.GalponNombre</div>
+                                    <div class="font-mono text-[10px] text-outline">@sn.GalponCodigo</div>
+                                </td>
+                                <td class="py-2.5 px-3 font-medium">@sn.TipoVariable (@sn.UnidadMedida)</td>
+                                <td class="py-2.5 px-3 text-center font-mono">
+                                    @(sn.ValorMinimoUmbral.HasValue ? sn.ValorMinimoUmbral.Value.ToString("N1") : "—") –
+                                    @(sn.ValorMaximoUmbral.HasValue ? sn.ValorMaximoUmbral.Value.ToString("N1") : "—") @sn.UnidadMedida
+                                </td>
+                                <td class="py-2.5 px-3 text-center font-mono">
+                                    @if (sn.UltimaLecturaValor.HasValue)
+                                    {
+                                        <strong>@sn.UltimaLecturaValor.Value.ToString("N1") @sn.UnidadMedida</strong>
+                                        <div class="text-[10px] text-outline">@sn.UltimaLecturaFecha?.ToString("dd/MM HH:mm")</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-outline">Sin lectura</span>
+                                    }
+                                </td>
+                                <td class="py-2.5 px-3 text-center">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(sn.EstadoOperativo == "activo" ? "bg-emerald-100 text-emerald-800" : "bg-surface-container-high text-outline")">
+                                        @sn.EstadoOperativo
+                                    </span>
+                                </td>
+                                @if (puedeInfra)
+                                {
+                                    <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button" onclick="editarSensor(this)"
+                                                    data-id="@sn.Id"
+                                                    data-galpon-id="@sn.GalponId"
+                                                    data-codigo="@sn.CodigoSensor"
+                                                    data-variable="@sn.TipoVariable"
+                                                    data-unidad="@sn.UnidadMedida"
+                                                    data-min="@(sn.ValorMinimoUmbral?.ToString("0.00", inv) ?? "")"
+                                                    data-max="@(sn.ValorMaximoUmbral?.ToString("0.00", inv) ?? "")"
+                                                    data-estado="@sn.EstadoOperativo"
+                                                    data-ult="@(sn.UltimaLecturaValor?.ToString("0.00", inv) ?? "")"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
+                                            </button>
+                                            <form method="post" asp-page-handler="EliminarSensor" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar el sensor @sn.CodigoSensor?');">
+                                                <input type="hidden" name="id" value="@sn.Id" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODALES CRUD DE INFRAESTRUCTURA -->
+<!-- ========================================================================= -->
+
+<!-- MODAL 1: GALPÓN / NAVE -->
+<div id="modal-galpon" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 my-auto space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-galpon-titulo" class="font-headline font-bold text-base text-on-surface">Nuevo Galpón / Nave</h3>
+            <button type="button" onclick="cerrarModalInf('modal-galpon')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarGalpon" class="space-y-3 text-xs">
+            <input type="hidden" name="galponId" id="inf-galpon-id" />
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Código *</label>
+                    <input type="text" name="codigo" id="inf-galpon-codigo" required placeholder="GALP-05" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+                <div class="col-span-2">
+                    <label class="block font-bold mb-1">Nombre Oficial *</label>
+                    <input type="text" name="nombre" id="inf-galpon-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Sistema / Ambiente *</label>
+                    <select name="tipoSistema" id="inf-galpon-sistema" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        <option value="ventilacion_natural">Ventilación Natural / Cortinas</option>
+                        <option value="ambiente_controlado">Ambiente Controlado / Túnel</option>
+                        <option value="semi_intensivo">Semi-Intensivo / Slat Mixto</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Capacidad Cabezas *</label>
+                    <input type="number" min="1" name="capacidadCabezas" id="inf-galpon-cap" value="250" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Temperatura (°C)</label>
+                    <input type="number" step="0.1" name="temperatura" id="inf-galpon-temp" value="22.0" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Humedad Relativa (%)</label>
+                    <input type="number" step="0.1" min="0" max="100" name="humedad" id="inf-galpon-hum" value="60" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Estado de Sanitización</label>
+                <input type="text" name="estadoSanitizacion" id="inf-galpon-san" value="Aprobada Post-Vacío Sanitario" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalInf('modal-galpon')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar Galpón</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 2: JAULA / CORRAL INDIVIDUAL -->
+<div id="modal-jaula" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 my-auto space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-jaula-titulo" class="font-headline font-bold text-base text-on-surface">Nueva Jaula / Corral</h3>
+            <button type="button" onclick="cerrarModalInf('modal-jaula')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarJaula" class="space-y-3 text-xs">
+            <input type="hidden" name="jaulaId" id="inf-jaula-id" />
+            <input type="hidden" name="returnTab" id="inf-jaula-returntab" value="mapa" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Galpón Destino *</label>
+                    <select name="galponId" id="inf-jaula-galpon" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        @foreach (var g in Model.Data.Galpones)
+                        {
+                            <option value="@g.Id">@g.Codigo — @g.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Etapa Zootécnica *</label>
+                    <select name="etapaZootecnica" id="inf-jaula-etapa" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        @foreach (var et in Model.Data.EtapasOpciones)
+                        {
+                            <option value="@et">@et</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Código *</label>
+                    <input type="text" name="codigo" id="inf-jaula-codigo" required placeholder="G2-C01" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Nº Jaula</label>
+                    <input type="number" min="1" name="numeroJaula" id="inf-jaula-num" value="1" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Cap. Máxima *</label>
+                    <input type="number" min="1" name="capacidadMaxima" id="inf-jaula-capmax" value="20" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Nombre Descriptivo *</label>
+                <input type="text" name="nombre" id="inf-jaula-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
+                <div>
+                    <label class="block font-bold mb-1">Largo (m) *</label>
+                    <input type="number" step="0.1" min="0.5" name="largoMetros" id="inf-jaula-largo" value="5.0" oninput="actualizarAreaPreview()" required class="w-full px-2.5 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Ancho (m) *</label>
+                    <input type="number" step="0.1" min="0.5" name="anchoMetros" id="inf-jaula-ancho" value="3.0" oninput="actualizarAreaPreview()" required class="w-full px-2.5 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div class="p-2 rounded-xl bg-surface-container text-center">
+                    <div class="text-[10px] text-outline">Área</div>
+                    <strong id="preview-area-jaula" class="font-mono text-primary">15.0 m²</strong>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Cap. Lechones</label>
+                    <input type="number" min="1" name="capacidadLechones" id="inf-jaula-capl" value="20" class="w-full px-2.5 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Cap. Adultos</label>
+                    <input type="number" min="1" name="capacidadAdultos" id="inf-jaula-capa" value="6" class="w-full px-2.5 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Tipo de Instalación / Equipamiento</label>
+                <input type="text" name="tipoInstalacion" id="inf-jaula-tipo" value="Jaula técnica 5x3m con comedero inox" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Observaciones</label>
+                <input type="text" name="observaciones" id="inf-jaula-obs" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalInf('modal-jaula')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar Corral / Jaula</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 3: GENERAR JAULAS EN LOTE -->
+<div id="modal-lote-jaulas" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 my-auto space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 class="font-headline font-bold text-base text-on-surface">Generar Jaulas / Corrales en Lote</h3>
+            <button type="button" onclick="cerrarModalInf('modal-lote-jaulas')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GenerarJaulasLote" class="space-y-3 text-xs">
+            <input type="hidden" name="returnTab" id="lote-jaulas-returntab" value="mapa" />
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Galpón Destino *</label>
+                    <select name="GalponId" id="lote-jaulas-galpon" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        @foreach (var g in Model.Data.Galpones)
+                        {
+                            <option value="@g.Id">@g.Codigo — @g.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Etapa Zootécnica *</label>
+                    <select name="EtapaZootecnica" id="lote-jaulas-etapa" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        @foreach (var et in Model.Data.EtapasOpciones)
+                        {
+                            <option value="@et">@et</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Prefijo Código *</label>
+                    <input type="text" name="Prefijo" id="lote-jaulas-prefijo" value="G2-J" oninput="actualizarPreviewLoteJaulas()" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Nº Inicial *</label>
+                    <input type="number" min="1" name="NumeroInicial" id="lote-jaulas-ini" value="1" oninput="actualizarPreviewLoteJaulas()" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Cantidad (1–30) *</label>
+                    <input type="number" min="1" max="30" name="Cantidad" id="lote-jaulas-cant" value="6" oninput="actualizarPreviewLoteJaulas()" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-primary-fixed/30 border border-primary/20 text-[11px] font-mono text-primary" id="preview-lote-jaulas">
+                Se crearán códigos: G2-J01 .. G2-J06
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Largo (m)</label>
+                    <input type="number" step="0.1" min="0.5" name="LargoMetros" value="5.0" class="w-full px-2.5 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Ancho (m)</label>
+                    <input type="number" step="0.1" min="0.5" name="AnchoMetros" value="3.0" class="w-full px-2.5 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Cap. Máx.</label>
+                    <input type="number" min="1" name="CapacidadMaxima" value="20" class="w-full px-2.5 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Lechones</label>
+                    <input type="number" min="1" name="CapacidadLechones" value="20" class="w-full px-2.5 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Adultos</label>
+                    <input type="number" min="1" name="CapacidadAdultos" value="6" class="w-full px-2.5 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Tipo de Instalación</label>
+                <input type="text" name="TipoInstalacion" value="Corral tecnificado 5x3m con comedero inox" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalInf('modal-lote-jaulas')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Generar Jaulas</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 4: SILO -->
+<div id="modal-silo" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-silo-titulo" class="font-headline font-bold text-base text-on-surface">Nuevo Silo / Depósito</h3>
+            <button type="button" onclick="cerrarModalInf('modal-silo')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarSilo" class="space-y-3 text-xs">
+            <input type="hidden" name="Id" id="inf-silo-id" />
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Código *</label>
+                    <input type="text" name="Codigo" id="inf-silo-codigo" required placeholder="SILO-C1" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+                <div class="col-span-2">
+                    <label class="block font-bold mb-1">Nombre *</label>
+                    <input type="text" name="Nombre" id="inf-silo-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Capacidad Máxima (kg) *</label>
+                    <input type="number" step="0.01" min="1" name="CapacidadMaximaKg" id="inf-silo-cap" value="25000.00" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Nivel Actual (kg) *</label>
+                    <input type="number" step="0.01" min="0" name="NivelActualKg" id="inf-silo-niv" value="0.00" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Insumo Principal</label>
+                    <input type="text" name="TipoInsumoPrincipal" id="inf-silo-insumo" value="Sin asignar" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Estado Sensor</label>
+                    <select name="EstadoSensor" id="inf-silo-sensor" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        <option value="online">online</option>
+                        <option value="mantenimiento">mantenimiento</option>
+                        <option value="offline">offline</option>
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Sistema Dispensador</label>
+                <input type="text" name="SistemaDispensador" id="inf-silo-dispensador" value="Auger Sinfín Automatizado" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalInf('modal-silo')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar Silo</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 5: AJUSTE RÁPIDO DE NIVEL DE SILO -->
+<div id="modal-ajustar-silo" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="w-full max-w-md bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-aj-silo-titulo" class="font-headline font-bold text-base text-on-surface">Ajustar Nivel de Silo</h3>
+            <button type="button" onclick="cerrarModalInf('modal-ajustar-silo')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="AjustarNivelSilo" class="space-y-3 text-xs">
+            <input type="hidden" name="id" id="aj-silo-id" />
+            <input type="hidden" id="aj-silo-cap-val" value="25000" />
+            <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="presetSilo(0)" class="px-2.5 py-1 rounded-lg bg-surface-container text-[11px] font-bold hover:bg-surface-container-high">Vaciar (0 kg)</button>
+                <button type="button" onclick="sumarSilo(1000)" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">+1,000 kg</button>
+                <button type="button" onclick="sumarSilo(5000)" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">+5,000 kg</button>
+                <button type="button" onclick="presetSilo(parseFloat(document.getElementById('aj-silo-cap-val').value) || 0)" class="px-2.5 py-1 rounded-lg bg-primary-fixed text-primary text-[11px] font-bold">Lleno 100%</button>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Nuevo Nivel Exacto (kg) *</label>
+                <input type="number" step="0.01" min="0" name="nuevoNivelKg" id="aj-silo-niv" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold text-base text-primary" />
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Estado Sensor</label>
+                <select name="estadoSensor" id="aj-silo-sensor" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                    <option value="online">online</option>
+                    <option value="mantenimiento">mantenimiento</option>
+                    <option value="offline">offline</option>
+                </select>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalInf('modal-ajustar-silo')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-700">Aplicar Nivel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL 6: SENSOR DE TELEMETRÍA -->
+<div id="modal-sensor" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <h3 id="modal-sensor-titulo" class="font-headline font-bold text-base text-on-surface">Nuevo Sensor de Telemetría</h3>
+            <button type="button" onclick="cerrarModalInf('modal-sensor')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarSensor" class="space-y-3 text-xs">
+            <input type="hidden" name="Id" id="sn-id" />
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Galpón *</label>
+                    <select name="GalponId" id="sn-galpon" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        @foreach (var g in Model.Data.Galpones)
+                        {
+                            <option value="@g.Id">@g.Codigo — @g.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Código Sensor *</label>
+                    <input type="text" name="CodigoSensor" id="sn-codigo" required placeholder="SEN-G1-TEMP" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Variable *</label>
+                    <select name="TipoVariable" id="sn-var" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        <option value="Temperatura">Temperatura</option>
+                        <option value="Humedad Relativa">Humedad Relativa</option>
+                        <option value="Amoníaco NH3">Amoníaco NH3</option>
+                        <option value="Presión Agua">Presión Agua</option>
+                        <option value="CO2">CO2</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Unidad *</label>
+                    <input type="text" name="UnidadMedida" id="sn-unidad" value="°C" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Estado</label>
+                    <select name="EstadoOperativo" id="sn-estado" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        <option value="activo">activo</option>
+                        <option value="mantenimiento">mantenimiento</option>
+                        <option value="inactivo">inactivo</option>
+                    </select>
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Umbral Mínimo</label>
+                    <input type="number" step="0.01" name="ValorMinimoUmbral" id="sn-min" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Umbral Máximo</label>
+                    <input type="number" step="0.01" name="ValorMaximoUmbral" id="sn-max" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Última Lectura</label>
+                    <input type="number" step="0.01" name="UltimaLecturaValor" id="sn-ult" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalInf('modal-sensor')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-teal-700 text-white font-bold hover:bg-teal-800">Guardar Sensor</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        function cambiarTabInfra(tab) {
+            document.querySelectorAll('.tab-infra-panel').forEach(p => p.classList.add('hidden'));
+            const panel = document.getElementById('itab-' + tab);
+            if (panel) panel.classList.remove('hidden');
+
+            document.querySelectorAll('.tab-infra-btn').forEach(b => {
+                b.classList.remove('border-primary', 'text-primary', 'bg-primary-fixed/30');
+                b.classList.add('border-transparent', 'text-on-surface-variant');
+            });
+            const btn = document.getElementById('btn-itab-' + tab);
+            if (btn) {
+                btn.classList.add('border-primary', 'text-primary', 'bg-primary-fixed/30');
+                btn.classList.remove('border-transparent', 'text-on-surface-variant');
+            }
+        }
+
+        function filtrarMapaInfra() {
+            const q = (document.getElementById('filtro-mapa-texto')?.value || '').trim().toLowerCase();
+            const etapa = (document.getElementById('filtro-mapa-etapa')?.value || '').trim().toLowerCase();
+            const verInactivos = document.getElementById('chk-mapa-inactivos')?.checked ?? true;
+
+            document.querySelectorAll('.galpon-card').forEach(card => {
+                const galpActivo = card.dataset.activo === 'true';
+                if (!verInactivos && !galpActivo) {
+                    card.style.display = 'none';
+                    return;
+                }
+                const galpMatchQ = !q || (card.dataset.search || '').includes(q);
+                let visibleJaulas = 0;
+                const jaulaCards = card.querySelectorAll('.jaula-card-item');
+                jaulaCards.forEach(jc => {
+                    const jAct = jc.dataset.activo === 'true';
+                    const okAct = verInactivos || jAct;
+                    const okEt = !etapa || (jc.dataset.etapa || '').includes(etapa);
+                    const okQ = !q || (jc.dataset.search || '').includes(q);
+                    const showJ = okAct && okEt && okQ;
+                    jc.style.display = showJ ? '' : 'none';
+                    if (showJ) visibleJaulas++;
+                });
+
+                const showGalpon = etapa ? visibleJaulas > 0 : (galpMatchQ || visibleJaulas > 0);
+                card.style.display = showGalpon ? '' : 'none';
+            });
+        }
+
+        function filtrarTablaJaulas() {
+            const q = (document.getElementById('filtro-tbl-texto')?.value || '').trim().toLowerCase();
+            const gId = document.getElementById('filtro-tbl-galpon')?.value || '';
+            const et = (document.getElementById('filtro-tbl-etapa')?.value || '').toLowerCase();
+            const act = document.getElementById('filtro-tbl-estado')?.value || '';
+
+            document.querySelectorAll('.fila-jaula-tbl').forEach(tr => {
+                const okQ = !q || (tr.dataset.search || '').includes(q);
+                const okG = !gId || tr.dataset.galpon === gId;
+                const okE = !et || (tr.dataset.etapa || '').includes(et);
+                const okA = !act || tr.dataset.activo === act;
+                tr.style.display = (okQ && okG && okE && okA) ? '' : 'none';
+            });
+        }
+
+        function abrirModalInf(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.remove('hidden');
+            el.classList.add('flex');
+        }
+        function cerrarModalInf(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.add('hidden');
+            el.classList.remove('flex');
+        }
+
+        function abrirModalGalpon() {
+            document.getElementById('modal-galpon-titulo').textContent = 'Nuevo Galpón / Nave';
+            document.getElementById('inf-galpon-id').value = '';
+            document.getElementById('inf-galpon-codigo').value = '';
+            document.getElementById('inf-galpon-nombre').value = '';
+            document.getElementById('inf-galpon-sistema').value = 'ventilacion_natural';
+            document.getElementById('inf-galpon-cap').value = '250';
+            document.getElementById('inf-galpon-temp').value = '22.0';
+            document.getElementById('inf-galpon-hum').value = '60';
+            document.getElementById('inf-galpon-san').value = 'Aprobada Post-Vacío Sanitario';
+            abrirModalInf('modal-galpon');
+        }
+        function editarGalpon(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-galpon-titulo').textContent = 'Editar Galpón: ' + d.codigo;
+            document.getElementById('inf-galpon-id').value = d.id || '';
+            document.getElementById('inf-galpon-codigo').value = d.codigo || '';
+            document.getElementById('inf-galpon-nombre').value = d.nombre || '';
+            document.getElementById('inf-galpon-sistema').value = d.sistema || 'ventilacion_natural';
+            document.getElementById('inf-galpon-cap').value = d.cap || '250';
+            document.getElementById('inf-galpon-temp').value = d.temp || '22.0';
+            document.getElementById('inf-galpon-hum').value = d.hum || '60';
+            document.getElementById('inf-galpon-san').value = d.san || 'Aprobada Post-Vacío Sanitario';
+            abrirModalInf('modal-galpon');
+        }
+
+        function actualizarAreaPreview() {
+            const l = parseFloat(document.getElementById('inf-jaula-largo')?.value) || 0;
+            const a = parseFloat(document.getElementById('inf-jaula-ancho')?.value) || 0;
+            const prev = document.getElementById('preview-area-jaula');
+            if (prev) prev.textContent = (l * a).toFixed(1) + ' m²';
+        }
+
+        function abrirModalJaula(galponId) {
+            document.getElementById('modal-jaula-titulo').textContent = 'Nueva Jaula / Corral';
+            document.getElementById('inf-jaula-id').value = '';
+            document.getElementById('inf-jaula-returntab').value = document.getElementById('itab-jaulas').classList.contains('hidden') ? 'mapa' : 'jaulas';
+            const selG = document.getElementById('inf-jaula-galpon');
+            if (selG && galponId) selG.value = galponId;
+            document.getElementById('inf-jaula-codigo').value = '';
+            document.getElementById('inf-jaula-nombre').value = '';
+            document.getElementById('inf-jaula-num').value = '1';
+            document.getElementById('inf-jaula-largo').value = '5.0';
+            document.getElementById('inf-jaula-ancho').value = '3.0';
+            document.getElementById('inf-jaula-capl').value = '20';
+            document.getElementById('inf-jaula-capa').value = '6';
+            document.getElementById('inf-jaula-capmax').value = '20';
+            document.getElementById('inf-jaula-tipo').value = 'Jaula técnica 5x3m con comedero inox';
+            document.getElementById('inf-jaula-obs').value = '';
+            actualizarAreaPreview();
+            abrirModalInf('modal-jaula');
+        }
+        function editarJaula(btn, returnTab) {
+            const d = btn.dataset;
+            document.getElementById('modal-jaula-titulo').textContent = 'Editar Corral / Jaula: ' + d.codigo;
+            document.getElementById('inf-jaula-id').value = d.id || '';
+            document.getElementById('inf-jaula-returntab').value = returnTab || 'mapa';
+            if (d.galponId) document.getElementById('inf-jaula-galpon').value = d.galponId;
+            document.getElementById('inf-jaula-codigo').value = d.codigo || '';
+            document.getElementById('inf-jaula-nombre').value = d.nombre || '';
+            document.getElementById('inf-jaula-etapa').value = d.etapa || 'Engorde';
+            document.getElementById('inf-jaula-largo').value = d.largo || '5.0';
+            document.getElementById('inf-jaula-ancho').value = d.ancho || '3.0';
+            document.getElementById('inf-jaula-capl').value = d.capL || '20';
+            document.getElementById('inf-jaula-capa').value = d.capA || '6';
+            document.getElementById('inf-jaula-capmax').value = d.capM || '20';
+            document.getElementById('inf-jaula-num').value = d.num || '1';
+            document.getElementById('inf-jaula-tipo').value = d.tipo || '';
+            document.getElementById('inf-jaula-obs').value = d.obs || '';
+            actualizarAreaPreview();
+            abrirModalInf('modal-jaula');
+        }
+
+        function actualizarPreviewLoteJaulas() {
+            const p = (document.getElementById('lote-jaulas-prefijo')?.value || 'G2-J').toUpperCase();
+            const ini = parseInt(document.getElementById('lote-jaulas-ini')?.value) || 1;
+            const cant = Math.max(1, Math.min(30, parseInt(document.getElementById('lote-jaulas-cant')?.value) || 1));
+            const fin = ini + cant - 1;
+            const pad = n => String(n).padStart(2, '0');
+            document.getElementById('preview-lote-jaulas').textContent = `Se crearán códigos: ${p}${pad(ini)} .. ${p}${pad(fin)} (${cant} unidades)`;
+        }
+        function abrirModalLoteJaulas(galponId) {
+            document.getElementById('lote-jaulas-returntab').value = document.getElementById('itab-jaulas').classList.contains('hidden') ? 'mapa' : 'jaulas';
+            const selG = document.getElementById('lote-jaulas-galpon');
+            if (selG && galponId) selG.value = galponId;
+            actualizarPreviewLoteJaulas();
+            abrirModalInf('modal-lote-jaulas');
+        }
+
+        function abrirModalSilo() {
+            document.getElementById('modal-silo-titulo').textContent = 'Nuevo Silo / Depósito';
+            document.getElementById('inf-silo-id').value = '';
+            document.getElementById('inf-silo-codigo').value = '';
+            document.getElementById('inf-silo-nombre').value = '';
+            document.getElementById('inf-silo-cap').value = '25000.00';
+            document.getElementById('inf-silo-niv').value = '0.00';
+            document.getElementById('inf-silo-insumo').value = 'Sin asignar';
+            document.getElementById('inf-silo-dispensador').value = 'Auger Sinfín Automatizado';
+            document.getElementById('inf-silo-sensor').value = 'online';
+            abrirModalInf('modal-silo');
+        }
+        function editarSiloInfra(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-silo-titulo').textContent = 'Editar Silo: ' + d.codigo;
+            document.getElementById('inf-silo-id').value = d.id || '';
+            document.getElementById('inf-silo-codigo').value = d.codigo || '';
+            document.getElementById('inf-silo-nombre').value = d.nombre || '';
+            document.getElementById('inf-silo-cap').value = d.cap || '25000.00';
+            document.getElementById('inf-silo-niv').value = d.niv || '0.00';
+            document.getElementById('inf-silo-insumo').value = d.insumo || 'Sin asignar';
+            document.getElementById('inf-silo-dispensador').value = d.dispensador || '';
+            document.getElementById('inf-silo-sensor').value = d.sensor || 'online';
+            abrirModalInf('modal-silo');
+        }
+
+        function abrirModalAjustarSilo(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-aj-silo-titulo').textContent = 'Calibrar Nivel: ' + d.codigo;
+            document.getElementById('aj-silo-id').value = d.id || '';
+            document.getElementById('aj-silo-cap-val').value = d.cap || '25000';
+            document.getElementById('aj-silo-niv').value = d.niv || '0.00';
+            document.getElementById('aj-silo-sensor').value = d.sensor || 'online';
+            abrirModalInf('modal-ajustar-silo');
+        }
+        function presetSilo(val) {
+            document.getElementById('aj-silo-niv').value = Number(val).toFixed(2);
+        }
+        function sumarSilo(delta) {
+            const inp = document.getElementById('aj-silo-niv');
+            const cap = parseFloat(document.getElementById('aj-silo-cap-val').value) || 999999;
+            const cur = parseFloat(inp.value) || 0;
+            inp.value = Math.min(cap, cur + delta).toFixed(2);
+        }
+
+        function abrirModalSensor() {
+            document.getElementById('modal-sensor-titulo').textContent = 'Nuevo Sensor de Telemetría';
+            document.getElementById('sn-id').value = '';
+            document.getElementById('sn-codigo').value = '';
+            document.getElementById('sn-var').value = 'Temperatura';
+            document.getElementById('sn-unidad').value = '°C';
+            document.getElementById('sn-estado').value = 'activo';
+            document.getElementById('sn-min').value = '18.0';
+            document.getElementById('sn-max').value = '29.0';
+            document.getElementById('sn-ult').value = '';
+            abrirModalInf('modal-sensor');
+        }
+        function editarSensor(btn) {
+            const d = btn.dataset;
+            document.getElementById('modal-sensor-titulo').textContent = 'Editar Sensor: ' + d.codigo;
+            document.getElementById('sn-id').value = d.id || '';
+            if (d.galponId) document.getElementById('sn-galpon').value = d.galponId;
+            document.getElementById('sn-codigo').value = d.codigo || '';
+            document.getElementById('sn-var').value = d.variable || 'Temperatura';
+            document.getElementById('sn-unidad').value = d.unidad || '°C';
+            document.getElementById('sn-estado').value = d.estado || 'activo';
+            document.getElementById('sn-min').value = d.min || '';
+            document.getElementById('sn-max').value = d.max || '';
+            document.getElementById('sn-ult').value = d.ult || '';
+            abrirModalInf('modal-sensor');
+        }
+    </script>
+}

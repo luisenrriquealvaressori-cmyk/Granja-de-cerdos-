@@ -25,22 +25,18 @@ class SyncWorker(
         }
 
         try {
-            when (val res = repository.syncOutboxNow()) {
-                is FarmRepository.DirectSyncResult.NoPending -> {
-                    Log.d(tag, "No hay registros pendientes en la cola Outbox.")
-                    Result.success()
-                }
-                is FarmRepository.DirectSyncResult.Success -> {
+            when (val res = repository.syncAll()) {
+                is FarmRepository.SyncAllResult.Synced -> {
                     Log.i(tag, res.message)
                     Result.success()
                 }
-                is FarmRepository.DirectSyncResult.Partial -> {
-                    Log.w(tag, res.message)
+                is FarmRepository.SyncAllResult.AuthRequired -> {
+                    Log.i(tag, "Sincronización en espera de inicio de sesión: ${res.message}")
                     Result.success()
                 }
-                is FarmRepository.DirectSyncResult.Failure -> {
-                    Log.w(tag, "Fallo al sincronizar lote Outbox: ${res.message} (Kind: ${res.kind})")
-                    if (res.kind == ApiResult.Kind.NETWORK) {
+                is FarmRepository.SyncAllResult.OfflineOrFailed -> {
+                    Log.w(tag, "Fallo al sincronizar: ${res.message} (Kind: ${res.kind})")
+                    if ((res.kind == ApiResult.Kind.NETWORK || res.kind == ApiResult.Kind.SERVER) && runAttemptCount < 5) {
                         Result.retry()
                     } else {
                         Result.failure()

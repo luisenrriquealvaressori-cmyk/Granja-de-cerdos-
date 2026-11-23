@@ -40,6 +40,7 @@ public static class Policies
     public const string ComprasGestionar = "Compras.Gestionar";
     public const string LotesGestionar = "Lotes.Gestionar";
     public const string TareasGestionar = "Tareas.Gestionar";
+    public const string CatalogosGestionar = "Catalogos.Gestionar";
 }
 
 public static class CustomClaims

@@ -7,7 +7,7 @@ using WEB.Security;
 
 namespace WEB.Services;
 
-public class AgroPigDataService
+public partial class AgroPigDataService
 {
     private readonly IConfiguration _configuration;
     private readonly ILogger<AgroPigDataService> _logger;
@@ -95,36 +95,40 @@ public class AgroPigDataService
 
             Guid granjaId = Guid.Parse("a0000000-0000-0000-0000-000000000001");
 
-            // 1. Asegurar Centros de Costo completos (Mano de Obra, Servicios, Alimentos, Sanidad, etc.)
+            // 1. Asegurar Centros de Costo completos solo si la tabla está vacía (preserva ediciones/eliminaciones del usuario)
             string sqlCentros = @"
                 INSERT INTO centros_costo (granja_id, codigo, nombre, porcentaje_peso_presupuestal)
-                VALUES 
-                    (@granja, 'CC-ALIM', 'Alimento Balanceado & Nutrición', 62.0),
-                    (@granja, 'CC-NOM', 'Mano de Obra & Operarios Galpón', 18.0),
-                    (@granja, 'CC-SERV', 'Servicios Generales (Energía, Agua, Gas)', 8.0),
-                    (@granja, 'CC-SAN', 'Sanidad & Plan Vacunal', 6.0),
-                    (@granja, 'CC-VET', 'Servicios Veterinarios & Asistencia Externa', 4.0),
-                    (@granja, 'CC-MANT', 'Mantenimiento & Reparaciones', 2.0)
-                ON CONFLICT (codigo) DO UPDATE 
-                SET nombre = EXCLUDED.nombre, porcentaje_peso_presupuestal = EXCLUDED.porcentaje_peso_presupuestal;";
+                SELECT @granja, v.codigo, v.nombre, v.peso
+                FROM (VALUES 
+                    ('CC-ALIM', 'Alimento Balanceado & Nutrición', 62.0),
+                    ('CC-NOM', 'Mano de Obra & Operarios Galpón', 18.0),
+                    ('CC-SERV', 'Servicios Generales (Energía, Agua, Gas)', 8.0),
+                    ('CC-SAN', 'Sanidad & Plan Vacunal', 6.0),
+                    ('CC-VET', 'Servicios Veterinarios & Asistencia Externa', 4.0),
+                    ('CC-MANT', 'Mantenimiento & Reparaciones', 2.0)
+                ) AS v(codigo, nombre, peso)
+                WHERE NOT EXISTS (SELECT 1 FROM centros_costo)
+                ON CONFLICT (codigo) DO NOTHING;";
             await using (var cmd = new NpgsqlCommand(sqlCentros, conn))
             {
                 cmd.Parameters.AddWithValue("granja", granjaId);
                 await cmd.ExecuteNonQueryAsync();
             }
 
-            // 2. Asegurar Categorías de Insumos
+            // 2. Asegurar Categorías de Insumos solo si la tabla está vacía (preserva ediciones/eliminaciones del usuario)
             string sqlCategorias = @"
                 INSERT INTO categorias_insumos (codigo, nombre, descripcion)
-                VALUES 
+                SELECT v.codigo, v.nombre, v.descripcion
+                FROM (VALUES 
                     ('ALIM', 'Alimento Balanceado', 'Fórmulas terminadas precebo, engorde y cerdas'),
                     ('MP', 'Materias Primas / Granos', 'Maíz, torta de soya, harina de pescado'),
                     ('PRE', 'Preiniciadores & Aditivos', 'Preiniciadores de alta digestibilidad y acidificantes'),
                     ('MED', 'Medicamentos & Vacunas', 'Biológicos, antibióticos, antiparasitarios'),
                     ('BIO', 'Desinfectantes & Bioseguridad', 'Detergentes, cal viva, amonios cuaternarios'),
                     ('KIT', 'Instrumental & Kit Clínico', 'Jeringas descartables, agujas hipodérmicas, antisépticos tópicos, torundas y guantes')
-                ON CONFLICT (codigo) DO UPDATE 
-                SET nombre = EXCLUDED.nombre, descripcion = EXCLUDED.descripcion;";
+                ) AS v(codigo, nombre, descripcion)
+                WHERE NOT EXISTS (SELECT 1 FROM categorias_insumos)
+                ON CONFLICT (codigo) DO NOTHING;";
             await using (var cmd = new NpgsqlCommand(sqlCategorias, conn))
             {
                 await cmd.ExecuteNonQueryAsync();
@@ -370,32 +374,60 @@ public class AgroPigDataService
                 await cmdJC.ExecuteNonQueryAsync();
             }
 
-            // 7.1 Sembrar Jaulas y Corrales por Etapa Zootécnica
-            string sqlSeedJaulas = @"
-                INSERT INTO jaulas_corrales (granja_id, codigo, nombre, etapa_zootecnica, capacidad_maxima, tipo_instalacion)
-                VALUES 
-                    (@granja, 'J-MAT-01', 'Maternidad A - Jaula 01', 'Maternidad', 15, 'Jaula paridera con piso térmico y lechonera infrarroja'),
-                    (@granja, 'J-MAT-02', 'Maternidad A - Jaula 02', 'Maternidad', 15, 'Jaula paridera con piso térmico y lechonera infrarroja'),
-                    (@granja, 'J-MAT-03', 'Maternidad B - Jaula 03', 'Maternidad', 15, 'Jaula paridera con piso térmico y lechonera infrarroja'),
-                    (@granja, 'C-PREC-01', 'Precebo Nave 1 - Corral 01', 'Precebo', 30, 'Corral slat plástico térmico con tolva seco-húmedo'),
-                    (@granja, 'C-PREC-02', 'Precebo Nave 1 - Corral 02', 'Precebo', 30, 'Corral slat plástico térmico con tolva seco-húmedo'),
-                    (@granja, 'C-PREC-03', 'Precebo Nave 2 - Corral 03', 'Precebo', 30, 'Corral slat plástico térmico con comedero regulable'),
-                    (@granja, 'C-CREC-01', 'Crecimiento Nave 1 - Corral 01', 'Crecimiento', 25, 'Corral semieslatado con tolva redonda y doble bebedero'),
-                    (@granja, 'C-CREC-02', 'Crecimiento Nave 1 - Corral 02', 'Crecimiento', 25, 'Corral semieslatado con tolva redonda y doble bebedero'),
-                    (@granja, 'C-CREC-03', 'Crecimiento Nave 2 - Corral 03', 'Crecimiento', 25, 'Corral semieslatado con tolva redonda y doble bebedero'),
-                    (@granja, 'C-ENG-01', 'Engorde Nave 1 - Corral 01', 'Engorde', 20, 'Corral terminación intensiva tolva inox y aspersores'),
-                    (@granja, 'C-ENG-02', 'Engorde Nave 1 - Corral 02', 'Engorde', 20, 'Corral terminación intensiva tolva inox y aspersores'),
-                    (@granja, 'C-ENG-03', 'Engorde Nave 2 - Corral 03', 'Engorde', 20, 'Corral terminación intensiva tolva inox y aspersores'),
-                    (@granja, 'J-GEST-01', 'Gestación Nave 1 - Jaula 01', 'Gestación', 1, 'Jaula individual de inseminación y control gestacional'),
-                    (@granja, 'J-GEST-02', 'Gestación Nave 1 - Jaula 02', 'Gestación', 1, 'Jaula individual de inseminación y control gestacional'),
-                    (@granja, 'C-GEST-01', 'Gestación Colectiva - Corral 01', 'Gestación', 8, 'Corral dinámico con estación de alimentación electrónica')
-                ON CONFLICT (codigo) DO UPDATE 
-                SET nombre = EXCLUDED.nombre, etapa_zootecnica = EXCLUDED.etapa_zootecnica, 
-                    capacidad_maxima = EXCLUDED.capacidad_maxima, tipo_instalacion = EXCLUDED.tipo_instalacion;";
-            await using (var cmdSJ = new NpgsqlCommand(sqlSeedJaulas, conn))
+            // 7.1 Sembrar Jaulas y Corrales iniciales solo si la tabla está vacía (preserva ediciones y bajas)
+            await using (var cmdChkJaulas = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM jaulas_corrales);", conn))
             {
-                cmdSJ.Parameters.AddWithValue("granja", granjaId);
-                await cmdSJ.ExecuteNonQueryAsync();
+                var yaHayJaulas = Convert.ToBoolean(await cmdChkJaulas.ExecuteScalarAsync() ?? false);
+                if (!yaHayJaulas)
+                {
+                    string sqlSeedJaulas = @"
+                        INSERT INTO jaulas_corrales (granja_id, codigo, nombre, etapa_zootecnica, capacidad_maxima, tipo_instalacion)
+                        VALUES 
+                            (@granja, 'J-MAT-01', 'Maternidad A - Jaula 01', 'Maternidad', 15, 'Jaula paridera con piso térmico y lechonera infrarroja'),
+                            (@granja, 'J-MAT-02', 'Maternidad A - Jaula 02', 'Maternidad', 15, 'Jaula paridera con piso térmico y lechonera infrarroja'),
+                            (@granja, 'J-MAT-03', 'Maternidad B - Jaula 03', 'Maternidad', 15, 'Jaula paridera con piso térmico y lechonera infrarroja'),
+                            (@granja, 'C-PREC-01', 'Precebo Nave 1 - Corral 01', 'Precebo', 30, 'Corral slat plástico térmico con tolva seco-húmedo'),
+                            (@granja, 'C-PREC-02', 'Precebo Nave 1 - Corral 02', 'Precebo', 30, 'Corral slat plástico térmico con tolva seco-húmedo'),
+                            (@granja, 'C-PREC-03', 'Precebo Nave 2 - Corral 03', 'Precebo', 30, 'Corral slat plástico térmico con comedero regulable'),
+                            (@granja, 'C-CREC-01', 'Crecimiento Nave 1 - Corral 01', 'Crecimiento', 25, 'Corral semieslatado con tolva redonda y doble bebedero'),
+                            (@granja, 'C-CREC-02', 'Crecimiento Nave 1 - Corral 02', 'Crecimiento', 25, 'Corral semieslatado con tolva redonda y doble bebedero'),
+                            (@granja, 'C-CREC-03', 'Crecimiento Nave 2 - Corral 03', 'Crecimiento', 25, 'Corral semieslatado con tolva redonda y doble bebedero'),
+                            (@granja, 'C-ENG-01', 'Engorde Nave 1 - Corral 01', 'Engorde', 20, 'Corral terminación intensiva tolva inox y aspersores'),
+                            (@granja, 'C-ENG-02', 'Engorde Nave 1 - Corral 02', 'Engorde', 20, 'Corral terminación intensiva tolva inox y aspersores'),
+                            (@granja, 'C-ENG-03', 'Engorde Nave 2 - Corral 03', 'Engorde', 20, 'Corral terminación intensiva tolva inox y aspersores'),
+                            (@granja, 'J-GEST-01', 'Gestación Nave 1 - Jaula 01', 'Gestación', 1, 'Jaula individual de inseminación y control gestacional'),
+                            (@granja, 'J-GEST-02', 'Gestación Nave 1 - Jaula 02', 'Gestación', 1, 'Jaula individual de inseminación y control gestacional'),
+                            (@granja, 'C-GEST-01', 'Gestación Colectiva - Corral 01', 'Gestación', 8, 'Corral dinámico con estación de alimentación electrónica')
+                        ON CONFLICT (codigo) DO NOTHING;";
+                    await using (var cmdSJ = new NpgsqlCommand(sqlSeedJaulas, conn))
+                    {
+                        cmdSJ.Parameters.AddWithValue("granja", granjaId);
+                        await cmdSJ.ExecuteNonQueryAsync();
+                    }
+
+                    Guid? galpMatId = null;
+                    await using (var cmdGm = new NpgsqlCommand("SELECT id FROM galpones_naves WHERE codigo = 'GALP-01' LIMIT 1;", conn))
+                    {
+                        var resGm = await cmdGm.ExecuteScalarAsync();
+                        if (resGm != null && resGm != DBNull.Value) galpMatId = (Guid)resGm;
+                    }
+                    if (galpMatId.HasValue)
+                    {
+                        for (int i = 1; i <= 6; i++)
+                        {
+                            await using var cmdG1J = new NpgsqlCommand(@"
+                                INSERT INTO jaulas_corrales (granja_id, galpon_id, codigo, nombre, etapa_zootecnica, capacidad_maxima, capacidad_lechones, capacidad_adultos, largo_fondo_metros, ancho_metros, area_m2, numero_jaula, tipo_instalacion)
+                                VALUES (@granja, @galpon, @cod, @nom, 'Maternidad', 20, 20, 6, 5.0, 3.0, 15.0, @num, 'Jaula técnica 5x3m con comedero inox seco-húmedo')
+                                ON CONFLICT (codigo) DO NOTHING;", conn);
+                            cmdG1J.Parameters.AddWithValue("granja", granjaId);
+                            cmdG1J.Parameters.AddWithValue("galpon", galpMatId.Value);
+                            cmdG1J.Parameters.AddWithValue("cod", $"G1-J{i:00}");
+                            cmdG1J.Parameters.AddWithValue("nom", $"Galpón 1 - Jaula {i}");
+                            cmdG1J.Parameters.AddWithValue("num", i);
+                            await cmdG1J.ExecuteNonQueryAsync();
+                        }
+                    }
+                }
             }
 
             // 7.2 Padrón de cerdos_individuales limpio (sin siembra de datos ficticios)
@@ -601,27 +633,11 @@ public class AgroPigDataService
                         ADD COLUMN IF NOT EXISTS capacidad_adultos INT DEFAULT 6,
                         ADD COLUMN IF NOT EXISTS numero_jaula INT DEFAULT 1;
 
-                    -- Asegurar que las jaulas tengan las medidas exactas
+                    -- Reparar dimensiones NULL y vínculos de galpón huérfanos sin sobrescribir jaulas editadas por el usuario
                     UPDATE jaulas_corrales 
                     SET largo_fondo_metros = 5.0, ancho_metros = 3.0, area_m2 = 15.0, 
                         capacidad_lechones = 20, capacidad_adultos = 6
                     WHERE largo_fondo_metros IS NULL OR largo_fondo_metros = 0;
-
-                    -- Asegurar 6 Jaulas en Galpón de Maternidad y reparar vínculos huérfanos
-                    DO $$
-                    DECLARE
-                        v_galpon_id UUID;
-                    BEGIN
-                        SELECT id INTO v_galpon_id FROM galpones_naves WHERE codigo = 'GALP-01' LIMIT 1;
-                        IF v_galpon_id IS NOT NULL THEN
-                            FOR i IN 1..6 LOOP
-                                INSERT INTO jaulas_corrales (granja_id, galpon_id, codigo, nombre, etapa_zootecnica, capacidad_maxima, capacidad_lechones, capacidad_adultos, largo_fondo_metros, ancho_metros, area_m2, numero_jaula, tipo_instalacion)
-                                VALUES ('a0000000-0000-0000-0000-000000000001', v_galpon_id, 'G1-J' || lpad(i::text, 2, '0'), 'Galpón 1 - Jaula ' || i, 'Maternidad', 20, 20, 6, 5.0, 3.0, 15.0, i, 'Jaula técnica 5x3m con comedero inox seco-húmedo')
-                                ON CONFLICT (codigo) DO UPDATE 
-                                SET etapa_zootecnica = 'Maternidad', largo_fondo_metros = 5.0, ancho_metros = 3.0, area_m2 = 15.0, capacidad_lechones = 20, capacidad_adultos = 6, numero_jaula = i;
-                            END LOOP;
-                        END IF;
-                    END $$;
 
                     UPDATE jaulas_corrales j
                     SET galpon_id = CASE
@@ -724,6 +740,7 @@ public class AgroPigDataService
                         ('GAS-ENERG-AGUA',  'Recibo energía eléctrica / bombeo de agua',      'GASTO_OPERATIVO', 'Servicios',        'Todas',       'GALP-01', NULL,               1850.00,'CC-SERV', 'Administrador', FALSE, 170),
                         ('GAS-HONOR-VET',   'Asistencia clínica / diagnóstico laboratorio ext.','GASTO_OPERATIVO','Otros',           'Todas',       'GALP-01', NULL,               1200.00,'CC-VET',  'Administrador', FALSE, 180)
                     ) AS d(codigo, nombre, tipo_registro, categoria, etapa_sugerida, galpon_sugerido, duracion_sugerida, tarifa_nio, cc_codigo, rol_sugerido, req_insumo, orden)
+                    WHERE NOT EXISTS (SELECT 1 FROM catalogo_labores_campo)
                     ON CONFLICT (codigo) DO NOTHING;
 
                     INSERT INTO catalogo_horarios_turnos (granja_id, codigo, nombre, tipo_horario, hora_inicio, hora_fin, categoria_actividad, etapa_aplicable, rol_responsable, prioridad_default, descripcion, orden)
@@ -750,6 +767,7 @@ public class AgroPigDataService
                         ('AGD-RACION-PM', 'Suministro Ración PM y Control Ventilación',  'PLANTILLA_AGENDA', '16:30', '17:30', 'Alimentacion', 'Todas',       'Operario',    'Alta',    'Segunda entrega diaria.', 190),
                         ('AGD-AUD-SILOS', 'Lectura de Nivel de Silos y Stock Kardex',    'PLANTILLA_AGENDA', '17:30', '18:30', 'Mantenimiento','Todas',       'Administrador','Media',  'Conciliación diaria de kilos.', 200)
                     ) AS d(codigo, nombre, tipo_horario, h_ini, h_fin, cat, etapa, rol, prio, descr, orden)
+                    WHERE NOT EXISTS (SELECT 1 FROM catalogo_horarios_turnos)
                     ON CONFLICT (codigo) DO NOTHING;
 
                     INSERT INTO catalogo_clinico_sanitario (granja_id, codigo, tipo_catalogo, nombre, subcategoria, dias_retiro_referencia, orden)
@@ -786,11 +804,50 @@ public class AgroPigDataService
                         ('ETP-GEST',     'ETAPA_ZOOTECNICA',    'Gestación',                              'Reproductoras',  0, 50),
                         ('ETP-REEMP',    'ETAPA_ZOOTECNICA',    'Reemplazo',                              'Primerizas',     0, 60)
                     ) AS d(codigo, tipo, nombre, subcat, retiro, orden)
+                    WHERE NOT EXISTS (SELECT 1 FROM catalogo_clinico_sanitario)
                     ON CONFLICT (codigo) DO NOTHING;";
 
                 await using var cmdCatM = new NpgsqlCommand(sqlCatalogosMaestros, conn);
                 cmdCatM.Parameters.AddWithValue("granja", granjaId);
                 await cmdCatM.ExecuteNonQueryAsync();
+            }
+            catch { /* Resiliente */ }
+
+            // Paso 2.1b: Tabla de rutinas repetitivas (labores y tareas recurrentes auto-proyectadas en Web + Móvil)
+            try
+            {
+                const string sqlRutinasSchema = @"
+                    CREATE TABLE IF NOT EXISTS rutinas_recurrentes_granja (
+                        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                        granja_id UUID NOT NULL REFERENCES granjas(id),
+                        titulo VARCHAR(200) NOT NULL,
+                        descripcion TEXT,
+                        tipo_actividad VARCHAR(60) NOT NULL DEFAULT 'Manejo',
+                        prioridad VARCHAR(20) NOT NULL DEFAULT 'media',
+                        frecuencia VARCHAR(30) NOT NULL DEFAULT 'diaria',
+                        dias_semana_csv VARCHAR(30),
+                        intervalo_dias INT NOT NULL DEFAULT 1,
+                        dia_mes INT NOT NULL DEFAULT 1,
+                        hora_programada VARCHAR(10) NOT NULL DEFAULT '08:00',
+                        galpon_nombre VARCHAR(140),
+                        lote_codigo VARCHAR(60),
+                        cerda_caravana VARCHAR(60),
+                        asignado_a_nombre VARCHAR(120),
+                        asignado_a_rol VARCHAR(60),
+                        fecha_inicio DATE NOT NULL DEFAULT CURRENT_DATE,
+                        fecha_fin DATE,
+                        activa BOOLEAN NOT NULL DEFAULT TRUE,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                    ALTER TABLE tareas_actividades_granja
+                        ADD COLUMN IF NOT EXISTS rutina_id UUID REFERENCES rutinas_recurrentes_granja(id) ON DELETE SET NULL;
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_tareas_rutina_fecha
+                        ON tareas_actividades_granja (rutina_id, fecha_programada)
+                        WHERE rutina_id IS NOT NULL;
+                    CREATE INDEX IF NOT EXISTS idx_rutinas_activa
+                        ON rutinas_recurrentes_granja (activa, fecha_inicio);";
+                await using var cmdRut = new NpgsqlCommand(sqlRutinasSchema, conn);
+                await cmdRut.ExecuteNonQueryAsync();
             }
             catch { /* Resiliente */ }
 
@@ -808,6 +865,12 @@ public class AgroPigDataService
                         ON registro_tratamientos_clinicos (fecha_aplicacion DESC);
                     CREATE INDEX IF NOT EXISTS idx_cerdos_activo_etapa
                         ON cerdos_individuales (activo, etapa_actual);
+                    CREATE INDEX IF NOT EXISTS idx_cerdos_jaula_activo
+                        ON cerdos_individuales (jaula_corral_id) WHERE activo = true;
+                    CREATE INDEX IF NOT EXISTS idx_lotes_galpon_activo
+                        ON lotes_produccion (galpon_id) WHERE estado = 'activo';
+                    CREATE INDEX IF NOT EXISTS idx_sensores_galpon
+                        ON sensores_telemetria (galpon_id);
                     CREATE INDEX IF NOT EXISTS idx_jaulas_galpon_activo
                         ON jaulas_corrales (galpon_id, activo);
                     CREATE INDEX IF NOT EXISTS idx_labores_tipo_activo
@@ -920,6 +983,7 @@ public class AgroPigDataService
 
             await using var conn = CreateConnection();
             await conn.OpenAsync();
+            await MaterializarRutinasEnRangoAsync(conn, DateTime.Today, DateTime.Today);
 
             // Resolver galpón si hay filtro activo
             Guid? galponIdFiltro = null;
@@ -971,7 +1035,7 @@ public class AgroPigDataService
                     SELECT
                         COALESCE((SELECT AVG(gmd_actual_g_dia) FROM lotes_produccion WHERE estado = 'activo' AND (@gid::uuid IS NULL OR galpon_id = @gid::uuid)), 0),
                         (SELECT COUNT(*) FROM lotes_produccion WHERE estado = 'activo' AND (@gid::uuid IS NULL OR galpon_id = @gid::uuid)),
-                        COALESCE((SELECT SUM(ocupacion_actual) FROM jaulas_corrales WHERE activo = true AND (@gid::uuid IS NULL OR galpon_id = @gid::uuid)), 0),
+                        (SELECT COUNT(*) FROM jaulas_corrales WHERE activo = true AND ocupacion_actual > 0 AND (@gid::uuid IS NULL OR galpon_id = @gid::uuid)),
                         (SELECT COUNT(*) FROM jaulas_corrales WHERE activo = true AND (@gid::uuid IS NULL OR galpon_id = @gid::uuid)),
                         COALESCE((SELECT SUM(cantidad) FROM movimientos_kardex WHERE tipo_movimiento LIKE 'salida%' AND fecha_hora::date = CURRENT_DATE), 0);", conn);
                 cmdCore.Parameters.Add(new NpgsqlParameter("gid", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)galponIdFiltro ?? DBNull.Value });
@@ -1912,16 +1976,17 @@ public class AgroPigDataService
             model.ToneladasAlimentoSilo = res != null ? Convert.ToDecimal(res) : 42.5m;
         }
 
-        // 3.4 Lotes coexistentes y disponibles para el simulador de fecha tope
+        // 3.4 Lotes coexistentes y disponibles para el simulador de fecha tope (activos + historial reciente)
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT l.id, l.codigo_lote, l.etapa_zootecnica, l.cantidad_actual_cabezas, 
-                   COALESCE(l.peso_promedio_actual_kg, 43.1), g.nombre, 
-                   (CURRENT_DATE - l.fecha_inicio) as dias,
-                   l.fecha_inicio, l.fecha_cierre_estimada
+            SELECT l.id, l.codigo_lote, l.etapa_zootecnica, COALESCE(l.fase_actual, ''),
+                   l.cantidad_actual_cabezas, COALESCE(l.peso_promedio_actual_kg, 43.1),
+                   COALESCE(g.nombre, ''), (CURRENT_DATE - l.fecha_inicio) AS dias,
+                   l.fecha_inicio, l.fecha_cierre_estimada,
+                   l.galpon_id, l.linea_genetica_id, COALESCE(l.procedencia_camada, ''), l.estado
             FROM lotes_produccion l
             LEFT JOIN galpones_naves g ON l.galpon_id = g.id
-            WHERE l.estado = 'activo'
-            ORDER BY l.fecha_inicio DESC;", conn))
+            WHERE l.estado IN ('activo', 'cerrado', 'vendido')
+            ORDER BY (l.estado = 'activo') DESC, l.fecha_inicio DESC, l.codigo_lote ASC;", conn))
         await using (var reader = await cmd.ExecuteReaderAsync())
         {
             while (await reader.ReadAsync())
@@ -1929,37 +1994,55 @@ public class AgroPigDataService
                 var id = reader.GetGuid(0);
                 var codigo = reader.GetString(1);
                 var etapa = reader.GetString(2);
-                var cabezas = reader.GetInt32(3);
-                var pesoKg = reader.GetDecimal(4);
-                var galpon = reader.IsDBNull(5) ? "" : reader.GetString(5);
-                var dias = reader.GetInt32(6);
-                var fechaIni = reader.GetDateTime(7);
-                DateTime? fechaCierre = reader.IsDBNull(8) ? null : reader.GetDateTime(8);
+                var faseActual = reader.GetString(3);
+                var cabezas = reader.GetInt32(4);
+                var pesoKg = reader.GetDecimal(5);
+                var galpon = reader.GetString(6);
+                var dias = reader.GetInt32(7);
+                var fechaIni = reader.GetDateTime(8);
+                DateTime? fechaCierre = reader.IsDBNull(9) ? null : reader.GetDateTime(9);
+                Guid? galponIdVal = reader.IsDBNull(10) ? null : reader.GetGuid(10);
+                Guid? lineaIdVal = reader.IsDBNull(11) ? null : reader.GetGuid(11);
+                var procedencia = reader.GetString(12);
+                var estado = reader.GetString(13);
 
-                if (model.LotesCoexistentes.Count < 5)
+                var item = new LoteCoexistenteItem
                 {
-                    model.LotesCoexistentes.Add(new LoteCoexistenteItem
+                    Id = id,
+                    GalponId = galponIdVal,
+                    LineaGeneticaId = lineaIdVal,
+                    Codigo = codigo,
+                    Etapa = etapa,
+                    FaseActual = faseActual,
+                    Cabezas = cabezas,
+                    PesoPromedioKg = pesoKg,
+                    Galpon = galpon,
+                    DiasCiclo = dias,
+                    FechaInicio = fechaIni,
+                    FechaCierreEstimada = fechaCierre,
+                    Procedencia = procedencia,
+                    Estado = estado
+                };
+
+                if (string.Equals(estado, "activo", StringComparison.OrdinalIgnoreCase))
+                {
+                    model.LotesCoexistentes.Add(item);
+                    model.LotesDisponibles.Add(new LoteSelectorItem
                     {
+                        Id = id,
                         Codigo = codigo,
                         Etapa = etapa,
                         Cabezas = cabezas,
                         PesoPromedioKg = pesoKg,
                         Galpon = galpon,
-                        DiasCiclo = dias
+                        FechaInicio = fechaIni,
+                        FechaCierreEstimada = fechaCierre
                     });
                 }
-
-                model.LotesDisponibles.Add(new LoteSelectorItem
+                else
                 {
-                    Id = id,
-                    Codigo = codigo,
-                    Etapa = etapa,
-                    Cabezas = cabezas,
-                    PesoPromedioKg = pesoKg,
-                    Galpon = galpon,
-                    FechaInicio = fechaIni,
-                    FechaCierreEstimada = fechaCierre
-                });
+                    model.LotesCerrados.Add(item);
+                }
             }
         }
 
@@ -1979,7 +2062,7 @@ public class AgroPigDataService
             });
         }
 
-        var loteDefecto = model.LotesDisponibles.FirstOrDefault(l => l.Etapa.Contains("engorde")) 
+        var loteDefecto = model.LotesDisponibles.FirstOrDefault(l => l.Etapa.Contains("engorde", StringComparison.OrdinalIgnoreCase))
                           ?? model.LotesDisponibles.First();
 
         model.ProyeccionDefecto = await CalcularProyeccionLoteFechaTopeAsync(
@@ -2072,7 +2155,29 @@ public class AgroPigDataService
         return result;
     }
 
-    public async Task<string> CrearLoteProduccionAsync(string etapa, Guid galponId, int cantidad, decimal pesoEntrada, DateTime fechaIngreso, Guid lineaGeneticaId, string procedencia)
+    private static (string EtapaLabel, string FaseSlug) NormalizeEtapaLote(string? raw)
+    {
+        var norm = (raw ?? "").Trim().ToLowerInvariant();
+        return norm switch
+        {
+            "maternidad" or "maternidad / lactancia" => ("Maternidad", "maternidad"),
+            "reproduccion" or "reproducción" or "maternidad / reproducción" => ("Reproducción", "reproduccion"),
+            "precebo" or "precebo / destete" => ("Precebo", "precebo"),
+            "crecimiento" or "crecimiento / levante" => ("Crecimiento", "crecimiento"),
+            "engorde" or "engorde_intensivo" or "engorde intensivo" => ("Engorde Intensivo", "engorde_intensivo"),
+            _ => (string.IsNullOrWhiteSpace(raw) ? "Engorde Intensivo" : raw.Trim(), norm.Replace(' ', '_'))
+        };
+    }
+
+    public async Task<string> CrearLoteProduccionAsync(
+        string etapa,
+        Guid galponId,
+        int cantidad,
+        decimal pesoEntrada,
+        DateTime fechaIngreso,
+        Guid lineaGeneticaId,
+        string procedencia,
+        string? codigoLotePersonalizado = null)
     {
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -2085,7 +2190,18 @@ public class AgroPigDataService
             granjaId = res != null ? (Guid)res : Guid.Parse("a0000000-0000-0000-0000-000000000001");
         }
 
-        string codigoLote = $"LOT-{fechaIngreso:yyyy-MM-dd}-{new Random().Next(10, 99)}";
+        var (etapaLabel, faseSlug) = NormalizeEtapaLote(etapa);
+        string codigoLote = string.IsNullOrWhiteSpace(codigoLotePersonalizado)
+            ? $"LOT-{fechaIngreso:yyyy-MM-dd}-{Random.Shared.Next(10, 99)}"
+            : codigoLotePersonalizado.Trim().ToUpperInvariant();
+
+        await using (var cmdDup = new NpgsqlCommand("SELECT 1 FROM lotes_produccion WHERE lower(codigo_lote) = lower(@cod) LIMIT 1;", conn))
+        {
+            cmdDup.Parameters.AddWithValue("cod", codigoLote);
+            if (await cmdDup.ExecuteScalarAsync() != null)
+                throw new InvalidOperationException($"Ya existe un lote registrado con el código '{codigoLote}'.");
+        }
+
         decimal presupuestoTotal = Math.Round(cantidad * 108.30m, 2);
 
         Guid loteId = Guid.NewGuid();
@@ -2099,7 +2215,7 @@ public class AgroPigDataService
                 peso_ingreso_total_kg, peso_actual_total_kg,
                 linea_genetica_id, procedencia_camada, presupuesto_asignado_usd, gmd_actual_g_dia, fcr_actual, estado
             ) VALUES (
-                @id, @granja, @galpon, @codigo, @etapa, @etapa,
+                @id, @granja, @galpon, @codigo, @etapa, @fase,
                 @fecha, @fecha, @fechaCierre, @fechaCierre, 
                 @cant, @cant,
                 @cant, @cant, 
@@ -2112,7 +2228,8 @@ public class AgroPigDataService
             cmd.Parameters.AddWithValue("granja", granjaId);
             cmd.Parameters.AddWithValue("galpon", galponId);
             cmd.Parameters.AddWithValue("codigo", codigoLote);
-            cmd.Parameters.AddWithValue("etapa", etapa);
+            cmd.Parameters.AddWithValue("etapa", etapaLabel);
+            cmd.Parameters.AddWithValue("fase", faseSlug);
             cmd.Parameters.AddWithValue("fecha", fechaIngreso.Date);
             cmd.Parameters.AddWithValue("fechaCierre", fechaIngreso.Date.AddDays(116));
             cmd.Parameters.AddWithValue("cant", cantidad);
@@ -2149,6 +2266,385 @@ public class AgroPigDataService
 
         InvalidarCachesOperativos();
         return codigoLote;
+    }
+
+    public async Task<(bool Ok, string Message)> ActualizarLoteProduccionAsync(
+        Guid id,
+        string codigoLote,
+        string etapa,
+        Guid galponId,
+        int cantidadActual,
+        decimal pesoPromedioKg,
+        DateTime fechaInicio,
+        DateTime? fechaCierreEstimada,
+        Guid? lineaGeneticaId,
+        string procedencia,
+        string estado)
+    {
+        if (id == Guid.Empty) return (false, "Identificador de lote no válido.");
+        var codClean = (codigoLote ?? "").Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(codClean)) return (false, "El código del lote es obligatorio.");
+
+        var estadoNorm = (estado ?? "activo").Trim().ToLowerInvariant();
+        if (estadoNorm is not ("activo" or "cerrado" or "vendido")) estadoNorm = "activo";
+
+        if (estadoNorm == "activo" && cantidadActual <= 0)
+            return (false, "Un lote activo debe tener al menos 1 cabeza.");
+        if (cantidadActual < 0)
+            return (false, "La cantidad de cabezas no puede ser negativa.");
+        if (pesoPromedioKg <= 0)
+            return (false, "El peso promedio (Kg) debe ser mayor a cero.");
+
+        var (etapaLabel, faseSlug) = NormalizeEtapaLote(etapa);
+        var fechaCierreEf = fechaCierreEstimada?.Date ?? fechaInicio.Date.AddDays(116);
+
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        await using (var cmdDup = new NpgsqlCommand(
+            "SELECT 1 FROM lotes_produccion WHERE lower(codigo_lote) = lower(@cod) AND id <> @id LIMIT 1;", conn))
+        {
+            cmdDup.Parameters.AddWithValue("cod", codClean);
+            cmdDup.Parameters.AddWithValue("id", id);
+            if (await cmdDup.ExecuteScalarAsync() != null)
+                return (false, $"Ya existe otro lote con el código '{codClean}'.");
+        }
+
+        await using var cmdUpd = new NpgsqlCommand(@"
+            UPDATE lotes_produccion
+            SET codigo_lote = @cod,
+                etapa_zootecnica = @etapa,
+                fase_actual = @fase,
+                galpon_id = @galpon,
+                cantidad_actual_cabezas = @cant,
+                cantidad_actual = @cant,
+                peso_promedio_actual_kg = @peso,
+                peso_actual_total_kg = ROUND(@cant * @peso, 2),
+                fecha_inicio = @fIni,
+                fecha_ingreso_fase = @fIni,
+                fecha_cierre_estimada = @fCierre,
+                fecha_estimada_salida = @fCierre,
+                linea_genetica_id = @linea,
+                procedencia_camada = @proc,
+                estado = @estado,
+                fecha_cierre_real = CASE WHEN @estado <> 'activo' THEN COALESCE(fecha_cierre_real, CURRENT_DATE) ELSE NULL END,
+                updated_at = NOW()
+            WHERE id = @id;", conn);
+        cmdUpd.Parameters.AddWithValue("id", id);
+        cmdUpd.Parameters.AddWithValue("cod", codClean);
+        cmdUpd.Parameters.AddWithValue("etapa", etapaLabel);
+        cmdUpd.Parameters.AddWithValue("fase", faseSlug);
+        cmdUpd.Parameters.AddWithValue("galpon", galponId);
+        cmdUpd.Parameters.AddWithValue("cant", cantidadActual);
+        cmdUpd.Parameters.AddWithValue("peso", Math.Round(pesoPromedioKg, 2));
+        cmdUpd.Parameters.AddWithValue("fIni", fechaInicio.Date);
+        cmdUpd.Parameters.AddWithValue("fCierre", fechaCierreEf);
+        cmdUpd.Parameters.Add(new NpgsqlParameter("linea", NpgsqlTypes.NpgsqlDbType.Uuid)
+        {
+            Value = (object?)(lineaGeneticaId is { } lid && lid != Guid.Empty ? lid : null) ?? DBNull.Value
+        });
+        cmdUpd.Parameters.AddWithValue("proc", (procedencia ?? "").Trim());
+        cmdUpd.Parameters.AddWithValue("estado", estadoNorm);
+
+        var rows = await cmdUpd.ExecuteNonQueryAsync();
+        if (rows == 0) return (false, "No se encontró el lote a actualizar.");
+
+        InvalidarCachesOperativos();
+        return (true, $"Lote {codClean} actualizado exitosamente en PostgreSQL.");
+    }
+
+    public async Task<(bool Ok, string Message)> EliminarLoteProduccionAsync(Guid id)
+    {
+        if (id == Guid.Empty) return (false, "Identificador de lote no válido.");
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        string? codigo;
+        await using (var cmdCod = new NpgsqlCommand("SELECT codigo_lote FROM lotes_produccion WHERE id = @id LIMIT 1;", conn))
+        {
+            cmdCod.Parameters.AddWithValue("id", id);
+            codigo = (await cmdCod.ExecuteScalarAsync())?.ToString();
+        }
+        if (codigo is null) return (false, "El lote especificado no existe.");
+
+        bool tieneReferencias;
+        await using (var cmdRefs = new NpgsqlCommand(@"
+            SELECT (
+                EXISTS(SELECT 1 FROM movimientos_kardex WHERE lote_id = @id)
+                OR EXISTS(SELECT 1 FROM gastos_operativos_transacciones WHERE lote_id = @id)
+                OR EXISTS(SELECT 1 FROM liquidaciones_ventas WHERE lote_id = @id)
+                OR EXISTS(SELECT 1 FROM alertas_operativas_desviaciones WHERE lote_id = @id)
+                OR EXISTS(SELECT 1 FROM registro_tratamientos_clinicos WHERE lote_id = @id)
+            );", conn))
+        {
+            cmdRefs.Parameters.AddWithValue("id", id);
+            tieneReferencias = Convert.ToBoolean(await cmdRefs.ExecuteScalarAsync() ?? false);
+        }
+
+        if (!tieneReferencias)
+        {
+            try
+            {
+                await using var cmdDel = new NpgsqlCommand("DELETE FROM lotes_produccion WHERE id = @id;", conn);
+                cmdDel.Parameters.AddWithValue("id", id);
+                await cmdDel.ExecuteNonQueryAsync();
+                InvalidarCachesOperativos();
+                return (true, $"Lote {codigo} eliminado permanentemente.");
+            }
+            catch (PostgresException ex) when (ex.SqlState == "23503")
+            {
+                tieneReferencias = true;
+            }
+        }
+
+        await using (var cmdClose = new NpgsqlCommand(@"
+            UPDATE lotes_produccion
+            SET estado = 'cerrado',
+                fecha_cierre_real = COALESCE(fecha_cierre_real, CURRENT_DATE),
+                updated_at = NOW()
+            WHERE id = @id;", conn))
+        {
+            cmdClose.Parameters.AddWithValue("id", id);
+            await cmdClose.ExecuteNonQueryAsync();
+        }
+
+        InvalidarCachesOperativos();
+        return (true, $"El lote {codigo} tenía historial operativo/financiero y se pasó a estado 'cerrado' para preservar auditoría.");
+    }
+
+    public async Task<(bool Ok, string Message)> GuardarGalponAsync(
+        Guid? id,
+        string codigo,
+        string nombre,
+        string tipoSistema,
+        int capacidadCabezas,
+        decimal temperaturaC,
+        decimal humedadPct,
+        string? estadoSanitizacion = null)
+    {
+        var codClean = (codigo ?? "").Trim().ToUpperInvariant();
+        var nomClean = (nombre ?? "").Trim();
+        var sysClean = string.IsNullOrWhiteSpace(tipoSistema) ? "ventilacion_natural" : tipoSistema.Trim();
+        var sanClean = string.IsNullOrWhiteSpace(estadoSanitizacion) ? "Aprobada Post-Vacío Sanitario" : estadoSanitizacion.Trim();
+        if (string.IsNullOrWhiteSpace(codClean) || string.IsNullOrWhiteSpace(nomClean))
+            return (false, "El código y el nombre del galpón son obligatorios.");
+        if (capacidadCabezas <= 0)
+            return (false, "La capacidad de cabezas del galpón debe ser mayor a cero.");
+
+        var tempClamped = Math.Clamp(Math.Round(temperaturaC, 1), -5m, 55m);
+        var humClamped = Math.Clamp(Math.Round(humedadPct, 1), 0m, 100m);
+
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        Guid? excludeId = id.HasValue && id.Value != Guid.Empty ? id.Value : null;
+        await using (var cmdDup = new NpgsqlCommand(
+            "SELECT 1 FROM galpones_naves WHERE lower(codigo) = lower(@cod) AND (@id::uuid IS NULL OR id <> @id) LIMIT 1;", conn))
+        {
+            cmdDup.Parameters.AddWithValue("cod", codClean);
+            cmdDup.Parameters.Add(new NpgsqlParameter("id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)excludeId ?? DBNull.Value });
+            if (await cmdDup.ExecuteScalarAsync() != null)
+                return (false, $"Ya existe un galpón con el código '{codClean}'.");
+        }
+
+        if (excludeId.HasValue)
+        {
+            await using var cmdUpd = new NpgsqlCommand(@"
+                UPDATE galpones_naves
+                SET codigo = @cod,
+                    nombre = @nom,
+                    tipo_sistema = @sys,
+                    capacidad_cabezas = @cap,
+                    temperatura_ambiente_celsius = @temp,
+                    humedad_relativa_pct = @hum,
+                    estado_sanitizacion = COALESCE(@san, estado_sanitizacion)
+                WHERE id = @id;", conn);
+            cmdUpd.Parameters.AddWithValue("id", excludeId.Value);
+            cmdUpd.Parameters.AddWithValue("cod", codClean);
+            cmdUpd.Parameters.AddWithValue("nom", nomClean);
+            cmdUpd.Parameters.AddWithValue("sys", sysClean);
+            cmdUpd.Parameters.AddWithValue("cap", capacidadCabezas);
+            cmdUpd.Parameters.AddWithValue("temp", tempClamped);
+            cmdUpd.Parameters.AddWithValue("hum", humClamped);
+            cmdUpd.Parameters.AddWithValue("san", string.IsNullOrWhiteSpace(estadoSanitizacion) ? (object)DBNull.Value : sanClean);
+            var rows = await cmdUpd.ExecuteNonQueryAsync();
+            if (rows == 0) return (false, "No se encontró el galpón indicado.");
+            InvalidarCachesOperativos();
+            return (true, $"Galpón {codClean} actualizado correctamente.");
+        }
+        else
+        {
+            var granjaId = Guid.Parse("a0000000-0000-0000-0000-000000000001");
+            await using var cmdIns = new NpgsqlCommand(@"
+                INSERT INTO galpones_naves (
+                    granja_id, codigo, nombre, tipo_sistema, capacidad_cabezas,
+                    temperatura_ambiente_celsius, humedad_relativa_pct, estado_sanitizacion, activo
+                ) VALUES (@granja, @cod, @nom, @sys, @cap, @temp, @hum, @san, TRUE);", conn);
+            cmdIns.Parameters.AddWithValue("granja", granjaId);
+            cmdIns.Parameters.AddWithValue("cod", codClean);
+            cmdIns.Parameters.AddWithValue("nom", nomClean);
+            cmdIns.Parameters.AddWithValue("sys", sysClean);
+            cmdIns.Parameters.AddWithValue("cap", capacidadCabezas);
+            cmdIns.Parameters.AddWithValue("temp", tempClamped);
+            cmdIns.Parameters.AddWithValue("hum", humClamped);
+            cmdIns.Parameters.AddWithValue("san", sanClean);
+            await cmdIns.ExecuteNonQueryAsync();
+            InvalidarCachesOperativos();
+            return (true, $"Galpón {codClean} creado correctamente.");
+        }
+    }
+
+    public async Task<(bool Ok, string Message)> GuardarJaulaCorralAsync(
+        Guid? id,
+        Guid galponId,
+        string codigo,
+        string nombre,
+        string etapaZootecnica,
+        decimal largoMetros,
+        decimal anchoMetros,
+        int capacidadLechones,
+        int capacidadAdultos,
+        int capacidadMaxima,
+        string tipoInstalacion,
+        string? observaciones = null,
+        int? numeroJaula = null)
+    {
+        var codClean = (codigo ?? "").Trim().ToUpperInvariant();
+        var nomClean = string.IsNullOrWhiteSpace(nombre) ? codClean : nombre.Trim();
+        var etapaClean = string.IsNullOrWhiteSpace(etapaZootecnica) ? "Engorde" : etapaZootecnica.Trim();
+        if (galponId == Guid.Empty) return (false, "Debes seleccionar el galpón al que pertenece el corral.");
+        if (string.IsNullOrWhiteSpace(codClean)) return (false, "El código de jaula/corral es obligatorio.");
+        if (largoMetros <= 0 || anchoMetros <= 0) return (false, "Las dimensiones (largo y ancho) deben ser mayores a cero.");
+        if (capacidadMaxima <= 0) return (false, "La capacidad máxima de plazas debe ser mayor a cero.");
+
+        var areaM2 = Math.Round(largoMetros * anchoMetros, 2);
+        var tipoInst = string.IsNullOrWhiteSpace(tipoInstalacion)
+            ? $"Corral técnico {largoMetros:0.#}×{anchoMetros:0.#}m"
+            : tipoInstalacion.Trim();
+
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        Guid? excludeId = id.HasValue && id.Value != Guid.Empty ? id.Value : null;
+        await using (var cmdDup = new NpgsqlCommand(
+            "SELECT 1 FROM jaulas_corrales WHERE lower(codigo) = lower(@cod) AND (@id::uuid IS NULL OR id <> @id) LIMIT 1;", conn))
+        {
+            cmdDup.Parameters.AddWithValue("cod", codClean);
+            cmdDup.Parameters.Add(new NpgsqlParameter("id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)excludeId ?? DBNull.Value });
+            if (await cmdDup.ExecuteScalarAsync() != null)
+                return (false, $"Ya existe un corral o jaula con el código '{codClean}'.");
+        }
+
+        if (excludeId.HasValue)
+        {
+            await using var cmdUpd = new NpgsqlCommand(@"
+                UPDATE jaulas_corrales
+                SET galpon_id = @galpon,
+                    codigo = @cod,
+                    nombre = @nom,
+                    etapa_zootecnica = @etapa,
+                    largo_fondo_metros = @largo,
+                    ancho_metros = @ancho,
+                    area_m2 = @area,
+                    capacidad_lechones = @capL,
+                    capacidad_adultos = @capA,
+                    capacidad_maxima = @capM,
+                    tipo_instalacion = @tipo,
+                    observaciones = COALESCE(@obs, observaciones),
+                    numero_jaula = COALESCE(@num, numero_jaula)
+                WHERE id = @id;", conn);
+            cmdUpd.Parameters.AddWithValue("id", excludeId.Value);
+            cmdUpd.Parameters.AddWithValue("galpon", galponId);
+            cmdUpd.Parameters.AddWithValue("cod", codClean);
+            cmdUpd.Parameters.AddWithValue("nom", nomClean);
+            cmdUpd.Parameters.AddWithValue("etapa", etapaClean);
+            cmdUpd.Parameters.AddWithValue("largo", Math.Round(largoMetros, 2));
+            cmdUpd.Parameters.AddWithValue("ancho", Math.Round(anchoMetros, 2));
+            cmdUpd.Parameters.AddWithValue("area", areaM2);
+            cmdUpd.Parameters.AddWithValue("capL", Math.Max(1, capacidadLechones));
+            cmdUpd.Parameters.AddWithValue("capA", Math.Max(1, capacidadAdultos));
+            cmdUpd.Parameters.AddWithValue("capM", capacidadMaxima);
+            cmdUpd.Parameters.AddWithValue("tipo", tipoInst);
+            cmdUpd.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(observaciones) ? (object)DBNull.Value : observaciones.Trim());
+            cmdUpd.Parameters.Add(new NpgsqlParameter("num", NpgsqlTypes.NpgsqlDbType.Integer) { Value = numeroJaula.HasValue && numeroJaula.Value > 0 ? numeroJaula.Value : (object)DBNull.Value });
+            var rows = await cmdUpd.ExecuteNonQueryAsync();
+            if (rows == 0) return (false, "No se encontró el corral/jaula especificado.");
+            InvalidarCachesOperativos();
+            return (true, $"Corral {codClean} actualizado correctamente.");
+        }
+        else
+        {
+            Guid granjaId = Guid.Parse("a0000000-0000-0000-0000-000000000001");
+            await using (var cmdG = new NpgsqlCommand("SELECT granja_id FROM galpones_naves WHERE id = @gid LIMIT 1;", conn))
+            {
+                cmdG.Parameters.AddWithValue("gid", galponId);
+                var rG = await cmdG.ExecuteScalarAsync();
+                if (rG != null) granjaId = (Guid)rG;
+            }
+
+            int nextNum = numeroJaula.HasValue && numeroJaula.Value > 0 ? numeroJaula.Value : 1;
+            if (!numeroJaula.HasValue || numeroJaula.Value <= 0)
+            {
+                await using var cmdNum = new NpgsqlCommand("SELECT COALESCE(MAX(numero_jaula), 0) + 1 FROM jaulas_corrales WHERE galpon_id = @gid;", conn);
+                cmdNum.Parameters.AddWithValue("gid", galponId);
+                nextNum = Convert.ToInt32(await cmdNum.ExecuteScalarAsync() ?? 1);
+            }
+
+            await using var cmdIns = new NpgsqlCommand(@"
+                INSERT INTO jaulas_corrales (
+                    granja_id, galpon_id, numero_jaula, codigo, nombre, etapa_zootecnica,
+                    largo_fondo_metros, ancho_metros, area_m2,
+                    capacidad_lechones, capacidad_adultos, capacidad_maxima,
+                    ocupacion_actual, tipo_instalacion, observaciones, activo
+                ) VALUES (
+                    @granja, @galpon, @num, @cod, @nom, @etapa,
+                    @largo, @ancho, @area,
+                    @capL, @capA, @capM,
+                    0, @tipo, @obs, TRUE
+                );", conn);
+            cmdIns.Parameters.AddWithValue("granja", granjaId);
+            cmdIns.Parameters.AddWithValue("galpon", galponId);
+            cmdIns.Parameters.AddWithValue("num", nextNum);
+            cmdIns.Parameters.AddWithValue("cod", codClean);
+            cmdIns.Parameters.AddWithValue("nom", nomClean);
+            cmdIns.Parameters.AddWithValue("etapa", etapaClean);
+            cmdIns.Parameters.AddWithValue("largo", Math.Round(largoMetros, 2));
+            cmdIns.Parameters.AddWithValue("ancho", Math.Round(anchoMetros, 2));
+            cmdIns.Parameters.AddWithValue("area", areaM2);
+            cmdIns.Parameters.AddWithValue("capL", Math.Max(1, capacidadLechones));
+            cmdIns.Parameters.AddWithValue("capA", Math.Max(1, capacidadAdultos));
+            cmdIns.Parameters.AddWithValue("capM", capacidadMaxima);
+            cmdIns.Parameters.AddWithValue("tipo", tipoInst);
+            cmdIns.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(observaciones) ? (object)DBNull.Value : observaciones.Trim());
+            await cmdIns.ExecuteNonQueryAsync();
+            InvalidarCachesOperativos();
+            return (true, $"Corral {codClean} agregado al galpón correctamente.");
+        }
+    }
+
+    public async Task<(bool Ok, string Message)> DesactivarJaulaCorralAsync(Guid id)
+    {
+        if (id == Guid.Empty) return (false, "Identificador de corral no válido.");
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        await using (var cmdOcc = new NpgsqlCommand(
+            "SELECT COUNT(*) FROM cerdos_individuales WHERE activo = TRUE AND jaula_corral_id = @id;", conn))
+        {
+            cmdOcc.Parameters.AddWithValue("id", id);
+            var ocupados = Convert.ToInt32(await cmdOcc.ExecuteScalarAsync() ?? 0);
+            if (ocupados > 0)
+                return (false, $"No se puede desactivar este corral porque tiene {ocupados} cerdo(s) activo(s) asignado(s).");
+        }
+
+        await using var cmdDeact = new NpgsqlCommand(
+            "UPDATE jaulas_corrales SET activo = FALSE WHERE id = @id;", conn);
+        cmdDeact.Parameters.AddWithValue("id", id);
+        var rows = await cmdDeact.ExecuteNonQueryAsync();
+        if (rows == 0) return (false, "No se encontró el corral especificado.");
+
+        InvalidarCachesOperativos();
+        return (true, "Corral / jaula desactivado correctamente.");
     }
 
     // =========================================================================
@@ -2518,13 +3014,17 @@ public class AgroPigDataService
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
-        // 5.1 Cerdas Reproductoras
+        // 5.1 Cerdas Reproductoras (incluye inactivas para gestión CRUD; KPIs solo sobre activas)
         await using (var cmd = new NpgsqlCommand(@"
             SELECT c.id, c.caravana, c.rfid, c.paridad_acumulada, c.estado_fisiologico,
-                   c.estatus_sanitario, c.prolificidad_historica_media, lg.nombre as genetica
+                   c.estatus_sanitario, COALESCE(c.prolificidad_historica_media, 0),
+                   COALESCE(lg.nombre, 'Topigs Norsvin'),
+                   c.linea_genetica_id, c.galpon_id, COALESCE(g.nombre, 'Sin galpón'),
+                   COALESCE(c.jaula_numero, ''), c.fecha_nacimiento, c.fecha_ingreso_hato, c.activa
             FROM cerdas_reproductoras c
             LEFT JOIN lineas_geneticas lg ON c.linea_genetica_id = lg.id
-            ORDER BY c.paridad_acumulada DESC, c.caravana;", conn))
+            LEFT JOIN galpones_naves g ON c.galpon_id = g.id
+            ORDER BY c.activa DESC, c.paridad_acumulada DESC, c.caravana;", conn))
         await using (var reader = await cmd.ExecuteReaderAsync())
         {
             while (await reader.ReadAsync())
@@ -2538,17 +3038,25 @@ public class AgroPigDataService
                     Estado = reader.GetString(4),
                     EstatusSanitario = reader.IsDBNull(5) ? "Normal" : reader.GetString(5),
                     Prolificidad = reader.GetDecimal(6),
-                    Genetica = reader.IsDBNull(7) ? "Topigs Norsvin" : reader.GetString(7)
+                    Genetica = reader.GetString(7),
+                    LineaGeneticaId = reader.IsDBNull(8) ? null : reader.GetGuid(8),
+                    GalponId = reader.IsDBNull(9) ? null : reader.GetGuid(9),
+                    GalponNombre = reader.GetString(10),
+                    JaulaNumero = reader.GetString(11),
+                    FechaNacimiento = reader.IsDBNull(12) ? null : reader.GetDateTime(12),
+                    FechaIngresoHato = reader.IsDBNull(13) ? null : reader.GetDateTime(13),
+                    Activa = reader.GetBoolean(14)
                 };
                 model.Cerdas.Add(cerda);
             }
         }
 
-        model.TotalPlantelActivo = model.Cerdas.Count;
-        model.CerdasGestantes = model.Cerdas.Count(c => c.Estado.Contains("gestante", StringComparison.OrdinalIgnoreCase));
-        model.CerdasLactantes = model.Cerdas.Count(c => c.Estado.Contains("lactante", StringComparison.OrdinalIgnoreCase));
-        model.CerdasVacias = model.Cerdas.Count(c => c.Estado.Contains("vacia", StringComparison.OrdinalIgnoreCase));
-        model.CerdasReemplazo = model.Cerdas.Count(c => c.Paridad == 0);
+        var cerdasActivas = model.Cerdas.Where(c => c.Activa).ToList();
+        model.TotalPlantelActivo = cerdasActivas.Count;
+        model.CerdasGestantes = cerdasActivas.Count(c => c.Estado.Contains("gestante", StringComparison.OrdinalIgnoreCase));
+        model.CerdasLactantes = cerdasActivas.Count(c => c.Estado.Contains("lactante", StringComparison.OrdinalIgnoreCase));
+        model.CerdasVacias = cerdasActivas.Count(c => c.Estado.Contains("vacia", StringComparison.OrdinalIgnoreCase));
+        model.CerdasReemplazo = cerdasActivas.Count(c => c.Paridad == 0);
 
         // 5.2 Radar de Partos Inminentes (Vista PostgreSQL)
         await using (var cmd = new NpgsqlCommand(@"
@@ -2575,17 +3083,67 @@ public class AgroPigDataService
             }
         }
 
-        // 5.3 Verracos y Dosis disponibles
-        await using (var cmd = new NpgsqlCommand("SELECT id, codigo, nombre FROM verracos_semen WHERE activo = true ORDER BY nombre;", conn))
+        // 5.3 Verracos y Dosis disponibles (Verracos = activos para selector IA; TodosVerracos = CRUD completo)
+        await using (var cmd = new NpgsqlCommand(@"
+            SELECT v.id, v.codigo, v.nombre, v.linea_genetica_id, COALESCE(lg.nombre, 'Sin línea'),
+                   v.tipo_reproductor, COALESCE(v.viabilidad_espermatica_pct, 0),
+                   COALESCE(v.concentracion_billones, 0), COALESCE(v.lote_dosis, ''),
+                   v.fecha_extraccion_recepcion, v.activo
+            FROM verracos_semen v
+            LEFT JOIN lineas_geneticas lg ON lg.id = v.linea_genetica_id
+            ORDER BY v.activo DESC, v.nombre;", conn))
         await using (var reader = await cmd.ExecuteReaderAsync())
         {
             while (await reader.ReadAsync())
             {
-                model.Verracos.Add(new VerracoSelectorItem
+                var verraco = new VerracoSelectorItem
                 {
                     Id = reader.GetGuid(0),
                     Codigo = reader.GetString(1),
-                    Nombre = reader.GetString(2)
+                    Nombre = reader.GetString(2),
+                    LineaGeneticaId = reader.IsDBNull(3) ? null : reader.GetGuid(3),
+                    GeneticaNombre = reader.GetString(4),
+                    TipoReproductor = reader.GetString(5),
+                    ViabilidadEspermaticaPct = reader.GetDecimal(6),
+                    ConcentracionBillones = reader.GetDecimal(7),
+                    LoteDosis = reader.GetString(8),
+                    FechaExtraccionRecepcion = reader.IsDBNull(9) ? null : reader.GetDateTime(9),
+                    Activo = reader.GetBoolean(10)
+                };
+                model.TodosVerracos.Add(verraco);
+                if (verraco.Activo)
+                    model.Verracos.Add(verraco);
+            }
+        }
+
+        // 5.3b Líneas Genéticas y Galpones para selectores CRUD de Reproducción
+        await using (var cmd = new NpgsqlCommand("SELECT id, nombre, casa_genetica FROM lineas_geneticas ORDER BY nombre;", conn))
+        await using (var reader = await cmd.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                model.LineasGeneticas.Add(new LineaGeneticaItem
+                {
+                    Id = reader.GetGuid(0),
+                    Nombre = reader.GetString(1),
+                    Casa = reader.GetString(2)
+                });
+            }
+        }
+
+        await using (var cmd = new NpgsqlCommand("SELECT id, codigo, nombre, capacidad_cabezas, COALESCE(temperatura_ambiente_celsius, 22.0), COALESCE(humedad_relativa_pct, 60.0) FROM galpones_naves WHERE activo = TRUE ORDER BY codigo;", conn))
+        await using (var reader = await cmd.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                model.Galpones.Add(new GalponItem
+                {
+                    Id = reader.GetGuid(0),
+                    Codigo = reader.GetString(1),
+                    Nombre = reader.GetString(2),
+                    Capacidad = reader.GetInt32(3),
+                    Temperatura = reader.GetDecimal(4),
+                    Humedad = reader.GetDecimal(5)
                 });
             }
         }
@@ -4130,6 +4688,7 @@ public class AgroPigDataService
         // 5. Tareas y Actividades Programadas filtradas por rol (de hoy y próximos 5 días)
         try
         {
+            await MaterializarRutinasEnRangoAsync(conn, DateTime.Today.AddDays(-1), DateTime.Today.AddDays(5));
             var tareaRoleSql = esOp
                 ? " AND (COALESCE(asignado_a_rol, '') IN ('Operario', 'operario_galpon', 'Ambos', '') OR (@uPat <> '' AND asignado_a_nombre ILIKE @uPat)) "
                 : (esVet
@@ -4248,7 +4807,7 @@ public class AgroPigDataService
         // 11. Catálogos Clínicos / Sanitarios / Etapas / Causas Mortalidad (Operario solo etapas productivas)
         try
         {
-            var clinFilterSql = esOp ? " AND tipo_catalogo = 'ETAPA_PRODUCTIVA' " : "";
+            var clinFilterSql = esOp ? " AND tipo_catalogo IN ('ETAPA_ZOOTECNICA', 'ETAPA_PRODUCTIVA') " : "";
             await using var cmdCli = new NpgsqlCommand($@"
                 SELECT codigo, tipo_catalogo, nombre, COALESCE(subcategoria, ''), dias_retiro_referencia
                 FROM catalogo_clinico_sanitario
@@ -4687,7 +5246,9 @@ public class AgroPigDataService
                 COALESCE(j.area_m2, 15.0) as area,
                 COALESCE(j.capacidad_lechones, 20) as cap_lechones,
                 COALESCE(j.capacidad_adultos, 6) as cap_adultos,
-                COALESCE(j.numero_jaula, 1) as num_jaula
+                COALESCE(j.numero_jaula, 1) as num_jaula,
+                j.galpon_id,
+                COALESCE(j.observaciones, '') as observaciones
             FROM jaulas_corrales j
             LEFT JOIN galpones_naves g ON j.galpon_id = g.id
             LEFT JOIN (
@@ -4762,7 +5323,9 @@ public class AgroPigDataService
                 AreaM2 = reader.GetDecimal(11),
                 CapacidadLechones = reader.GetInt32(12),
                 CapacidadAdultos = reader.GetInt32(13),
-                NumeroJaula = reader.GetInt32(14)
+                NumeroJaula = reader.GetInt32(14),
+                GalponId = reader.IsDBNull(15) ? null : reader.GetGuid(15),
+                Observaciones = reader.GetString(16)
             });
         }
 
@@ -5373,6 +5936,12 @@ public class AgroPigDataService
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
+        var inicioMes = new DateTime(model.AnioSeleccionado, model.MesSeleccionado, 1);
+        var finMes = inicioMes.AddMonths(1).AddDays(-1);
+        var matDesde = model.FechaSeleccionada.Date < inicioMes ? model.FechaSeleccionada.Date : inicioMes;
+        var matHasta = model.FechaSeleccionada.Date > finMes ? model.FechaSeleccionada.Date : finMes;
+        await MaterializarRutinasEnRangoAsync(conn, matDesde, matHasta);
+
         // 1. Tareas del Horario del Día Seleccionado
         string sqlDia = @"
             SELECT 
@@ -5380,7 +5949,8 @@ public class AgroPigDataService
                 fecha_programada, hora_programada, COALESCE(galpon_nombre, ''),
                 COALESCE(lote_codigo, ''), COALESCE(cerda_caravana, ''),
                 COALESCE(asignado_a_nombre, ''), COALESCE(asignado_a_rol, ''),
-                COALESCE(completado_por, ''), fecha_completado, COALESCE(observaciones, '')
+                COALESCE(completado_por, ''), fecha_completado, COALESCE(observaciones, ''),
+                rutina_id
             FROM tareas_actividades_granja
             WHERE fecha_programada = @fecha ";
 
@@ -5422,15 +5992,13 @@ public class AgroPigDataService
                     AsignadoARol = reader.GetString(12),
                     CompletadoPor = reader.GetString(13),
                     FechaCompletado = reader.IsDBNull(14) ? null : reader.GetDateTime(14),
-                    Observaciones = reader.GetString(15)
+                    Observaciones = reader.GetString(15),
+                    RutinaId = reader.IsDBNull(16) ? null : reader.GetGuid(16)
                 });
             }
         }
 
         // 2. Tareas del Mes para la Rejilla de Calendario (mismos filtros por rol y tipo/estado)
-        var inicioMes = new DateTime(model.AnioSeleccionado, model.MesSeleccionado, 1);
-        var finMes = inicioMes.AddMonths(1).AddDays(-1);
-
         string sqlMes = @"
             SELECT 
                 id, titulo, tipo_actividad, prioridad, estado, fecha_programada, hora_programada
@@ -5498,6 +6066,8 @@ public class AgroPigDataService
         {
             while (await rU.ReadAsync()) model.OperadoresDisponibles.Add($"{rU.GetString(0)} ({rU.GetString(1)})");
         }
+
+        model.RutinasRecurrentes = await GetRutinasRecurrentesAsync(conn);
 
         return model;
     }
@@ -5711,19 +6281,52 @@ public class AgroPigDataService
         return (rows > 0, rows > 0 ? $"Usuario '{username}' creado exitosamente con contraseña inicial '{password}'." : "No se pudo crear el usuario.");
     }
 
-    public async Task<bool> ToggleUsuarioActivoAsync(Guid id)
+    public async Task<(bool Ok, string Message)> ToggleUsuarioActivoSafeAsync(Guid id, Guid? currentUserId = null)
     {
+        if (id == Guid.Empty) return (false, "Identificador de usuario inválido.");
         await EnsureBaseEntitiesAsync();
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
-        string sql = "UPDATE usuarios_operadores SET activo = NOT activo WHERE id = @id;";
-        await using var cmd = new NpgsqlCommand(sql, conn);
+        string? rolActual = null;
+        bool activoActual = false;
+        await using (var cmdQ = new NpgsqlCommand("SELECT rol, activo FROM usuarios_operadores WHERE id = @id LIMIT 1;", conn))
+        {
+            cmdQ.Parameters.AddWithValue("id", id);
+            await using var rQ = await cmdQ.ExecuteReaderAsync();
+            if (!await rQ.ReadAsync()) return (false, "Usuario no encontrado.");
+            rolActual = rQ.GetString(0);
+            activoActual = rQ.GetBoolean(1);
+        }
+
+        if (activoActual)
+        {
+            if (currentUserId.HasValue && currentUserId.Value == id)
+                return (false, "No puedes desactivar tu propia sesión de administrador.");
+
+            if (AppRoles.Normalizar(rolActual) == AppRoles.Administrador)
+            {
+                await using var cmdAdmins = new NpgsqlCommand(
+                    "SELECT COUNT(*) FROM usuarios_operadores WHERE activo = TRUE AND id <> @id AND lower(rol) IN ('administrador', 'administrador_financiero', 'admin');",
+                    conn);
+                cmdAdmins.Parameters.AddWithValue("id", id);
+                var otrosAdmins = Convert.ToInt64(await cmdAdmins.ExecuteScalarAsync() ?? 0);
+                if (otrosAdmins == 0)
+                    return (false, "Debe permanecer al menos un Administrador activo en el sistema.");
+            }
+        }
+
+        await using var cmd = new NpgsqlCommand("UPDATE usuarios_operadores SET activo = NOT activo WHERE id = @id;", conn);
         cmd.Parameters.AddWithValue("id", id);
         var ok = await cmd.ExecuteNonQueryAsync() > 0;
         if (ok) InvalidarCachesOperativos();
-        return ok;
+        return ok
+            ? (true, activoActual ? "Usuario desactivado correctamente." : "Usuario reactivado correctamente.")
+            : (false, "No se pudo actualizar el estado del usuario.");
     }
+
+    public async Task<bool> ToggleUsuarioActivoAsync(Guid id)
+        => (await ToggleUsuarioActivoSafeAsync(id)).Ok;
 
     // =========================================================================
     // MÓDULO DE COMPRAS, PROVEEDORES, CATÁLOGO Y ÓRDENES CON DESCUENTOS
@@ -5735,13 +6338,14 @@ public class AgroPigDataService
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
-        // 1. Proveedores
+        // 1. Proveedores activos
         string sqlProv = @"
             SELECT p.id, p.codigo, p.nombre_comercial, p.razon_social, p.ruc, p.contacto_nombre, 
                    p.telefono, p.email, p.direccion, p.condiciones_pago, p.activo,
                    COALESCE(COUNT(c.id), 0) AS total_productos
             FROM proveedores p
             LEFT JOIN catalogo_proveedores_productos c ON c.proveedor_id = p.id AND c.activo = true
+            WHERE p.activo = true
             GROUP BY p.id, p.codigo, p.nombre_comercial, p.razon_social, p.ruc, p.contacto_nombre, 
                      p.telefono, p.email, p.direccion, p.condiciones_pago, p.activo
             ORDER BY p.nombre_comercial;";
@@ -5769,7 +6373,7 @@ public class AgroPigDataService
             }
         }
 
-        // 2. Catálogo de productos con reglas de descuento
+        // 2. Catálogo de productos activos con reglas de descuento
         string sqlProd = @"
             SELECT cp.id, cp.proveedor_id, p.nombre_comercial, cp.codigo_producto, cp.nombre_producto,
                    cp.unidad_medida, cp.precio_unitario_usd, cp.precio_unitario_nio, cp.aplica_descuento,
@@ -5777,7 +6381,7 @@ public class AgroPigDataService
                    cp.descuento_monetario_usd, cp.descuento_monetario_nio, cp.notas_promocion, cp.activo
             FROM catalogo_proveedores_productos cp
             JOIN proveedores p ON p.id = cp.proveedor_id
-            WHERE cp.activo = true
+            WHERE cp.activo = true AND p.activo = true
             ORDER BY p.nombre_comercial, cp.nombre_producto;";
 
         await using (var cmd = new NpgsqlCommand(sqlProd, conn))
@@ -5944,6 +6548,20 @@ public class AgroPigDataService
             }
         }
 
+        // Bodegas y Silos disponibles desde BD para recepción en Kardex
+        try
+        {
+            await using var cmdSilos = new NpgsqlCommand("SELECT nombre FROM silos_depositos ORDER BY codigo;", conn);
+            await using var rSilos = await cmdSilos.ExecuteReaderAsync();
+            while (await rSilos.ReadAsync())
+                vm.BodegasSilosDestino.Add(rSilos.GetString(0));
+        }
+        catch { /* Resiliente */ }
+        if (!vm.BodegasSilosDestino.Any(b => b.Contains("Bodega", StringComparison.OrdinalIgnoreCase)))
+            vm.BodegasSilosDestino.Add("Bodega Central de Insumos");
+        if (!vm.BodegasSilosDestino.Any(b => b.Contains("Farmacia", StringComparison.OrdinalIgnoreCase)))
+            vm.BodegasSilosDestino.Add("Farmacia Veterinaria Maternidad");
+
         return vm;
     }
 
@@ -5961,27 +6579,65 @@ public class AgroPigDataService
             ? "PRV-" + Guid.NewGuid().ToString().Substring(0, 6).ToUpper() 
             : input.Codigo.Trim().ToUpperInvariant();
 
-        string sql = @"
-            INSERT INTO proveedores (granja_id, codigo, nombre_comercial, razon_social, ruc, contacto_nombre, telefono, email, direccion, condiciones_pago, activo)
-            VALUES (@granja, @codigo, @nombre, @razon, @ruc, @contacto, @tel, @email, @dir, @cond, true)
-            ON CONFLICT (codigo) DO UPDATE 
-            SET nombre_comercial = EXCLUDED.nombre_comercial, telefono = EXCLUDED.telefono, email = EXCLUDED.email;";
+        try
+        {
+            if (input.Id.HasValue && input.Id.Value != Guid.Empty)
+            {
+                string sqlUp = @"
+                    UPDATE proveedores
+                    SET codigo = @codigo,
+                        nombre_comercial = @nombre,
+                        razon_social = @razon,
+                        ruc = @ruc,
+                        contacto_nombre = @contacto,
+                        telefono = @tel,
+                        email = @email,
+                        direccion = @dir,
+                        condiciones_pago = @cond,
+                        activo = TRUE
+                    WHERE id = @id;";
+                await using var cmdUp = new NpgsqlCommand(sqlUp, conn);
+                cmdUp.Parameters.AddWithValue("id", input.Id.Value);
+                cmdUp.Parameters.AddWithValue("codigo", codigo);
+                cmdUp.Parameters.AddWithValue("nombre", input.NombreComercial.Trim());
+                cmdUp.Parameters.AddWithValue("razon", string.IsNullOrWhiteSpace(input.RazonSocial) ? (object)DBNull.Value : input.RazonSocial.Trim());
+                cmdUp.Parameters.AddWithValue("ruc", string.IsNullOrWhiteSpace(input.Ruc) ? (object)DBNull.Value : input.Ruc.Trim());
+                cmdUp.Parameters.AddWithValue("contacto", string.IsNullOrWhiteSpace(input.ContactoNombre) ? (object)DBNull.Value : input.ContactoNombre.Trim());
+                cmdUp.Parameters.AddWithValue("tel", string.IsNullOrWhiteSpace(input.Telefono) ? (object)DBNull.Value : input.Telefono.Trim());
+                cmdUp.Parameters.AddWithValue("email", string.IsNullOrWhiteSpace(input.Email) ? (object)DBNull.Value : input.Email.Trim());
+                cmdUp.Parameters.AddWithValue("dir", string.IsNullOrWhiteSpace(input.Direccion) ? (object)DBNull.Value : input.Direccion.Trim());
+                cmdUp.Parameters.AddWithValue("cond", string.IsNullOrWhiteSpace(input.CondicionesPago) ? "Contado" : input.CondicionesPago.Trim());
+                var okUp = await cmdUp.ExecuteNonQueryAsync() > 0;
+                if (okUp) InvalidarCachesOperativos();
+                return (okUp, okUp ? $"Proveedor '{input.NombreComercial}' actualizado con éxito." : "Proveedor no encontrado.");
+            }
+            else
+            {
+                string sql = @"
+                    INSERT INTO proveedores (granja_id, codigo, nombre_comercial, razon_social, ruc, contacto_nombre, telefono, email, direccion, condiciones_pago, activo)
+                    VALUES (@granja, @codigo, @nombre, @razon, @ruc, @contacto, @tel, @email, @dir, @cond, true);";
 
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("granja", granjaId);
-        cmd.Parameters.AddWithValue("codigo", codigo);
-        cmd.Parameters.AddWithValue("nombre", input.NombreComercial.Trim());
-        cmd.Parameters.AddWithValue("razon", string.IsNullOrWhiteSpace(input.RazonSocial) ? (object)DBNull.Value : input.RazonSocial.Trim());
-        cmd.Parameters.AddWithValue("ruc", string.IsNullOrWhiteSpace(input.Ruc) ? (object)DBNull.Value : input.Ruc.Trim());
-        cmd.Parameters.AddWithValue("contacto", string.IsNullOrWhiteSpace(input.ContactoNombre) ? (object)DBNull.Value : input.ContactoNombre.Trim());
-        cmd.Parameters.AddWithValue("tel", string.IsNullOrWhiteSpace(input.Telefono) ? (object)DBNull.Value : input.Telefono.Trim());
-        cmd.Parameters.AddWithValue("email", string.IsNullOrWhiteSpace(input.Email) ? (object)DBNull.Value : input.Email.Trim());
-        cmd.Parameters.AddWithValue("dir", string.IsNullOrWhiteSpace(input.Direccion) ? (object)DBNull.Value : input.Direccion.Trim());
-        cmd.Parameters.AddWithValue("cond", string.IsNullOrWhiteSpace(input.CondicionesPago) ? "Contado" : input.CondicionesPago.Trim());
+                await using var cmd = new NpgsqlCommand(sql, conn);
+                cmd.Parameters.AddWithValue("granja", granjaId);
+                cmd.Parameters.AddWithValue("codigo", codigo);
+                cmd.Parameters.AddWithValue("nombre", input.NombreComercial.Trim());
+                cmd.Parameters.AddWithValue("razon", string.IsNullOrWhiteSpace(input.RazonSocial) ? (object)DBNull.Value : input.RazonSocial.Trim());
+                cmd.Parameters.AddWithValue("ruc", string.IsNullOrWhiteSpace(input.Ruc) ? (object)DBNull.Value : input.Ruc.Trim());
+                cmd.Parameters.AddWithValue("contacto", string.IsNullOrWhiteSpace(input.ContactoNombre) ? (object)DBNull.Value : input.ContactoNombre.Trim());
+                cmd.Parameters.AddWithValue("tel", string.IsNullOrWhiteSpace(input.Telefono) ? (object)DBNull.Value : input.Telefono.Trim());
+                cmd.Parameters.AddWithValue("email", string.IsNullOrWhiteSpace(input.Email) ? (object)DBNull.Value : input.Email.Trim());
+                cmd.Parameters.AddWithValue("dir", string.IsNullOrWhiteSpace(input.Direccion) ? (object)DBNull.Value : input.Direccion.Trim());
+                cmd.Parameters.AddWithValue("cond", string.IsNullOrWhiteSpace(input.CondicionesPago) ? "Contado" : input.CondicionesPago.Trim());
 
-        var ok = await cmd.ExecuteNonQueryAsync() > 0;
-        if (ok) InvalidarCachesOperativos();
-        return (ok, ok ? $"Proveedor '{input.NombreComercial}' guardado con éxito." : "Error al registrar el proveedor.");
+                var ok = await cmd.ExecuteNonQueryAsync() > 0;
+                if (ok) InvalidarCachesOperativos();
+                return (ok, ok ? $"Proveedor '{input.NombreComercial}' guardado con éxito." : "Error al registrar el proveedor.");
+            }
+        }
+        catch (PostgresException pgEx) when (pgEx.SqlState == "23505")
+        {
+            return (false, $"Ya existe otro proveedor con el código '{codigo}'.");
+        }
     }
 
     public async Task<(bool Exito, string Mensaje)> GuardarProductoCatalogoAsync(GuardarProductoCatalogoInput input)
@@ -6004,6 +6660,46 @@ public class AgroPigDataService
         string codigo = string.IsNullOrWhiteSpace(input.CodigoProducto)
             ? "PROD-" + Guid.NewGuid().ToString().Substring(0, 6).ToUpper()
             : input.CodigoProducto.Trim().ToUpperInvariant();
+
+        if (input.Id.HasValue && input.Id.Value != Guid.Empty)
+        {
+            string sqlUp = @"
+                UPDATE catalogo_proveedores_productos
+                SET proveedor_id = @prov,
+                    codigo_producto = @cod,
+                    nombre_producto = @nom,
+                    unidad_medida = @um,
+                    precio_unitario_usd = @pusd,
+                    precio_unitario_nio = @pnio,
+                    aplica_descuento = @apDesc,
+                    unidades_minimas_descuento = @minUds,
+                    tipo_descuento = @tipoDesc,
+                    descuento_porcentaje = @pctDesc,
+                    descuento_monetario_usd = @monUsd,
+                    descuento_monetario_nio = @monNio,
+                    notas_promocion = @notas,
+                    activo = TRUE
+                WHERE id = @id;";
+            await using var cmdUp = new NpgsqlCommand(sqlUp, conn);
+            cmdUp.Parameters.AddWithValue("id", input.Id.Value);
+            cmdUp.Parameters.AddWithValue("prov", input.ProveedorId);
+            cmdUp.Parameters.AddWithValue("cod", codigo);
+            cmdUp.Parameters.AddWithValue("nom", input.NombreProducto.Trim());
+            cmdUp.Parameters.AddWithValue("um", string.IsNullOrWhiteSpace(input.UnidadMedida) ? "qq (100 lbs)" : input.UnidadMedida.Trim());
+            cmdUp.Parameters.AddWithValue("pusd", pUsd);
+            cmdUp.Parameters.AddWithValue("pnio", pNio);
+            cmdUp.Parameters.AddWithValue("apDesc", input.AplicaDescuento);
+            cmdUp.Parameters.AddWithValue("minUds", input.UnidadesMinimasDescuento <= 0 ? 1 : input.UnidadesMinimasDescuento);
+            cmdUp.Parameters.AddWithValue("tipoDesc", string.IsNullOrWhiteSpace(input.TipoDescuento) ? "porcentaje" : input.TipoDescuento.ToLowerInvariant());
+            cmdUp.Parameters.AddWithValue("pctDesc", input.DescuentoPorcentaje);
+            cmdUp.Parameters.AddWithValue("monUsd", input.DescuentoMonetarioUsd);
+            cmdUp.Parameters.AddWithValue("monNio", input.DescuentoMonetarioNio > 0 ? input.DescuentoMonetarioNio : Math.Round(input.DescuentoMonetarioUsd * tc, 2));
+            cmdUp.Parameters.AddWithValue("notas", string.IsNullOrWhiteSpace(input.NotasPromocion) ? (object)DBNull.Value : input.NotasPromocion.Trim());
+
+            var okUp = await cmdUp.ExecuteNonQueryAsync() > 0;
+            if (okUp) InvalidarCachesOperativos();
+            return (okUp, okUp ? $"Producto '{input.NombreProducto}' actualizado en el catálogo." : "Producto no encontrado.");
+        }
 
         string sql = @"
             INSERT INTO catalogo_proveedores_productos (
@@ -6417,7 +7113,14 @@ public class AgroPigDataService
         await conn.OpenAsync();
 
         // 1. Obtener Galpones
-        string sqlGalp = "SELECT id, codigo, nombre, COALESCE(capacidad_cabezas, 100) FROM galpones_naves WHERE activo = true ORDER BY codigo;";
+        string sqlGalp = @"
+            SELECT id, codigo, nombre, COALESCE(capacidad_cabezas, 100),
+                   COALESCE(tipo_sistema, 'ventilacion_natural'),
+                   COALESCE(temperatura_ambiente_celsius, 22.0),
+                   COALESCE(humedad_relativa_pct, 60.0)
+            FROM galpones_naves
+            WHERE activo = true
+            ORDER BY codigo;";
         await using (var cmdG = new NpgsqlCommand(sqlGalp, conn))
         await using (var rG = await cmdG.ExecuteReaderAsync())
         {
@@ -6428,7 +7131,10 @@ public class AgroPigDataService
                     Id = rG.GetGuid(0),
                     Codigo = rG.GetString(1),
                     Nombre = rG.GetString(2),
-                    CapacidadMaxima = rG.GetInt32(3)
+                    CapacidadMaxima = rG.GetInt32(3),
+                    TipoSistema = rG.GetString(4),
+                    Temperatura = rG.GetDecimal(5),
+                    Humedad = rG.GetDecimal(6)
                 });
             }
         }
@@ -6686,6 +7392,7 @@ public class LotesPageViewModel
     public List<GalponItem> Galpones { get; set; } = new();
     public List<LineaGeneticaItem> LineasGeneticas { get; set; } = new();
     public List<LoteCoexistenteItem> LotesCoexistentes { get; set; } = new();
+    public List<LoteCoexistenteItem> LotesCerrados { get; set; } = new();
     public List<LoteSelectorItem> LotesDisponibles { get; set; } = new();
     public List<GalponTecnicoItem> GalponesTecnicos { get; set; } = new();
     public ProyeccionLoteFechaTopeResult ProyeccionDefecto { get; set; } = new();
@@ -6795,12 +7502,20 @@ public class LineaGeneticaItem
 
 public class LoteCoexistenteItem
 {
+    public Guid Id { get; set; }
+    public Guid? GalponId { get; set; }
+    public Guid? LineaGeneticaId { get; set; }
     public string Codigo { get; set; } = "";
     public string Etapa { get; set; } = "";
+    public string FaseActual { get; set; } = "";
     public int Cabezas { get; set; }
     public decimal PesoPromedioKg { get; set; }
     public string Galpon { get; set; } = "";
     public int DiasCiclo { get; set; }
+    public DateTime FechaInicio { get; set; }
+    public DateTime? FechaCierreEstimada { get; set; }
+    public string Procedencia { get; set; } = "";
+    public string Estado { get; set; } = "activo";
 }
 
 public class InventarioPageViewModel
@@ -6871,8 +7586,11 @@ public class ReproduccionPageViewModel
     public List<CerdaDbItem> Cerdas { get; set; } = new();
     public List<PartoInminenteItem> RadarPartos { get; set; } = new();
     public List<VerracoSelectorItem> Verracos { get; set; } = new();
+    public List<VerracoSelectorItem> TodosVerracos { get; set; } = new();
     public List<PartoHistoricoItem> HistorialPartos { get; set; } = new();
     public List<LoteSelectorItem> LotesDestino { get; set; } = new();
+    public List<LineaGeneticaItem> LineasGeneticas { get; set; } = new();
+    public List<GalponItem> Galpones { get; set; } = new();
 }
 
 public class PartoHistoricoItem
@@ -6903,6 +7621,13 @@ public class CerdaDbItem
     public string EstatusSanitario { get; set; } = "";
     public decimal Prolificidad { get; set; }
     public string Genetica { get; set; } = "";
+    public Guid? LineaGeneticaId { get; set; }
+    public Guid? GalponId { get; set; }
+    public string GalponNombre { get; set; } = "";
+    public string JaulaNumero { get; set; } = "";
+    public DateTime? FechaNacimiento { get; set; }
+    public DateTime? FechaIngresoHato { get; set; }
+    public bool Activa { get; set; } = true;
 }
 
 public class PartoInminenteItem
@@ -6924,6 +7649,14 @@ public class VerracoSelectorItem
     public Guid Id { get; set; }
     public string Codigo { get; set; } = "";
     public string Nombre { get; set; } = "";
+    public Guid? LineaGeneticaId { get; set; }
+    public string GeneticaNombre { get; set; } = "";
+    public string TipoReproductor { get; set; } = "Dosis Refrigerada IA";
+    public decimal ViabilidadEspermaticaPct { get; set; }
+    public decimal ConcentracionBillones { get; set; }
+    public string LoteDosis { get; set; } = "";
+    public DateTime? FechaExtraccionRecepcion { get; set; }
+    public bool Activo { get; set; } = true;
 }
 
 // Modelos DTO para sincronización de campo Outbox desde la App Móvil
@@ -7444,6 +8177,8 @@ public class JaulaCorralViewModel
     public int CapacidadLechones { get; set; } = 20;
     public int CapacidadAdultos { get; set; } = 6;
     public int NumeroJaula { get; set; } = 1;
+    public Guid? GalponId { get; set; }
+    public string Observaciones { get; set; } = "";
 
     public string DimensionesTexto => $"{LargoFondoMetros:0.0}m fondo × {AnchoMetros:0.0}m ancho ({AreaM2:0.0} m²)";
     public string CapacidadesTexto => $"{CapacidadLechones} lechones (recría/precebo) ó {CapacidadAdultos} cerdos adultos";
@@ -7520,6 +8255,7 @@ public class TareaActividadItem
     public string CompletadoPor { get; set; } = "";
     public DateTime? FechaCompletado { get; set; }
     public string Observaciones { get; set; } = "";
+    public Guid? RutinaId { get; set; }
     
     // Helpers para UI
     public bool EsUrgente => Prioridad.Equals("urgente", StringComparison.OrdinalIgnoreCase) || Prioridad.Equals("alta", StringComparison.OrdinalIgnoreCase);
@@ -7620,6 +8356,7 @@ public class CalendarioPageViewModel
     
     public List<TareaActividadItem> TareasHorarioDia { get; set; } = new();
     public List<TareaActividadItem> TareasMes { get; set; } = new();
+    public List<RutinaRecurrenteItem> RutinasRecurrentes { get; set; } = new();
     public List<NotificacionCentroItem> Notificaciones { get; set; } = new();
     
     public List<string> GalponesDisponibles { get; set; } = new();
@@ -7703,6 +8440,7 @@ public class ComprasViewModel
     public List<ProveedorItem> Proveedores { get; set; } = new();
     public List<ProductoCatalogoCompraItem> ProductosCatalogo { get; set; } = new();
     public List<OrdenCompraItem> OrdenesCompra { get; set; } = new();
+    public List<string> BodegasSilosDestino { get; set; } = new();
 }
 
 public class ProveedorItem
@@ -7827,6 +8565,7 @@ public class CrearOrdenCompraDetalleInput
 
 public class CrearProveedorInput
 {
+    public Guid? Id { get; set; }
     public string? Codigo { get; set; }
     public string NombreComercial { get; set; } = "";
     public string? RazonSocial { get; set; }
@@ -7840,6 +8579,7 @@ public class CrearProveedorInput
 
 public class GuardarProductoCatalogoInput
 {
+    public Guid? Id { get; set; }
     public Guid ProveedorId { get; set; }
     public string? CodigoProducto { get; set; }
     public string NombreProducto { get; set; } = "";
@@ -7864,6 +8604,9 @@ public class GalponTecnicoItem
     public string Codigo { get; set; } = "";
     public string Nombre { get; set; } = "";
     public int CapacidadMaxima { get; set; }
+    public string TipoSistema { get; set; } = "ventilacion_natural";
+    public decimal Temperatura { get; set; } = 22.0m;
+    public decimal Humedad { get; set; } = 60.0m;
     public List<JaulaTecnicaItem> Jaulas { get; set; } = new();
 }
 

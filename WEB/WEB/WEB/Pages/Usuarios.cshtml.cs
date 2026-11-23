@@ -85,16 +85,72 @@ public class UsuariosModel : PageModel
 
         try
         {
-            var ok = await _dataService.ToggleUsuarioActivoAsync(usuarioId);
-            if (ok)
-                MensajeExito = "Estado de acceso del usuario actualizado correctamente.";
+            var res = await _dataService.ToggleUsuarioActivoSafeAsync(usuarioId, User.GetUserId());
+            if (res.Ok)
+                MensajeExito = res.Message;
             else
-                MensajeError = "No se pudo actualizar el estado del usuario.";
+                MensajeError = res.Message;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error al cambiar estado activo del usuario");
             MensajeError = "Error al modificar usuario: " + ex.Message;
+        }
+
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostEditarUsuarioAsync([FromForm] EditarUsuarioInput input)
+    {
+        if (!_roleService.EsAdmin)
+        {
+            return Forbid();
+        }
+
+        if (input == null || input.Id == Guid.Empty)
+        {
+            MensajeError = "Identificador de usuario inválido.";
+            return RedirectToPage();
+        }
+
+        try
+        {
+            var res = await _dataService.ActualizarUsuarioAsync(input, User.GetUserId());
+            if (res.Exito) MensajeExito = res.Mensaje;
+            else MensajeError = res.Mensaje;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error al editar usuario");
+            MensajeError = "Error al editar usuario: " + ex.Message;
+        }
+
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostEliminarUsuarioAsync([FromForm] Guid usuarioId)
+    {
+        if (!_roleService.EsAdmin)
+        {
+            return Forbid();
+        }
+
+        if (usuarioId == Guid.Empty)
+        {
+            MensajeError = "Identificador de usuario inválido.";
+            return RedirectToPage();
+        }
+
+        try
+        {
+            var res = await _dataService.EliminarUsuarioAsync(usuarioId, User.GetUserId());
+            if (res.Exito) MensajeExito = res.Mensaje;
+            else MensajeError = res.Mensaje;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error al eliminar usuario");
+            MensajeError = "Error al eliminar usuario: " + ex.Message;
         }
 
         return RedirectToPage();
