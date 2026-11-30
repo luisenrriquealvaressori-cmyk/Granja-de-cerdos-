@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,10 +43,12 @@ import com.example.porciapp.data.model.UserRole
 import com.example.porciapp.data.net.ApiClient
 import com.example.porciapp.data.net.ApiResult
 import com.example.porciapp.data.net.NetworkMonitor
+import com.example.porciapp.data.repository.CatalogStore
 import com.example.porciapp.data.repository.FarmRepository
 import com.example.porciapp.ui.components.TactileButton
 import com.example.porciapp.ui.components.TactileCard
 import com.example.porciapp.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -56,15 +59,27 @@ fun LoginScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val sessionManager = remember { SessionManager.get(context) }
+    val catalogState by CatalogStore.get(context).catalog.collectAsState()
     val apiClient = remember { ApiClient(sessionManager) }
     val networkMonitor = remember { NetworkMonitor.get(context) }
     val isOnline by networkMonitor.isOnline.collectAsState()
 
-    var userName by remember { mutableStateOf("") }
+    var userName by remember { mutableStateOf(sessionManager.lastUsername()) }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+    var showSlowServerHint by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isLoading) {
+        if (isLoading) {
+            showSlowServerHint = false
+            delay(4_000L)
+            if (isLoading) showSlowServerHint = true
+        } else {
+            showSlowServerHint = false
+        }
+    }
 
     // Diálogos de configuración de servidor y cambio obligatorio de clave
     val currentServerUrl by sessionManager.serverUrlFlow.collectAsState()
@@ -97,6 +112,7 @@ fun LoginScreen(
             val activeServerUrl = sessionManager.serverUrl()
             when (val result = apiClient.login(userName.trim(), password)) {
                 is ApiResult.Ok -> {
+                    sessionManager.setLastUsername(userName.trim())
                     val session = result.value
                     if (session.debeCambiarPassword) {
                         isLoading = false
@@ -171,7 +187,7 @@ fun LoginScreen(
 
             // 2. Títulos y Contexto de Granja
             Text(
-                text = "GRANJA SAN JOSÉ",
+                text = catalogState.nombreGranja.ifBlank { "GRANJA SAN JOSÉ" }.uppercase(),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Black,
                 color = FieldPrimary,
@@ -396,7 +412,7 @@ fun LoginScreen(
                     TactileButton(
                         onClick = { performLogin() },
                         text = if (isLoading) "Conectando con servidor..." else "Iniciar Turno",
-                        icon = if (isLoading) Icons.Default.HourglassEmpty else Icons.Default.Login,
+                        icon = if (isLoading) Icons.Default.HourglassEmpty else Icons.AutoMirrored.Filled.Login,
                         backgroundColor = FieldPrimaryContainer,
                         contentColor = FieldOnPrimary,
                         minHeight = 56.dp,
@@ -404,14 +420,31 @@ fun LoginScreen(
                         enabled = !isLoading
                     )
 
-                    if (isLoading && currentServerUrl.contains("onrender.com", ignoreCase = true)) {
-                        Text(
-                            text = "Si el servidor en Render estaba inactivo, el primer acceso puede tardar hasta 40 s.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = FieldOnSurfaceVariant,
-                            textAlign = TextAlign.Center,
+                    if (showSlowServerHint && isCloudServer) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = FieldWarningContainer.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, FieldOrangeWarning.copy(alpha = 0.5f)),
                             modifier = Modifier.fillMaxWidth()
-                        )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = FieldPrimary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Despertando servidor en nube Render… puede tardar unos segundos.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = FieldDarkBorder,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
                 }
             }

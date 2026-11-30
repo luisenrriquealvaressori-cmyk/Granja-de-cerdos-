@@ -1,0 +1,62 @@
+/* Barra de progreso fina superior en navegaciones y envíos */
+#agropig-top-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 3px;
+    width: 0%;
+    z-index: 90;
+    background: linear-gradient(90deg, #3E562A, #729B47, #D97706);
+    opacity: 0;
+    pointer-events: none;
+    transition: width 0.35s ease, opacity 0.25s ease;
+}
+#agropig-top-progress.active {
+    opacity: 1;
+    width: 78%;
+}
+#agropig-top-progress.done {
+    opacity: 1;
+    width: 100%;
+}
+
+/* Botón kbd para paleta Ctrl+K */
+.kbd-hint {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid rgba(120, 126, 112, 0.35);
+    background: rgba(230, 227, 214, 0.5);
+}
+
+/* Impresión limpia / exportación a PDF desde el navegador */
+@media print {
+    #main-sidebar,
+    #sidebar-backdrop,
+    header,
+    footer,
+    #toast-host,
+    #confirm-modal,
+    #cmd-palette-modal,
+    #agropig-top-progress,
+    .no-print,
+    .skip-link {
+        display: none !important;
+    }
+    body,
+    .pl-0.md\:pl-64,
+    main {
+        padding: 0 !important;
+        margin: 0 !important;
+        background: #ffffff !important;
+        color: #111827 !important;
+    }
+    table {
+        font-size: 11px !important;
+        page-break-inside: auto;
+    }
+    tr {
+        page-break-inside: avoid;
+    }
+}

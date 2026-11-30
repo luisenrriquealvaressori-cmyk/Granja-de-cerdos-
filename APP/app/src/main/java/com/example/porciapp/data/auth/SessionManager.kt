@@ -58,6 +58,30 @@ class SessionManager private constructor(context: Context) {
     private val _serverUrl: MutableStateFlow<String>
     val serverUrlFlow: StateFlow<String>
 
+    private val _largeText = MutableStateFlow(prefs.getBoolean(KEY_LARGE_TEXT, false))
+    val largeTextFlow: StateFlow<Boolean> = _largeText.asStateFlow()
+
+    fun lastUsername(): String = prefs.getString(KEY_LAST_USERNAME, "").orEmpty()
+
+    fun setLastUsername(username: String) {
+        val clean = username.trim()
+        if (clean.isNotEmpty()) {
+            prefs.edit().putString(KEY_LAST_USERNAME, clean).apply()
+        }
+    }
+
+    fun setLargeText(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LARGE_TEXT, enabled).apply()
+        _largeText.value = enabled
+    }
+
+    fun isOnboardingDismissed(role: UserRole): Boolean =
+        prefs.getBoolean("${KEY_ONBOARDING_PREFIX}${role.name}", false)
+
+    fun dismissOnboarding(role: UserRole) {
+        prefs.edit().putBoolean("${KEY_ONBOARDING_PREFIX}${role.name}", true).apply()
+    }
+
     init {
         if (!prefs.getBoolean(KEY_CLOUD_MIGRATED, false)) {
             val storedServer = prefs.getString(KEY_SERVER, null)
@@ -184,6 +208,9 @@ class SessionManager private constructor(context: Context) {
         private const val KEY_SESSION = "session"
         private const val KEY_SERVER = "server_url"
         private const val KEY_CLOUD_MIGRATED = "cloud_server_migrated_v2"
+        private const val KEY_LAST_USERNAME = "last_username"
+        private const val KEY_LARGE_TEXT = "ux_large_text"
+        private const val KEY_ONBOARDING_PREFIX = "ux_onboarding_dismissed_"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "agropig_session_key"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

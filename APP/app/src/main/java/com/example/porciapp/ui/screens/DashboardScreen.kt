@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,23 +27,29 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.porciapp.data.local.entities.BajaMortalidadEntity
 import com.example.porciapp.data.local.entities.CatGalponEntity
 import com.example.porciapp.data.local.entities.CatHorarioEntity
 import com.example.porciapp.data.local.entities.CatInsumoEntity
 import com.example.porciapp.data.local.entities.CerdoEntity
+import com.example.porciapp.data.local.entities.ConsumoAlimentoEntity
+import com.example.porciapp.data.local.entities.EventoReproductivoEntity
 import com.example.porciapp.data.local.entities.NotificacionEntity
 import com.example.porciapp.data.local.entities.OperacionGastoEntity
 import com.example.porciapp.data.local.entities.SyncQueueEntity
 import com.example.porciapp.data.local.entities.SyncStatus
 import com.example.porciapp.data.local.entities.TareaEntity
+import com.example.porciapp.data.local.entities.TratamientoEntity
 import com.example.porciapp.data.model.UserProfile
 import com.example.porciapp.data.model.UserRole
 import com.example.porciapp.data.model.WorkspaceUiPreferences
@@ -71,7 +78,7 @@ private data class QuickSearchEntry(
     val onSelect: () -> Unit
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     pendingSyncCount: Int = 0,
@@ -89,12 +96,20 @@ fun DashboardScreen(
     tareas: List<TareaEntity> = emptyList(),
     cerdosFromDb: List<CerdoEntity> = emptyList(),
     operacionesGastos: List<OperacionGastoEntity> = emptyList(),
+    tratamientosHoyList: List<TratamientoEntity> = emptyList(),
+    eventosHoyList: List<EventoReproductivoEntity> = emptyList(),
+    consumosHoyList: List<ConsumoAlimentoEntity> = emptyList(),
+    bajasHoyList: List<BajaMortalidadEntity> = emptyList(),
     galponesCatalog: List<CatGalponEntity> = emptyList(),
     horariosCatalog: List<CatHorarioEntity> = emptyList(),
     insumosCatalog: List<CatInsumoEntity> = emptyList(),
     activeRole: UserRole = UserRole.ADMINISTRADOR,
     activeProfile: UserProfile = UserProfile.defaultFor(activeRole),
     uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeRole),
+    largeTextEnabled: Boolean = false,
+    onLargeTextChanged: (Boolean) -> Unit = {},
+    onboardingDismissed: Boolean = true,
+    onDismissOnboarding: () -> Unit = {},
     onSaveUiPreferences: (WorkspaceUiPreferences) -> Unit = {},
     onResetUiPreferences: () -> Unit = {},
     onRoleChanged: (UserRole) -> Unit = {},
@@ -117,13 +132,18 @@ fun DashboardScreen(
     onLogout: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val catalogState by CatalogStore.get(context).catalog.collectAsState()
     val effectivePrefs = remember(uiPrefs, activeRole) { uiPrefs.sanitizedFor(activeRole) }
+    val farmNameDisplay = remember(catalogState.nombreGranja) {
+        catalogState.nombreGranja.ifBlank { "Granja San José" }
+    }
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showSyncQueueDialog by remember { mutableStateOf(false) }
+    var showTodayActivityDialog by remember { mutableStateOf(false) }
     var showExtraTools by remember(activeRole) { mutableStateOf(activeRole == UserRole.ADMINISTRADOR) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryFilter by remember(activeRole) { mutableStateOf("Todas") }
@@ -464,38 +484,124 @@ fun DashboardScreen(
         }.take(6)
     }
 
+    val todayActivityEntries = remember(
+        activeRole,
+        consumosHoyList,
+        operacionesGastos,
+        tratamientosHoyList,
+        eventosHoyList,
+        bajasHoyList
+    ) {
+        val calStart = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val list = mutableListOf<TodayActivityItem>()
+        consumosHoyList.filter { it.fechaRegistro >= calStart }.forEach {
+            list.add(
+                TodayActivityItem(
+                    titulo = "Alimento: ${it.loteNombre} (${it.cantidadKg.roundToInt()} Kg)",
+                    subtitulo = "${it.tipoAlimento} • ${it.fechaHoraDisplay}",
+                    timestamp = it.fechaRegistro,
+                    sincronizado = it.sincronizado
+                )
+            )
+        }
+        operacionesGastos.filter { it.fechaRegistro >= calStart }.forEach {
+            list.add(
+                TodayActivityItem(
+                    titulo = "${it.categoria}: ${it.concepto}",
+                    subtitulo = "${it.galponLote} • ${it.fechaDisplay}",
+                    timestamp = it.fechaRegistro,
+                    sincronizado = it.sincronizado
+                )
+            )
+        }
+        if (activeRole.puedeVerSanidad) {
+            tratamientosHoyList.filter { it.fechaAplicacion >= calStart }.forEach {
+                list.add(
+                    TodayActivityItem(
+                        titulo = "Tratamiento ${it.crotal}: ${it.medicamento}",
+                        subtitulo = "${it.dosis} ${it.unidadMedida} • ${it.fechaHoraDisplay}",
+                        timestamp = it.fechaAplicacion,
+                        sincronizado = it.sincronizado
+                    )
+                )
+            }
+        }
+        if (activeRole.puedeVerReproduccion) {
+            eventosHoyList.filter { it.fechaEvento >= calStart }.forEach {
+                list.add(
+                    TodayActivityItem(
+                        titulo = "${it.tipoEvento}: Cerda ${it.crotalCerda}",
+                        subtitulo = it.fechaHoraDisplay,
+                        timestamp = it.fechaEvento,
+                        sincronizado = it.sincronizado
+                    )
+                )
+            }
+        }
+        if (activeRole.puedeRegistrarBajas) {
+            bajasHoyList.filter { it.fechaBaja >= calStart }.forEach {
+                list.add(
+                    TodayActivityItem(
+                        titulo = "Baja ${it.crotal}: ${it.causaMuerte}",
+                        subtitulo = "${it.etapaZootecnica} • ${it.fechaDisplay}",
+                        timestamp = it.fechaBaja,
+                        sincronizado = it.sincronizado
+                    )
+                )
+            }
+        }
+        list.sortedByDescending { it.timestamp }
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             DashboardCompactTopBar(
+                farmName = farmNameDisplay.uppercase(),
                 pendingSyncCount = pendingSyncCount,
                 failedSyncCount = failedSyncCount,
                 isOnline = isOnline,
                 isSyncing = isSyncing,
                 notificacionesNoLeidasCount = notificacionesNoLeidasCount,
-                onSyncClick = onSyncNow,
+                onSyncClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSyncNow()
+                },
                 onNotificationsClick = { showNotificationsSheet = true }
             )
         },
         containerColor = FieldBackground
     ) { innerPadding ->
-        Box(
+        PullToRefreshBox(
+            isRefreshing = isSyncing,
+            onRefresh = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onSyncNow()
+            },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+                .padding(innerPadding)
         ) {
-            LazyColumn(
-                modifier = Modifier
-                    .widthIn(max = 640.dp)
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp),
-                contentPadding = PaddingValues(
-                    top = if (effectivePrefs.modoCompacto) 8.dp else 12.dp,
-                    bottom = 28.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(if (effectivePrefs.modoCompacto) 9.dp else 14.dp)
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
             ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 640.dp)
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp),
+                    contentPadding = PaddingValues(
+                        top = if (effectivePrefs.modoCompacto) 8.dp else 12.dp,
+                        bottom = 28.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (effectivePrefs.modoCompacto) 9.dp else 14.dp)
+                ) {
             // 1. TARJETA COMPACTA DE ROL, TURNO, PERSONALIZACIÓN Y SINCRONIZACIÓN
             item {
                 RoleShiftHeaderCard(
@@ -505,16 +611,27 @@ fun DashboardScreen(
                     horariosCatalog = horariosCatalog,
                     pendingSyncCount = pendingSyncCount,
                     failedSyncCount = failedSyncCount,
+                    todayActivityCount = todayActivityEntries.size,
                     isOnline = isOnline,
                     isSyncing = isSyncing,
                     lastSyncAtMillis = lastSyncAtMillis,
                     onProfileClick = { showProfileDialog = true },
                     onCustomizeClick = { showCustomizeDialog = true },
+                    onOpenTodayActivity = { showTodayActivityDialog = true },
                     onSyncNow = onSyncNow,
                     onRetryFailed = onRetryFailed,
                     onDiscardFailed = onDiscardFailed,
                     onOpenSyncQueue = { showSyncQueueDialog = true }
                 )
+            }
+
+            if (!onboardingDismissed) {
+                item {
+                    RoleOnboardingTipCard(
+                        activeRole = activeRole,
+                        onDismiss = onDismissOnboarding
+                    )
+                }
             }
 
             // 1A. ENFOQUE OPERATIVO PERSONALIZADO DEL DÍA POR ROL
@@ -942,6 +1059,7 @@ fun DashboardScreen(
                                     QuickDashboardTaskRow(
                                         tarea = tarea,
                                         onCompleteClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             onToggleTask(tarea.id, true, tarea.observaciones)
                                         },
                                         onOpenClick = onNavigateToTasksSchedule
@@ -1478,6 +1596,7 @@ fun DashboardScreen(
             }
         }
         }
+        }
     }
 
     // Modal de Ficha de Usuario / Cerrar Turno
@@ -1485,6 +1604,7 @@ fun DashboardScreen(
         RoleSelectionDialog(
             currentRole = activeRole,
             activeProfile = activeProfile,
+            farmName = farmNameDisplay,
             onRoleSelected = onRoleChanged,
             onDismissRequest = { showProfileDialog = false },
             onLogout = onLogout
@@ -1603,6 +1723,8 @@ fun DashboardScreen(
             currentPrefs = effectivePrefs,
             galpones = galponesCatalog,
             turnos = horariosCatalog.filter { it.tipoHorario == "TURNO_JORNADA" }.ifEmpty { horariosCatalog },
+            largeTextEnabled = largeTextEnabled,
+            onLargeTextChanged = onLargeTextChanged,
             onSave = { updated ->
                 onSaveUiPreferences(updated)
                 showCustomizeDialog = false
@@ -1612,6 +1734,89 @@ fun DashboardScreen(
                 showCustomizeDialog = false
             },
             onDismissRequest = { showCustomizeDialog = false }
+        )
+    }
+
+    if (showTodayActivityDialog) {
+        val sdfHoy = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+        AlertDialog(
+            onDismissRequest = { showTodayActivityDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.History, contentDescription = null, tint = FieldPrimary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Mi Actividad de Hoy (${todayActivityEntries.size})", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                if (todayActivityEntries.isEmpty()) {
+                    Text(
+                        text = "Aún no registras movimientos locales hoy. Cuando guardes raciones, labores o eventos, podrás revisarlos aquí al instante.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FieldOnSurfaceVariant
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(todayActivityEntries.size) { idx ->
+                            val entry = todayActivityEntries[idx]
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = FieldSurfaceContainerLow,
+                                border = BorderStroke(1.dp, FieldOutlineVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.titulo,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = FieldDarkBorder,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${sdfHoy.format(Date(entry.timestamp))} • ${entry.subtitulo}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontSize = 11.sp,
+                                            color = FieldOnSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (entry.sincronizado) FieldGreenPositive.copy(alpha = 0.14f) else FieldWarningContainer
+                                    ) {
+                                        Text(
+                                            text = if (entry.sincronizado) "Sync" else "Pendiente",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = if (entry.sincronizado) FieldGreenPositive else FieldOrangeWarning,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTodayActivityDialog = false }) { Text("Cerrar") }
+            },
+            containerColor = FieldSurfaceContainerLowest
         )
     }
 
@@ -1723,6 +1928,7 @@ fun DashboardScreen(
 
 @Composable
 private fun DashboardCompactTopBar(
+    farmName: String = "GRANJA SAN JOSÉ",
     pendingSyncCount: Int,
     failedSyncCount: Int,
     isOnline: Boolean = true,
@@ -1774,7 +1980,7 @@ private fun DashboardCompactTopBar(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "GRANJA SAN JOSÉ",
+                        text = farmName,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Black,
                         color = FieldPrimary,
@@ -1902,11 +2108,13 @@ private fun RoleShiftHeaderCard(
     horariosCatalog: List<CatHorarioEntity>,
     pendingSyncCount: Int,
     failedSyncCount: Int,
+    todayActivityCount: Int = 0,
     isOnline: Boolean = true,
     isSyncing: Boolean = false,
     lastSyncAtMillis: Long = 0L,
     onProfileClick: () -> Unit,
     onCustomizeClick: () -> Unit,
+    onOpenTodayActivity: () -> Unit = {},
     onSyncNow: () -> Unit,
     onRetryFailed: () -> Unit,
     onDiscardFailed: () -> Unit,
@@ -2072,7 +2280,7 @@ private fun RoleShiftHeaderCard(
         Spacer(modifier = Modifier.height(10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             TactileButton(
                 onClick = onCustomizeClick,
@@ -2086,6 +2294,17 @@ private fun RoleShiftHeaderCard(
                 modifier = Modifier.weight(1f)
             )
             TactileButton(
+                onClick = onOpenTodayActivity,
+                text = if (todayActivityCount > 0) "Hoy ($todayActivityCount)" else "Hoy",
+                icon = Icons.Default.History,
+                backgroundColor = FieldSurfaceContainer,
+                contentColor = FieldPrimary,
+                minHeight = 38.dp,
+                shadowOffset = 1.dp,
+                compact = true,
+                modifier = Modifier.weight(0.95f)
+            )
+            TactileButton(
                 onClick = onProfileClick,
                 text = "Turno",
                 icon = Icons.Default.Badge,
@@ -2094,7 +2313,7 @@ private fun RoleShiftHeaderCard(
                 minHeight = 38.dp,
                 shadowOffset = 1.dp,
                 compact = true,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(0.8f)
             )
         }
 
@@ -2575,6 +2794,55 @@ private fun RoleDailyFocusCard(
                     color = accent,
                     trackColor = FieldSurfaceContainerLowest
                 )
+            }
+        }
+    }
+}
+
+private data class TodayActivityItem(
+    val titulo: String,
+    val subtitulo: String,
+    val timestamp: Long,
+    val sincronizado: Boolean
+)
+
+@Composable
+private fun RoleOnboardingTipCard(
+    activeRole: UserRole,
+    onDismiss: () -> Unit
+) {
+    val (titulo, cuerpo) = when (activeRole) {
+        UserRole.OPERARIO -> "Guía rápida de Turno Operario" to
+            "Desliza hacia abajo en Inicio para traer insumos o rutinas de la Web. Todo lo que registres sin internet se guarda seguro en tu teléfono."
+        UserRole.VETERINARIO -> "Guía rápida Veterinaria" to
+            "En Vademécum ves medicamentos y protocolos vacunales al día; en Calendario puedes deslizar a la izquierda cualquier tarea para completarla."
+        UserRole.ADMINISTRADOR -> "Guía rápida de Administración" to
+            "Consulta tu valoración en Bodega, programa rutinas repetitivas en Agenda y ajusta Texto Grande o Moneda desde Personalizar."
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = FieldSecondaryContainer.copy(alpha = 0.7f),
+        border = BorderStroke(1.dp, FieldPrimary.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Default.Lightbulb,
+                contentDescription = null,
+                tint = FieldPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(titulo, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = FieldPrimary)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(cuerpo, style = MaterialTheme.typography.bodySmall, fontSize = 11.sp, color = FieldDarkBorder)
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.Close, contentDescription = "Ocultar guía", tint = FieldOnSurfaceVariant, modifier = Modifier.size(16.dp))
             }
         }
     }

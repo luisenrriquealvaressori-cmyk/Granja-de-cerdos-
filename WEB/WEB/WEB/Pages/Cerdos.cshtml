@@ -1984,10 +1984,10 @@
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || "No se pudo trasladar.");
             cerrarModalTrasladoMasivo();
-            alert(data.message || "Traslado completado.");
-            window.location.reload();
+            window.showToast(data.message || "Traslado completado.", "ok");
+            setTimeout(() => window.location.reload(), 650);
         } catch (err) {
-            alert(err.message || "Error al trasladar.");
+            window.showToast(err.message || "Error al trasladar.", "error");
         }
     }
 
@@ -2022,10 +2022,10 @@
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || "Error guardando pesaje.");
             cerrarModalPesajeRapido();
-            alert(data.message || "Peso actualizado.");
-            window.location.reload();
+            window.showToast(data.message || "Peso actualizado.", "ok");
+            setTimeout(() => window.location.reload(), 650);
         } catch (err) {
-            alert(err.message || "No se pudo guardar el peso.");
+            window.showToast(err.message || "No se pudo guardar el peso.", "error");
         }
     }
 </script>

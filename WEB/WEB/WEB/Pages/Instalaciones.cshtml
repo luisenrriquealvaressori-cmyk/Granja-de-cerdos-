@@ -1370,10 +1370,10 @@
                 const res = await fetch('/api/v1/instalaciones/sincronizar-capacidades', { method: 'POST' });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Error al sincronizar capacidades.');
-                alert(data.message || 'Capacidades sincronizadas.');
-                window.location.reload();
+                window.showToast(data.message || 'Capacidades sincronizadas.', 'ok');
+                setTimeout(() => window.location.reload(), 650);
             } catch (err) {
-                alert(err.message || 'No se pudieron sincronizar las capacidades.');
+                window.showToast(err.message || 'No se pudieron sincronizar las capacidades.', 'error');
                 btn.disabled = false;
                 btn.innerHTML = prev;
             }

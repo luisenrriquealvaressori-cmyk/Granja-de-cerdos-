@@ -1145,10 +1145,10 @@
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Error registrando pesaje.');
                 cerrarModal('modal-pesaje-lote');
-                alert(data.message || 'Pesaje registrado.');
-                window.location.reload();
+                window.showToast(data.message || 'Pesaje registrado.', 'ok');
+                setTimeout(() => window.location.reload(), 650);
             } catch (err) {
-                alert(err.message || 'No se pudo registrar el pesaje.');
+                window.showToast(err.message || 'No se pudo registrar el pesaje.', 'error');
             }
         }
     </script>

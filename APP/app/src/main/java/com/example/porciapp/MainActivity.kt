@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -27,6 +29,8 @@ import com.example.porciapp.ui.navigation.Screen
 import com.example.porciapp.ui.screens.*
 import com.example.porciapp.ui.theme.FieldBackground
 import com.example.porciapp.ui.theme.PORCIAPPTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -45,6 +49,14 @@ class MainActivity : ComponentActivity() {
         SyncManager.setupPeriodicSync(applicationContext)
 
         setContent {
+            val largeTextEnabled by farmRepository.sessionManager.largeTextFlow.collectAsState()
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = baseDensity.density,
+                    fontScale = baseDensity.fontScale * if (largeTextEnabled) 1.15f else 1.0f
+                )
+            ) {
             PORCIAPPTheme(darkTheme = false) {
                 val coroutineScope = rememberCoroutineScope()
                 val snackbarHostState = remember { SnackbarHostState() }
@@ -141,6 +153,20 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Auto-polling ligero en primer plano (cada 60 s con ETag/304) para ver cambios Web en vivo
+                LaunchedEffect(activeSession?.token, isOnline) {
+                    val session = activeSession ?: return@LaunchedEffect
+                    if (!isOnline || session.isExpired() || session.token.startsWith("OFFLINE_BEARER")) return@LaunchedEffect
+                    while (isActive) {
+                        delay(60_000L)
+                        if (networkMonitor.isCurrentlyOnline() && !farmRepository.isSyncing.value) {
+                            try {
+                                farmRepository.refreshCatalog()
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+
                 // Observar métricas dinámicas reactivas desde Room SQLite
                 val pendingCount by farmRepository.pendingSyncCount.collectAsState(initial = 0)
                 val failedItems by farmRepository.failedSyncItems.collectAsState(initial = emptyList())
@@ -149,6 +175,9 @@ class MainActivity : ComponentActivity() {
                 val lechonesHoy by farmRepository.lechonesHoyFlow.collectAsState(initial = 0)
                 val alimentoKgHoy by farmRepository.alimentoKgHoyFlow.collectAsState(initial = 0.0)
                 val tratamientosHoy by farmRepository.tratamientosHoyFlow.collectAsState(initial = 0)
+                val listaTratamientos by farmRepository.tratamientosFlow.collectAsState(initial = emptyList())
+                val listaEventos by farmRepository.eventosFlow.collectAsState(initial = emptyList())
+                val listaConsumos by farmRepository.consumosFlow.collectAsState(initial = emptyList())
                 val registrosOperaciones by remember(activeRole) {
                     farmRepository.getOperacionesForRoleFlow(activeRole)
                 }.collectAsState(initial = emptyList())
@@ -160,6 +189,9 @@ class MainActivity : ComponentActivity() {
                 }.collectAsState(initial = emptyList())
                 val notificacionesNoLeidas = remember(listaNotificaciones) { listaNotificaciones.count { !it.leida } }
                 val cerdosDb by farmRepository.cerdosFlow.collectAsState(initial = emptyList())
+                var onboardingDismissed by remember(activeRole) {
+                    mutableStateOf(farmRepository.sessionManager.isOnboardingDismissed(activeRole))
+                }
 
                 // Flujos de catálogos maestros y preferencias de UI personalizables por rol
                 val galponesCat by farmRepository.galponesCatFlow.collectAsState(initial = emptyList())
@@ -204,6 +236,27 @@ class MainActivity : ComponentActivity() {
                                 SyncManager.enqueueReconnectSync(context)
                                 snackbarHostState.showSnackbar("$accion • Guardado en SQLite (se enviará al reconectar)")
                             }
+                        }
+                    }
+                }
+
+                val toggleTaskWithUndo: (String, Boolean, String) -> Unit = { id, completed, obs ->
+                    coroutineScope.launch {
+                        farmRepository.toggleTask(id, completed, obs)
+                        if (!networkMonitor.isCurrentlyOnline()) {
+                            SyncManager.enqueueReconnectSync(context)
+                        } else {
+                            try { farmRepository.syncAll() } catch (_: Exception) {}
+                        }
+                        val msg = if (completed) "Tarea completada" else "Tarea marcada como pendiente"
+                        val res = snackbarHostState.showSnackbar(
+                            message = msg,
+                            actionLabel = "Deshacer",
+                            duration = SnackbarDuration.Short
+                        )
+                        if (res == SnackbarResult.ActionPerformed) {
+                            farmRepository.toggleTask(id, !completed, obs)
+                            syncAndNotify("Acción deshecha")
                         }
                     }
                 }
@@ -304,12 +357,23 @@ class MainActivity : ComponentActivity() {
                                     tareas = listaTareas,
                                     cerdosFromDb = cerdosDb,
                                     operacionesGastos = registrosOperaciones,
+                                    tratamientosHoyList = listaTratamientos,
+                                    eventosHoyList = listaEventos,
+                                    consumosHoyList = listaConsumos,
+                                    bajasHoyList = listaBajas,
                                     galponesCatalog = galponesCat,
                                     horariosCatalog = horariosCat,
                                     insumosCatalog = insumosCat,
                                     activeRole = activeRole,
                                     activeProfile = activeProfile,
                                     uiPrefs = uiPrefs,
+                                    largeTextEnabled = largeTextEnabled,
+                                    onLargeTextChanged = { farmRepository.sessionManager.setLargeText(it) },
+                                    onboardingDismissed = onboardingDismissed,
+                                    onDismissOnboarding = {
+                                        farmRepository.sessionManager.dismissOnboarding(activeRole)
+                                        onboardingDismissed = true
+                                    },
                                     onSaveUiPreferences = { prefs ->
                                         coroutineScope.launch {
                                             farmRepository.updateUiPreferences(activeProfile.id, activeRole, prefs)
@@ -338,12 +402,7 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToTasksSchedule = { currentScreen = Screen.TasksSchedule },
                                     onNavigateToMortality = { currentScreen = Screen.Mortality },
                                     onNavigateToInventory = { currentScreen = Screen.CatalogInventory },
-                                    onToggleTask = { id, completed, obs ->
-                                        coroutineScope.launch {
-                                            farmRepository.toggleTask(id, completed, obs)
-                                            syncAndNotify("Tarea completada")
-                                        }
-                                    },
+                                    onToggleTask = toggleTaskWithUndo,
                                     onMarcarNotificacionLeida = { notifId ->
                                         coroutineScope.launch {
                                             farmRepository.marcarNotificacionLeida(notifId)
@@ -630,12 +689,7 @@ class MainActivity : ComponentActivity() {
                                             syncAndNotify(if (activa) "Rutina reactivada" else "Rutina pausada")
                                         }
                                     },
-                                    onToggleTask = { id, completed, obs ->
-                                        coroutineScope.launch {
-                                            farmRepository.toggleTask(id, completed, obs)
-                                            syncAndNotify("Estado de tarea actualizado")
-                                        }
-                                    },
+                                    onToggleTask = toggleTaskWithUndo,
                                     onSaveNewTask = { nuevaTarea ->
                                         coroutineScope.launch {
                                             farmRepository.scheduleTask(nuevaTarea)
@@ -697,6 +751,7 @@ class MainActivity : ComponentActivity() {
                             }
                     }
                 }
+            }
             }
         }
     }

@@ -61,6 +61,7 @@ data class CatalogPreferenciasUi(
 /** Datos de referencia reales descargados del servidor (cerdas, verracos, medicamentos, alimentos, lotes, silos, tareas, notificaciones y catálogos maestros). */
 data class Catalog(
     val generadoEn: Long = 0L,
+    val nombreGranja: String = "",
     val cerdas: List<CatalogCerda> = emptyList(),
     val verracos: List<CatalogVerraco> = emptyList(),
     val medicamentos: List<CatalogInsumo> = emptyList(),
@@ -88,6 +89,7 @@ data class Catalog(
 
     /** Gson puede inyectar nulls en campos nuevos cuando lee un JSON cacheado viejo. */
     fun sanitized(): Catalog = copy(
+        nombreGranja = nombreGranja.orEmpty(),
         cerdas = cerdas.orEmpty(),
         verracos = verracos.orEmpty(),
         medicamentos = medicamentos.orEmpty(),

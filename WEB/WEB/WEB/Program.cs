@@ -614,6 +614,12 @@ app.MapPost("/api/v1/instalaciones/sincronizar-capacidades", async (WEB.Services
 }).RequireAuthorization(WEB.Security.Policies.LotesGestionar);
 
 // Exportaciones CSV (compatibles con Excel)
+app.MapGet("/api/v1/ui/quick-search", async (string? q, ClaimsPrincipal user, WEB.Services.AgroPigDataService dataService) =>
+{
+    var hits = await dataService.BuscarRapidoUiAsync(q ?? "", user.FindFirstValue(ClaimTypes.Role));
+    return Results.Ok(hits);
+}).RequireAuthorization();
+
 app.MapGet("/api/v1/export/gastos.csv", async (string? lote, WEB.Services.AgroPigDataService dataService) =>
 {
     var bytes = await dataService.GenerarCsvGastosAsync(lote);

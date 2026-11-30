@@ -257,6 +257,7 @@ fun RoleContextBanner(
 fun RoleSelectionDialog(
     currentRole: UserRole,
     activeProfile: UserProfile = UserProfile.defaultFor(currentRole),
+    farmName: String = "Granja Porcina San José",
     onRoleSelected: (UserRole) -> Unit = {},
     onDismissRequest: () -> Unit,
     onLogout: (() -> Unit)? = null
@@ -421,7 +422,7 @@ fun RoleSelectionDialog(
                         ) {
                             Text("Granja:", style = MaterialTheme.typography.labelSmall, color = FieldOnSurfaceVariant)
                             Text(
-                                text = "Granja Porcina San José",
+                                text = farmName.ifBlank { "Granja Porcina San José" },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = FieldOnSurface,
@@ -585,6 +586,8 @@ fun CustomizeWorkspaceDialog(
     currentPrefs: WorkspaceUiPreferences,
     galpones: List<CatGalponEntity>,
     turnos: List<CatHorarioEntity>,
+    largeTextEnabled: Boolean = false,
+    onLargeTextChanged: (Boolean) -> Unit = {},
     onSave: (WorkspaceUiPreferences) -> Unit,
     onResetDefault: () -> Unit,
     onDismissRequest: () -> Unit
@@ -818,7 +821,7 @@ fun CustomizeWorkspaceDialog(
                     }
                 }
 
-                // Modo compacto + Moneda Admin
+                // Modo compacto + Texto Grande + Moneda Admin
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -835,6 +838,24 @@ fun CustomizeWorkspaceDialog(
                         color = FieldOnSurface
                     )
                     Switch(checked = modoCompacto, onCheckedChange = { modoCompacto = it })
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(FieldSurfaceContainerLow)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Texto Grande de Campo (+15%)",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FieldOnSurface
+                    )
+                    Switch(checked = largeTextEnabled, onCheckedChange = onLargeTextChanged)
                 }
 
                 if (activeRole.puedeVerCostos) {

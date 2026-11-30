@@ -15,12 +15,16 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     
-    <!-- Tailwind CSS Precompilado Estático -->
+    <!-- Tailwind CSS Precompilado Estático + Mejoras UX -->
     <link rel="stylesheet" href="~/css/app.min.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/ux-enhancements.css" asp-append-version="true" />
+    <link rel="manifest" href="~/manifest.json" />
+    <meta name="theme-color" content="#3E562A" />
     <!-- Chart.js 4.4 for Modern Animated Bar & Financial Visualizations -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body class="h-full bg-surface text-on-surface antialiased flex flex-col font-body text-sm overflow-x-hidden">
+    <div id="agropig-top-progress" aria-hidden="true"></div>
     <a href="#contenido" class="skip-link">Saltar al contenido</a>
     @{
         var currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
@@ -29,6 +33,7 @@
         var bloqueadoPorPassword = RoleService.DebeCambiarPassword;
         var toast = ViewContext.TempData["Toast"] as string;
         var notifs = await DataService.GetNotificacionesActivasAsync(rol, user.Nombre);
+        var badges = await DataService.GetSidebarBadgeCountsAsync(rol, user.Nombre);
         var nombreGranja = await DataService.GetNombreGranjaPrincipalAsync();
     }
 
@@ -159,10 +164,16 @@
                             <span class="material-symbols-outlined @(currentPage == "/Reproduccion" ? "fill" : "")">vaccines</span>
                             <span>Ciclo 114d &amp; Partos</span>
                         </div>
-                        @if (RoleService.EsVeterinario)
-                        {
-                            <span class="text-[9px] font-bold px-1.5 py-0.2 bg-teal-100 text-teal-800 rounded">Clínica</span>
-                        }
+                        <div class="flex items-center gap-1">
+                            @if (badges.PartosProximos > 0)
+                            {
+                                <span class="text-[9px] font-black px-1.5 py-0.2 bg-rose-100 text-rose-800 rounded-full" title="Partos en los próximos 7 días">@badges.PartosProximos</span>
+                            }
+                            else if (RoleService.EsVeterinario)
+                            {
+                                <span class="text-[9px] font-bold px-1.5 py-0.2 bg-teal-100 text-teal-800 rounded">Clínica</span>
+                            }
+                        </div>
                     </a>
                 }
 
@@ -181,7 +192,14 @@
                         <span class="material-symbols-outlined @(currentPage == "/Calendario" ? "fill" : "")">calendar_month</span>
                         <span>@(RoleService.EsVeterinario ? "Agenda Clínica" : RoleService.EsOperario ? "Mis Tareas & Labores" : "Tareas & Labores Sync")</span>
                     </div>
-                    <span class="text-[9px] font-bold px-1.5 py-0.2 bg-primary/10 text-primary rounded">Móvil</span>
+                    @if (badges.TareasPendientesHoy > 0)
+                    {
+                        <span class="text-[9px] font-black px-1.5 py-0.2 bg-primary text-white rounded-full" title="Pendientes hoy">@badges.TareasPendientesHoy</span>
+                    }
+                    else
+                    {
+                        <span class="text-[9px] font-bold px-1.5 py-0.2 bg-primary/10 text-primary rounded">Móvil</span>
+                    }
                 </a>
 
                 <div class="text-[10px] font-bold uppercase tracking-wider text-outline px-3 pt-2.5 pb-0.5">
@@ -194,6 +212,10 @@
                         <span class="material-symbols-outlined @(currentPage == "/Inventario" ? "fill" : "")">inventory_2</span>
                         <span>@(RoleService.EsVeterinario ? "Farmacia & Stock" : RoleService.EsOperario ? "Silos & Bodega Física" : "Silos & Kardex")</span>
                     </div>
+                    @if (badges.InsumosBajoStock > 0)
+                    {
+                        <span class="text-[9px] font-black px-1.5 py-0.2 bg-amber-100 text-amber-900 border border-amber-300 rounded-full" title="Insumos bajo stock mínimo">@badges.InsumosBajoStock</span>
+                    }
                 </a>
 
                 <!-- 8. Compras & Descuentos (Admin y Veterinario) -->
@@ -290,6 +312,11 @@
 
             <!-- Right Trailing Actions & User Cluster -->
             <div class="flex items-center gap-2 sm:gap-3 ml-auto sm:ml-0">
+                <button type="button" onclick="openCmdPalette()" class="inline-flex items-center gap-1.5 bg-surface-container-low border border-outline-variant text-on-surface-variant px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-surface-container transition" title="Buscador rápido global (Ctrl+K)">
+                    <span class="material-symbols-outlined text-[16px] text-primary">search</span>
+                    <span class="hidden md:inline">Buscar…</span>
+                    <span class="hidden lg:inline kbd-hint">Ctrl+K</span>
+                </button>
                 @if (RoleService.PuedeGestionarPresupuestos)
                 {
                     <button class="inline-flex items-center gap-1.5 bg-surface-container-lowest border border-secondary text-primary px-3 py-1.5 rounded text-xs font-semibold hover:bg-surface-container-low active:scale-[0.99] transition-all" type="button" onclick="if(window.toggleOffcanvas) toggleOffcanvas(true); else window.location.href='/Presupuestos';">
@@ -431,6 +458,19 @@
                 <button type="button" data-confirm-cancel class="rounded-xl border border-outline-variant px-4 py-2 text-sm font-semibold text-on-surface-variant hover:bg-surface-container-low transition">Cancelar</button>
                 <button type="button" id="confirm-accept" class="rounded-xl bg-error text-white px-4 py-2 text-sm font-bold shadow-md hover:opacity-90 active:scale-[.98] transition">Sí, continuar</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Modal Paleta Rápida / Buscador Global (Ctrl+K) -->
+    <div id="cmd-palette-modal" class="fixed inset-0 z-[65] hidden items-start justify-center pt-16 sm:pt-24 p-4" role="dialog" aria-modal="true" aria-labelledby="cmd-palette-input">
+        <div class="absolute inset-0 bg-black/45 backdrop-blur-[2px]" onclick="closeCmdPalette()"></div>
+        <div class="relative w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-outline-variant overflow-hidden">
+            <div class="flex items-center gap-2.5 px-4 py-3 border-b border-outline-variant/70 bg-surface-container-low/50">
+                <span class="material-symbols-outlined text-primary text-[20px]">search</span>
+                <input id="cmd-palette-input" type="text" autocomplete="off" placeholder="Buscar cerdo (crotal), lote, insumo, silo o módulo…" class="flex-1 bg-transparent text-sm font-medium text-on-surface outline-none placeholder:text-outline" />
+                <button type="button" onclick="closeCmdPalette()" class="text-[11px] font-bold text-outline hover:text-on-surface px-2 py-0.5 rounded border border-outline-variant">Esc</button>
+            </div>
+            <div id="cmd-palette-results" class="max-h-80 overflow-y-auto p-2 flex flex-col gap-1"></div>
         </div>
     </div>
 
@@ -590,13 +630,186 @@
                 });
             });
 
-            // Esc cierra el menú lateral móvil y las notificaciones
+            // Esc cierra el menú lateral móvil, notificaciones y paleta Ctrl+K
             document.addEventListener('keydown', function (e) {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                    e.preventDefault();
+                    if (window.openCmdPalette) window.openCmdPalette();
+                    return;
+                }
                 if (e.key !== 'Escape') return;
+                if (window.closeCmdPalette) window.closeCmdPalette();
                 var dd = document.getElementById('dropdown-notificaciones');
                 if (dd && !dd.classList.contains('hidden')) toggleDropdownNotificaciones();
                 var sb = document.getElementById('main-sidebar');
                 if (sb && !sb.classList.contains('-translate-x-full') && window.innerWidth < 768) toggleMobileSidebar();
+            });
+
+            // Barra de progreso superior en navegación y envío de formularios
+            var bar = document.getElementById('agropig-top-progress');
+            function startProgress() {
+                if (!bar) return;
+                bar.classList.remove('done');
+                bar.classList.add('active');
+            }
+            document.addEventListener('click', function (e) {
+                var a = e.target.closest('a[href^="/"]');
+                if (a && !a.hasAttribute('download') && a.target !== '_blank' && !e.ctrlKey && !e.metaKey) startProgress();
+            });
+            document.addEventListener('submit', function (e) {
+                if (!e.defaultPrevented && e.target && e.target.method === 'post') {
+                    startProgress();
+                    try { sessionStorage.setItem('agropig_scroll_' + location.pathname + location.search, String(window.scrollY)); } catch (_) {}
+                }
+            });
+            window.addEventListener('pageshow', function () {
+                if (bar) { bar.classList.remove('active', 'done'); }
+                try {
+                    var k = 'agropig_scroll_' + location.pathname + location.search;
+                    var savedY = sessionStorage.getItem(k);
+                    if (savedY !== null) {
+                        sessionStorage.removeItem(k);
+                        var y = parseInt(savedY, 10);
+                        if (!isNaN(y) && y > 0) requestAnimationFrame(function () { window.scrollTo(0, y); });
+                    }
+                } catch (_) {}
+            });
+        })();
+
+        // Paleta de comandos y búsqueda rápida global
+        (function () {
+            var modal = document.getElementById('cmd-palette-modal');
+            var input = document.getElementById('cmd-palette-input');
+            var host = document.getElementById('cmd-palette-results');
+            if (!modal || !input || !host) return;
+
+            var quickActions = [
+                { Tipo: 'Módulo', Titulo: 'Consola Principal', Subtitulo: 'Vista general según rol', Url: '/', Icono: 'dashboard' },
+                { Tipo: 'Módulo', Titulo: 'Lotes y Corrales', Subtitulo: 'Censo y proyección de lotes', Url: '/Lotes', Icono: 'pets' },
+                { Tipo: 'Módulo', Titulo: 'Padrón de Cerdos', Subtitulo: 'Cerdos individuales, jaulas y pesajes', Url: '/Cerdos', Icono: 'grid_view' },
+                { Tipo: 'Módulo', Titulo: 'Galpones, Jaulas & Silos', Subtitulo: 'Infraestructura dinámica', Url: '/Instalaciones', Icono: 'domain' },
+                { Tipo: 'Módulo', Titulo: 'Calendario & Rutinas', Subtitulo: 'Tareas únicas y repetitivas', Url: '/Calendario', Icono: 'calendar_month' },
+                { Tipo: 'Módulo', Titulo: 'Silos & Bodega / Kardex', Subtitulo: 'Insumos y existencias', Url: '/Inventario', Icono: 'inventory_2' }
+                @if (RoleService.EsAdmin || RoleService.EsVeterinario)
+                {
+                    <text>,
+                    { Tipo: 'Clínica', Titulo: 'Ciclo 114d & Maternidad', Subtitulo: 'Inseminación, partos y destetes', Url: '/Reproduccion', Icono: 'vaccines' },
+                    { Tipo: 'Gestión', Titulo: 'Catálogos & Protocolos', Subtitulo: 'Labores, horarios y plan vacunal', Url: '/Catalogos', Icono: 'tune' },
+                    { Tipo: 'Gestión', Titulo: 'Compras & Requisiciones', Subtitulo: 'Proveedores y órdenes de compra', Url: '/Compras', Icono: 'shopping_cart' }
+                    </text>
+                }
+                @if (RoleService.EsAdmin)
+                {
+                    <text>,
+                    { Tipo: 'Admin', Titulo: 'Costes & Presupuestos', Subtitulo: 'Gastos fijos, variables y análisis', Url: '/Presupuestos', Icono: 'monitoring' },
+                    { Tipo: 'Admin', Titulo: 'Ventas & Liquidaciones', Subtitulo: 'Registro de ventas de ganado', Url: '/Ventas', Icono: 'point_of_sale' },
+                    { Tipo: 'Admin', Titulo: 'Usuarios & Roles', Subtitulo: 'Cuentas y permisos del personal', Url: '/Usuarios', Icono: 'admin_panel_settings' }
+                    </text>
+                }
+                , { Tipo: 'Acción', Titulo: 'Imprimir / Exportar PDF vista actual', Subtitulo: 'Abre el diálogo de impresión limpio', Url: '__PRINT__', Icono: 'print' }
+            ];
+
+            var activeIdx = 0;
+            var currentItems = quickActions;
+            var timer = null;
+
+            function render(items) {
+                currentItems = items;
+                activeIdx = 0;
+                host.innerHTML = '';
+                if (!items || items.length === 0) {
+                    host.innerHTML = '<div class="py-6 text-center text-xs text-outline">Sin coincidencias para tu búsqueda.</div>';
+                    return;
+                }
+                items.forEach(function (it, idx) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'cmd-item w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left transition ' +
+                        (idx === activeIdx ? 'bg-primary-fixed text-primary' : 'hover:bg-surface-container-low text-on-surface');
+                    btn.innerHTML =
+                        '<div class="flex items-center gap-2.5 min-w-0">' +
+                        '<span class="material-symbols-outlined text-[18px] text-primary shrink-0"></span>' +
+                        '<div class="min-w-0">' +
+                        '<div class="text-xs font-bold truncate"></div>' +
+                        '<div class="text-[11px] text-on-surface-variant truncate"></div>' +
+                        '</div></div>' +
+                        '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant shrink-0"></span>';
+                    btn.querySelector('.material-symbols-outlined').textContent = it.Icono || it.icono || 'arrow_forward';
+                    var divs = btn.querySelectorAll('.truncate');
+                    divs[0].textContent = it.Titulo || it.titulo || '';
+                    divs[1].textContent = it.Subtitulo || it.subtitulo || '';
+                    btn.lastChild.textContent = it.Tipo || it.tipo || '';
+                    btn.addEventListener('click', function () { selectItem(it); });
+                    host.appendChild(btn);
+                });
+            }
+
+            function selectItem(it) {
+                var url = it.Url || it.url;
+                closeCmdPalette();
+                if (url === '__PRINT__') {
+                    window.print();
+                } else if (url) {
+                    window.location.href = url;
+                }
+            }
+
+            function highlight() {
+                var nodes = host.querySelectorAll('.cmd-item');
+                nodes.forEach(function (n, i) {
+                    if (i === activeIdx) {
+                        n.classList.add('bg-primary-fixed', 'text-primary');
+                        n.scrollIntoView({ block: 'nearest' });
+                    } else {
+                        n.classList.remove('bg-primary-fixed', 'text-primary');
+                    }
+                });
+            }
+
+            window.openCmdPalette = function () {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                input.value = '';
+                render(quickActions);
+                setTimeout(function () { input.focus(); }, 20);
+            };
+            window.closeCmdPalette = function () {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            };
+
+            input.addEventListener('input', function () {
+                var q = input.value.trim();
+                clearTimeout(timer);
+                if (!q) { render(quickActions); return; }
+                var local = quickActions.filter(function (a) {
+                    return a.Titulo.toLowerCase().includes(q.toLowerCase()) || a.Subtitulo.toLowerCase().includes(q.toLowerCase());
+                });
+                if (q.length < 2) { render(local); return; }
+                timer = setTimeout(async function () {
+                    try {
+                        var res = await fetch('/api/v1/ui/quick-search?q=' + encodeURIComponent(q));
+                        if (res.ok) {
+                            var remote = await res.json();
+                            render(remote.concat(local));
+                            return;
+                        }
+                    } catch (_) {}
+                    render(local);
+                }, 200);
+            });
+
+            input.addEventListener('keydown', function (e) {
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (currentItems.length > 0) { activeIdx = (activeIdx + 1) % currentItems.length; highlight(); }
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (currentItems.length > 0) { activeIdx = (activeIdx - 1 + currentItems.length) % currentItems.length; highlight(); }
+                } else if (e.key === 'Enter' && currentItems[activeIdx]) {
+                    e.preventDefault();
+                    selectItem(currentItems[activeIdx]);
+                }
             });
         })();
 

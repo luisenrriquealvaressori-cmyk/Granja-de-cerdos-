@@ -22,12 +22,15 @@ import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +75,7 @@ fun TasksScheduleScreen(
     onToggleRutina: (rutinaId: String, activa: Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val catalogState by CatalogStore.get(context).catalog.collectAsState()
     val roleAccent = when (activeProfile.rol) {
         UserRole.OPERARIO -> RoleOperarioAccent
@@ -247,12 +251,20 @@ fun TasksScheduleScreen(
         },
         containerColor = FieldBackground
     ) { innerPadding ->
-        Box(
+        PullToRefreshBox(
+            isRefreshing = isSyncing,
+            onRefresh = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onRefreshCatalog()
+            },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+                .padding(innerPadding)
         ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 640.dp)
@@ -649,16 +661,58 @@ fun TasksScheduleScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(filteredTareas, key = { it.id }) { tarea ->
-                            TactileTaskItemCard(
-                                tarea = tarea,
-                                onToggle = { isChecked ->
-                                    onToggleTask(tarea.id, isChecked, tarea.observaciones)
+                            val dismissState = rememberSwipeToDismissBoxState()
+                            LaunchedEffect(dismissState.currentValue) {
+                                if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onToggleTask(tarea.id, !tarea.completada, tarea.observaciones)
+                                    dismissState.snapTo(SwipeToDismissBoxValue.Settled)
                                 }
-                            )
+                            }
+                            SwipeToDismissBox(
+                                state = dismissState,
+                                enableDismissFromStartToEnd = false,
+                                enableDismissFromEndToStart = true,
+                                backgroundContent = {
+                                    val isUndo = tarea.completada
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (isUndo) FieldOrangeWarning else FieldGreenPositive)
+                                            .padding(horizontal = 20.dp),
+                                        contentAlignment = Alignment.CenterEnd
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = if (isUndo) "Reabrir" else "Completar",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 13.sp
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Icon(
+                                                imageVector = if (isUndo) Icons.Default.Undo else Icons.Default.CheckCircle,
+                                                contentDescription = null,
+                                                tint = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                            ) {
+                                TactileTaskItemCard(
+                                    tarea = tarea,
+                                    onToggle = { isChecked ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onToggleTask(tarea.id, isChecked, tarea.observaciones)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
         }
     }
 
@@ -956,6 +1010,7 @@ fun NewTaskDialog(
     onConfirm: (TareaEntity) -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val catalogState by CatalogStore.get(context).catalog.collectAsState()
 
     val plantillasHorarios = remember(horariosCatalog, catalogState.horarios) {

@@ -5332,6 +5332,9 @@ public partial class AgroPigDataService
         // 13. Preferencias de Interfaz Personalizable según Usuario / Rol
         cat.PreferenciasUi = await ObtenerPreferenciasUiUsuarioAsync(usuarioId, rol);
 
+        // 14. Nombre dinámico de la granja principal
+        cat.NombreGranja = await GetNombreGranjaPrincipalAsync();
+
         return cat;
     }
 
@@ -5550,6 +5553,157 @@ public partial class AgroPigDataService
                 Proveedores = cat.Proveedores
             };
         }) ?? new CatalogosFormularioWebViewModel();
+    }
+
+    public async Task<SidebarBadgeCounts> GetSidebarBadgeCountsAsync(string? rolRaw, string? usuarioNombre = null)
+    {
+        var rol = AppRoles.Normalizar(rolRaw) ?? AppRoles.Operario;
+        var uKey = (usuarioNombre ?? "").Trim().ToLowerInvariant();
+        return await _cache.GetOrCreateAsync(CacheKey("sidebar_badges", rol, uKey), async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(30);
+            int tareasHoy = 0, bajoStock = 0, partosProx = 0;
+            bool esOp = rol == AppRoles.Operario;
+            bool esVet = rol == AppRoles.Veterinario;
+
+            try
+            {
+                await using var conn = CreateConnection();
+                await conn.OpenAsync();
+
+                var tareaWhere = esOp
+                    ? " AND (COALESCE(asignado_a_rol, '') IN ('Operario', 'operario_galpon', 'Ambos', '') OR (@uPat <> '' AND asignado_a_nombre ILIKE @uPat)) "
+                    : (esVet
+                        ? " AND (COALESCE(asignado_a_rol, '') IN ('Veterinario', 'director_veterinario', 'Ambos', '') OR (@uPat <> '' AND asignado_a_nombre ILIKE @uPat)) "
+                        : "");
+
+                await using (var cmdT = new NpgsqlCommand($@"
+                    SELECT COUNT(*) FROM tareas_actividades_granja
+                    WHERE estado <> 'completada' AND fecha_programada = CURRENT_DATE {tareaWhere};", conn))
+                {
+                    if (esOp || esVet)
+                        cmdT.Parameters.AddWithValue("uPat", string.IsNullOrWhiteSpace(usuarioNombre) ? "" : $"%{usuarioNombre.Trim()}%");
+                    tareasHoy = Convert.ToInt32(await cmdT.ExecuteScalarAsync() ?? 0);
+                }
+
+                var insFilter = esOp
+                    ? " AND c.codigo NOT IN ('MED', 'VAC', 'BIOL', 'FARM') AND c.nombre NOT ILIKE '%medic%' AND c.nombre NOT ILIKE '%vacun%' AND c.nombre NOT ILIKE '%antibiot%' AND c.nombre NOT ILIKE '%farmac%' "
+                    : "";
+                await using (var cmdI = new NpgsqlCommand($@"
+                    SELECT COUNT(*) FROM insumos_catalogo i
+                    JOIN categorias_insumos c ON c.id = i.categoria_id
+                    WHERE i.activo = TRUE AND i.stock_actual <= i.stock_minimo_seguridad {insFilter};", conn))
+                {
+                    bajoStock = Convert.ToInt32(await cmdI.ExecuteScalarAsync() ?? 0);
+                }
+
+                if (!esOp)
+                {
+                    try
+                    {
+                        await using var cmdP = new NpgsqlCommand(@"
+                            SELECT COUNT(*) FROM v_radar_partos_inminentes
+                            WHERE dias_para_parto BETWEEN -2 AND 7;", conn);
+                        partosProx = Convert.ToInt32(await cmdP.ExecuteScalarAsync() ?? 0);
+                    }
+                    catch { partosProx = 0; }
+                }
+            }
+            catch { /* Resiliente */ }
+
+            return new SidebarBadgeCounts(tareasHoy, bajoStock, partosProx);
+        }) ?? new SidebarBadgeCounts(0, 0, 0);
+    }
+
+    public async Task<List<QuickSearchHit>> BuscarRapidoUiAsync(string query, string? rolRaw)
+    {
+        var results = new List<QuickSearchHit>();
+        var q = (query ?? "").Trim();
+        if (q.Length < 2) return results;
+
+        var rol = AppRoles.Normalizar(rolRaw) ?? AppRoles.Operario;
+        bool esOp = rol == AppRoles.Operario;
+        var pat = $"%{q}%";
+
+        try
+        {
+            await using var conn = CreateConnection();
+            await conn.OpenAsync();
+
+            // 1. Cerdos individuales
+            await using (var cmd = new NpgsqlCommand(@"
+                SELECT ci.crotal, ci.etapa_actual, COALESCE(jc.codigo, '')
+                FROM cerdos_individuales ci
+                LEFT JOIN jaulas_corrales jc ON jc.id = ci.jaula_corral_id
+                WHERE ci.activo = TRUE AND (ci.crotal ILIKE @pat OR COALESCE(ci.rfid, '') ILIKE @pat)
+                ORDER BY ci.crotal LIMIT 4;", conn))
+            {
+                cmd.Parameters.AddWithValue("pat", pat);
+                await using var r = await cmd.ExecuteReaderAsync();
+                while (await r.ReadAsync())
+                {
+                    var cr = r.GetString(0);
+                    results.Add(new QuickSearchHit("Cerdo", $"Cerdo {cr}", $"{r.GetString(1)} • {r.GetString(2)}", $"/Cerdos?busqueda={Uri.EscapeDataString(cr)}", "pets"));
+                }
+            }
+
+            // 2. Lotes activos
+            await using (var cmd = new NpgsqlCommand(@"
+                SELECT l.codigo_lote, l.etapa_zootecnica, l.cantidad_actual_cabezas
+                FROM lotes_produccion l
+                WHERE l.estado = 'activo' AND (l.codigo_lote ILIKE @pat OR l.etapa_zootecnica ILIKE @pat)
+                ORDER BY l.codigo_lote LIMIT 3;", conn))
+            {
+                cmd.Parameters.AddWithValue("pat", pat);
+                await using var r = await cmd.ExecuteReaderAsync();
+                while (await r.ReadAsync())
+                    results.Add(new QuickSearchHit("Lote", $"Lote {r.GetString(0)}", $"{r.GetString(1)} • {r.GetInt32(2)} cab.", "/Lotes", "workspaces"));
+            }
+
+            // 3. Insumos activos (filtrados por rol)
+            var insFilter = esOp
+                ? " AND c.codigo NOT IN ('MED', 'VAC', 'BIOL', 'FARM') AND c.nombre NOT ILIKE '%medic%' AND c.nombre NOT ILIKE '%vacun%' AND c.nombre NOT ILIKE '%antibiot%' AND c.nombre NOT ILIKE '%farmac%' "
+                : "";
+            await using (var cmd = new NpgsqlCommand($@"
+                SELECT i.nombre, i.codigo_sku, i.stock_actual, i.unidad_medida, c.nombre
+                FROM insumos_catalogo i
+                JOIN categorias_insumos c ON c.id = i.categoria_id
+                WHERE i.activo = TRUE {insFilter} AND (i.nombre ILIKE @pat OR i.codigo_sku ILIKE @pat OR c.nombre ILIKE @pat)
+                ORDER BY i.nombre LIMIT 4;", conn))
+            {
+                cmd.Parameters.AddWithValue("pat", pat);
+                await using var r = await cmd.ExecuteReaderAsync();
+                while (await r.ReadAsync())
+                    results.Add(new QuickSearchHit("Insumo", r.GetString(0), $"{r.GetString(4)} ({r.GetString(1)}) • {r.GetDecimal(2):0.#} {r.GetString(3)}", "/Inventario", "inventory_2"));
+            }
+
+            // 4. Silos y Galpones
+            await using (var cmd = new NpgsqlCommand(@"
+                SELECT nombre, codigo, nivel_actual_kg FROM silos_depositos
+                WHERE nombre ILIKE @pat OR codigo ILIKE @pat ORDER BY codigo LIMIT 2;", conn))
+            {
+                cmd.Parameters.AddWithValue("pat", pat);
+                await using var r = await cmd.ExecuteReaderAsync();
+                while (await r.ReadAsync())
+                    results.Add(new QuickSearchHit("Silo", r.GetString(0), $"{r.GetString(1)} • {r.GetDecimal(2):0.#} kg disp.", "/Instalaciones", "storage"));
+            }
+
+            // 5. Tareas pendientes próximas
+            await using (var cmd = new NpgsqlCommand(@"
+                SELECT titulo, hora_programada, COALESCE(galpon_nombre, '')
+                FROM tareas_actividades_granja
+                WHERE estado <> 'completada' AND fecha_programada >= CURRENT_DATE - INTERVAL '1 day' AND titulo ILIKE @pat
+                ORDER BY fecha_programada, hora_programada LIMIT 3;", conn))
+            {
+                cmd.Parameters.AddWithValue("pat", pat);
+                await using var r = await cmd.ExecuteReaderAsync();
+                while (await r.ReadAsync())
+                    results.Add(new QuickSearchHit("Tarea", r.GetString(0), $"{r.GetString(1)} • {r.GetString(2)}", "/Calendario", "calendar_month"));
+            }
+        }
+        catch { /* Resiliente */ }
+
+        return results;
     }
 
 
@@ -8758,6 +8912,7 @@ public class CatalogosFormularioWebViewModel
 public class MovilCatalogo
 {
     public long GeneradoEn { get; set; }
+    public string NombreGranja { get; set; } = "Granja San José";
     public List<MovilCerda> Cerdas { get; set; } = new();
     public List<MovilVerraco> Verracos { get; set; } = new();
     public List<MovilInsumo> Medicamentos { get; set; } = new();
@@ -9330,3 +9485,6 @@ public class JaulaTecnicaItem
     public string DimensionesTexto => $"{LargoFondoMetros:0.0}m fondo × {AnchoMetros:0.0}m ancho ({AreaM2:0.0} m²)";
     public string CapacidadesTexto => $"{CapacidadLechones} lechones (recría/precebo) ó {CapacidadAdultos} cerdos adultos";
 }
+
+public record SidebarBadgeCounts(int TareasPendientesHoy, int InsumosBajoStock, int PartosProximos);
+public record QuickSearchHit(string Tipo, string Titulo, string Subtitulo, string Url, string Icono);

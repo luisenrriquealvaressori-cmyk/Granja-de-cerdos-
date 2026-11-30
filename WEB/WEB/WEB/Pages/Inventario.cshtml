@@ -909,10 +909,10 @@
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Error recargando silo.');
                 cerrarModalRecargaSiloInv();
-                alert(data.message || 'Silo recargado.');
-                window.location.reload();
+                window.showToast(data.message || 'Silo recargado.', 'ok');
+                setTimeout(() => window.location.reload(), 650);
             } catch (err) {
-                alert(err.message || 'No se pudo recargar el silo.');
+                window.showToast(err.message || 'No se pudo recargar el silo.', 'error');
             }
         }
     </script>

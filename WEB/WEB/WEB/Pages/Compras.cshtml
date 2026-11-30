@@ -1164,14 +1164,14 @@
     function abrirSelectorProductoParaOrden() {
         const provId = document.getElementById('orden-proveedor-select').value;
         if (!provId) {
-            alert('Por favor selecciona primero un proveedor en la parte superior.');
+            window.showToast('Por favor selecciona primero un proveedor en la parte superior.', 'error');
             document.getElementById('orden-proveedor-select').focus();
             return;
         }
 
         const prodsProveedor = CATALOGO_JSON.filter(p => p.ProveedorId === provId);
         if (prodsProveedor.length === 0) {
-            alert('Este proveedor no tiene productos registrados en el catálogo aún.');
+            window.showToast('Este proveedor no tiene productos registrados en el catálogo aún.', 'error');
             return;
         }
 
@@ -1348,12 +1348,12 @@
     async function enviarOrdenCompra() {
         const provId = document.getElementById('orden-proveedor-select').value;
         if (!provId) {
-            alert('Debes seleccionar un proveedor.');
+            window.showToast('Debes seleccionar un proveedor.', 'error');
             return;
         }
 
         if (lineasOrden.length === 0 || !lineasOrden.some(l => l.Cantidad > 0)) {
-            alert('Debes agregar al menos un producto con cantidad mayor a cero.');
+            window.showToast('Debes agregar al menos un producto con cantidad mayor a cero.', 'error');
             return;
         }
 
@@ -1388,15 +1388,15 @@
 
             const data = await resp.json();
             if (data.exito) {
-                alert(data.mensaje);
-                window.location.href = '/Compras?tab=ordenes';
+                window.showToast(data.mensaje || 'Orden de compra emitida.', 'ok');
+                setTimeout(() => { window.location.href = '/Compras?tab=ordenes'; }, 650);
             } else {
-                alert('Atención: ' + data.mensaje);
+                window.showToast('Atención: ' + (data.mensaje || 'No se pudo emitir la orden.'), 'error');
                 btn.disabled = false;
                 btn.innerHTML = `<span class="material-symbols-outlined text-[16px]">send</span><span>Emitir Orden de Compra</span>`;
             }
         } catch (e) {
-            alert('Error de comunicación: ' + e);
+            window.showToast('Error de comunicación: ' + e, 'error');
             btn.disabled = false;
             btn.innerHTML = `<span class="material-symbols-outlined text-[16px]">send</span><span>Emitir Orden de Compra</span>`;
         }
@@ -1516,7 +1516,7 @@
     function abrirModalImprimirOrden(ordId) {
         const ord = ORDENES_JSON.find(o => o.Id === ordId);
         if (!ord) {
-            alert('Orden no encontrada en los registros.');
+            window.showToast('Orden no encontrada en los registros.', 'error');
             return;
         }
         ordenActualFactura = ord;
