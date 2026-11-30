@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
         CatClinicoEntity::class,
         PreferenciaUiEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class PorciDatabase : RoomDatabase() {
@@ -77,6 +77,16 @@ abstract class PorciDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS preferencias_ui_usuario (userKey TEXT NOT NULL PRIMARY KEY, rolBase TEXT NOT NULL, modulosVisiblesJson TEXT NOT NULL, accionesRapidasJson TEXT NOT NULL, navInferiorJson TEXT NOT NULL, galponPredeterminado TEXT NOT NULL, turnoPredeterminado TEXT NOT NULL, monedaPreferida TEXT NOT NULL, modoCompacto INTEGER NOT NULL, updatedAtMs INTEGER NOT NULL)")
 
                 seedDefaultCatalogsSql(db)
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE operaciones_gastos_campo ADD COLUMN naturalezaGasto TEXT NOT NULL DEFAULT 'variable'")
+                db.execSQL("ALTER TABLE operaciones_gastos_campo ADD COLUMN categoriaContable TEXT NOT NULL DEFAULT 'Operativo General'")
+                db.execSQL("ALTER TABLE operaciones_gastos_campo ADD COLUMN esPlanificado INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE operaciones_gastos_campo ADD COLUMN aplicarGranjaGeneral INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE tareas ADD COLUMN esRecurrente INTEGER NOT NULL DEFAULT 0")
             }
         }
 
@@ -158,7 +168,7 @@ abstract class PorciDatabase : RoomDatabase() {
                 )
                     // OJO: la cola Outbox vive aqui. Desde la version 3 todo cambio de esquema debe traer
                     // su Migration; la destruccion solo se tolera para las versiones 1 y 2 (desarrollo).
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
                     .addCallback(DatabaseCallback(scope))
                     .build()

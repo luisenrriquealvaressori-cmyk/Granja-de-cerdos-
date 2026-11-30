@@ -1,0 +1,413 @@
+@page
+@model WEB.Pages.VentasModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Ventas & Liquidaciones";
+    var inv = CultureInfo.InvariantCulture;
+    const decimal TipoCambio = 36.80m;
+    var lotesActivosJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.LotesActivos);
+}
+
+<div class="p-4 sm:p-6 max-w-[1440px] mx-auto flex flex-col gap-5">
+    <!-- Encabezado -->
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">
+                Ingresos Reales &amp; Cierre de Lotes
+            </span>
+            <h1 class="font-headline text-xl sm:text-2xl font-extrabold text-on-surface mt-1">
+                Ventas, Despachos &amp; Liquidaciones de Cerdos
+            </h1>
+            <p class="text-xs text-on-surface-variant">
+                Registra ventas en kg o lb (USD o C$), calcula utilidad neta real y alimenta automáticamente el Dashboard financiero.
+            </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex rounded-xl border border-outline-variant bg-surface-container-low p-1 text-xs font-bold">
+                <button type="button" id="v-btn-usd" onclick="setMonedaVentas('USD')" class="px-2.5 py-1 rounded-lg bg-primary text-on-primary">USD ($)</button>
+                <button type="button" id="v-btn-nio" onclick="setMonedaVentas('NIO')" class="px-2.5 py-1 rounded-lg text-on-surface-variant">NIO (C$)</button>
+            </div>
+            <a href="/api/v1/export/ventas.csv?lote=@Uri.EscapeDataString(Model.LoteFiltro ?? "")"
+               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-low text-on-surface text-xs font-bold hover:bg-surface-container transition">
+                <span class="material-symbols-outlined text-[16px]">download</span>
+                <span>Exportar CSV</span>
+            </a>
+            <button type="button" onclick="window.print()"
+                    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-low text-on-surface text-xs font-bold hover:bg-surface-container transition">
+                <span class="material-symbols-outlined text-[16px]">print</span>
+                <span>Imprimir / PDF</span>
+            </button>
+            <button type="button" onclick="abrirModalVenta()"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition shadow-xs">
+                <span class="material-symbols-outlined text-[16px]">point_of_sale</span>
+                <span>+ Registrar Venta / Liquidación</span>
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.MensajeExito))
+    {
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center gap-2">
+            <span class="material-symbols-outlined text-emerald-700">check_circle</span>
+            <span>@Model.MensajeExito</span>
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(Model.MensajeError))
+    {
+        <div class="p-3 rounded-xl bg-error-container border border-error/40 text-error text-xs font-semibold flex items-center gap-2">
+            <span class="material-symbols-outlined">error</span>
+            <span>@Model.MensajeError</span>
+        </div>
+    }
+
+    <!-- KPIs Financieros -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 shadow-xs">
+            <div class="text-xs font-bold text-on-surface-variant">INGRESOS NETOS REALES</div>
+            <div class="mt-2 font-headline text-2xl font-extrabold text-emerald-800 tabular-nums money-venta" data-usd="@Model.Data.TotalIngresosNetosUsd.ToString(inv)">
+                $ @Model.Data.TotalIngresosNetosUsd.ToString("N2")
+            </div>
+            <div class="text-[11px] text-outline mt-1">Bruto: <span class="money-venta" data-usd="@Model.Data.TotalIngresosBrutosUsd.ToString(inv)">$ @Model.Data.TotalIngresosBrutosUsd.ToString("N2")</span></div>
+        </div>
+
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 shadow-xs">
+            <div class="text-xs font-bold text-on-surface-variant">MARGEN BRUTO ACUMULADO</div>
+            <div class="mt-2 font-headline text-2xl font-extrabold @(Model.Data.TotalMargenBrutoUsd >= 0 ? "text-primary" : "text-error") tabular-nums money-venta" data-usd="@Model.Data.TotalMargenBrutoUsd.ToString(inv)">
+                $ @Model.Data.TotalMargenBrutoUsd.ToString("N2")
+            </div>
+            <div class="text-[11px] text-on-surface-variant mt-1">Rentabilidad: <strong>@Model.Data.MargenPctGlobal.ToString("N1")%</strong></div>
+        </div>
+
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 shadow-xs">
+            <div class="text-xs font-bold text-on-surface-variant">CABEZAS &amp; BIOMASA VENDIDA</div>
+            <div class="mt-2 font-headline text-2xl font-extrabold text-on-surface tabular-nums">
+                @Model.Data.TotalCabezasVendidas.ToString("N0") cab.
+            </div>
+            <div class="text-[11px] text-outline mt-1">@Model.Data.TotalKgVendidos.ToString("N1") kg (@((Model.Data.TotalKgVendidos * 2.20462m).ToString("N0")) lb) en pie</div>
+        </div>
+
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 shadow-xs">
+            <div class="text-xs font-bold text-on-surface-variant">PRECIO PROMEDIO REAL</div>
+            <div class="mt-2 font-headline text-2xl font-extrabold text-on-surface tabular-nums money-venta" data-usd="@Model.Data.PrecioPromedioKgUsd.ToString(inv)">
+                $ @Model.Data.PrecioPromedioKgUsd.ToString("N2")
+            </div>
+            <div class="text-[11px] text-outline mt-1">Por kg en pie (aprox. C$ @((Model.Data.PrecioPromedioKgUsd * TipoCambio / 2.20462m).ToString("N2")) / lb)</div>
+        </div>
+    </div>
+
+    <!-- Filtros -->
+    <form method="get" class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 shadow-xs flex flex-wrap items-end gap-3">
+        <div>
+            <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lote</label>
+            <select name="LoteFiltro" class="h-9 px-3 rounded-xl border border-outline-variant text-xs font-semibold">
+                <option value="">Todos los lotes</option>
+                @foreach (var cod in Model.Data.LotesFiltro)
+                {
+                    <option value="@cod" selected="@(Model.LoteFiltro == cod)">@cod</option>
+                }
+            </select>
+        </div>
+        <div>
+            <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Desde</label>
+            <input type="date" name="Desde" value="@Model.Desde?.ToString("yyyy-MM-dd")" class="h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+        </div>
+        <div>
+            <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Hasta</label>
+            <input type="date" name="Hasta" value="@Model.Hasta?.ToString("yyyy-MM-dd")" class="h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+        </div>
+        <div class="flex-1 min-w-[200px]">
+            <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Buscar en tabla</label>
+            <input type="text" id="buscar-ventas-live" oninput="filtrarTablaVentas()" placeholder="Filtrar comprador, lote o nota..."
+                   class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+        </div>
+        <button type="submit" class="h-9 px-4 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">Aplicar</button>
+        <a href="/Ventas" class="h-9 px-3 rounded-xl border border-outline-variant text-xs font-semibold inline-flex items-center">Limpiar</a>
+    </form>
+
+    <!-- Tabla de Liquidaciones -->
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-xs overflow-hidden">
+        <div class="px-4 py-3 border-b border-outline-variant/70 flex items-center justify-between">
+            <h2 class="font-headline font-bold text-sm text-on-surface">Historial de Liquidaciones de Venta (@Model.Data.Liquidaciones.Count)</h2>
+            <span class="text-[11px] text-on-surface-variant">Conectado en vivo con Costes y Dashboard</span>
+        </div>
+
+        @if (Model.Data.Liquidaciones.Count == 0)
+        {
+            <div class="py-12 text-center space-y-2">
+                <span class="material-symbols-outlined text-4xl text-outline">point_of_sale</span>
+                <p class="font-headline font-bold text-sm text-on-surface">Aún no hay ventas registradas</p>
+                <p class="text-xs text-on-surface-variant max-w-md mx-auto">
+                    Registra tu primera venta de lote para activar los ingresos reales, el cálculo de margen bruto y el cierre automático del lote.
+                </p>
+            </div>
+        }
+        else
+        {
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs" id="tabla-ventas">
+                    <thead class="bg-surface-container-low text-[10px] uppercase font-bold text-on-surface-variant border-b border-outline-variant">
+                        <tr>
+                            <th class="px-4 py-3">Fecha</th>
+                            <th class="px-4 py-3">Lote</th>
+                            <th class="px-4 py-3">Comprador / Matadero</th>
+                            <th class="px-4 py-3 text-right">Cabezas</th>
+                            <th class="px-4 py-3 text-right">Peso Total</th>
+                            <th class="px-4 py-3 text-right">Precio / Kg</th>
+                            <th class="px-4 py-3 text-right">Ingreso Neto</th>
+                            <th class="px-4 py-3 text-right">Costo Prod.</th>
+                            <th class="px-4 py-3 text-right">Margen</th>
+                            <th class="px-4 py-3 text-center">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-outline-variant/40">
+                        @foreach (var v in Model.Data.Liquidaciones)
+                        {
+                            <tr class="venta-row hover:bg-surface-container-low/40" data-search="@($"{v.CodigoLote} {v.ClienteComprador} {v.Observaciones}".ToLowerInvariant())">
+                                <td class="px-4 py-3 font-mono whitespace-nowrap">@v.FechaVenta.ToString("dd/MM/yyyy")</td>
+                                <td class="px-4 py-3 font-bold text-primary">@v.CodigoLote</td>
+                                <td class="px-4 py-3">
+                                    <div class="font-semibold text-on-surface">@v.ClienteComprador</div>
+                                    @if (!string.IsNullOrWhiteSpace(v.Observaciones))
+                                    {
+                                        <div class="text-[10px] text-on-surface-variant">@v.Observaciones</div>
+                                    }
+                                </td>
+                                <td class="px-4 py-3 text-right font-bold tabular-nums">@v.CabezasVendidas</td>
+                                <td class="px-4 py-3 text-right tabular-nums">
+                                    <div class="font-semibold">@v.PesoTotalKg.ToString("N1") kg</div>
+                                    <div class="text-[10px] text-outline">@v.PesoPromedioKg.ToString("N1") kg/cab</div>
+                                </td>
+                                <td class="px-4 py-3 text-right tabular-nums money-venta" data-usd="@v.PrecioKgUsd.ToString(inv)">$ @v.PrecioKgUsd.ToString("N2")</td>
+                                <td class="px-4 py-3 text-right font-extrabold text-emerald-800 tabular-nums money-venta" data-usd="@v.IngresoNetoUsd.ToString(inv)">$ @v.IngresoNetoUsd.ToString("N2")</td>
+                                <td class="px-4 py-3 text-right tabular-nums text-on-surface-variant money-venta" data-usd="@v.CostoTotalProducidoUsd.ToString(inv)">$ @v.CostoTotalProducidoUsd.ToString("N2")</td>
+                                <td class="px-4 py-3 text-right font-bold tabular-nums @(v.MargenBrutoUsd >= 0 ? "text-emerald-700" : "text-error")">
+                                    <div class="money-venta" data-usd="@v.MargenBrutoUsd.ToString(inv)">$ @v.MargenBrutoUsd.ToString("N2")</div>
+                                    <div class="text-[10px]">(@v.MargenPct.ToString("N1")%)</div>
+                                </td>
+                                <td class="px-4 py-3 text-center">
+                                    <form method="post" asp-page-handler="EliminarVenta" onsubmit="return confirm('¿Eliminar esta liquidación y revertir cabezas al lote?');" class="inline">
+                                        <input type="hidden" name="id" value="@v.Id" />
+                                        <button type="submit" class="p-1.5 rounded-lg text-outline hover:text-error hover:bg-error-container/30 transition" title="Eliminar liquidación">
+                                            <span class="material-symbols-outlined text-[16px]">delete</span>
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<!-- MODAL: REGISTRAR VENTA / LIQUIDACIÓN -->
+<div id="modal-venta" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-2xl w-full p-5 shadow-2xl space-y-4 my-6">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3">
+            <div>
+                <h3 class="font-headline font-bold text-base text-on-surface flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary">point_of_sale</span>
+                    <span>Registrar Liquidación de Venta</span>
+                </h3>
+                <p class="text-[11px] text-on-surface-variant">Calcula ingreso neto y rentabilidad contra el costo acumulado del lote.</p>
+            </div>
+            <button type="button" onclick="cerrarModalVenta()" class="p-1 rounded-lg text-outline hover:text-on-surface">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+
+        <form method="post" asp-page-handler="RegistrarVenta" class="space-y-3 text-xs">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lote a Vender *</label>
+                    <select name="LoteId" id="v-lote-id" required onchange="onSeleccionarLoteVenta()"
+                            class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-semibold">
+                        <option value="">Seleccionar lote activo...</option>
+                        @foreach (var l in Model.Data.LotesActivos)
+                        {
+                            <option value="@l.Id" selected="@(Model.LoteId == l.Id)">
+                                @l.CodigoLote · @l.CabezasActuales cab. · @l.PesoPromedioKg.ToString("N1") kg prom.
+                            </option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Comprador / Matadero *</label>
+                    <input type="text" name="ClienteComprador" required placeholder="Ej. Matadero Industrial San Martín"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Fecha Venta</label>
+                    <input type="date" name="FechaVenta" value="@DateTime.Today.ToString("yyyy-MM-dd")" required
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Cabezas *</label>
+                    <input type="number" name="CabezasVendidas" id="v-cabezas" min="1" required oninput="recalcularPreviewVenta()"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Peso Total *</label>
+                    <input type="number" name="PesoTotal" id="v-peso" step="0.01" min="1" required oninput="recalcularPreviewVenta()"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Unidad Peso</label>
+                    <select name="UnidadPeso" id="v-unidad" onchange="recalcularPreviewVenta()" class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold">
+                        <option value="kg">Kilogramos (kg)</option>
+                        <option value="lb">Libras (lb)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Moneda</label>
+                    <select name="Moneda" id="v-moneda" onchange="recalcularPreviewVenta()" class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold">
+                        <option value="NIO">Córdobas (C$)</option>
+                        <option value="USD">Dólares ($ USD)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Precio Unitario *</label>
+                    <input type="number" name="PrecioUnitario" id="v-precio" step="0.01" min="0.01" required oninput="recalcularPreviewVenta()"
+                           placeholder="Ej. 85.00" class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Descuento Flete/Merma</label>
+                    <input type="number" name="DescuentosTransporte" id="v-desc" step="0.01" min="0" value="0" oninput="recalcularPreviewVenta()"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Rendimiento Canal %</label>
+                    <input type="number" name="RendimientoCanalPct" step="0.1" min="0" max="100" placeholder="76.5"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                </div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/80 grid grid-cols-3 gap-2 text-center">
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-on-surface-variant">Ingreso Bruto</div>
+                    <div id="v-prev-bruto" class="text-sm font-extrabold text-on-surface tabular-nums">$ 0.00</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-on-surface-variant">Ingreso Neto</div>
+                    <div id="v-prev-neto" class="text-sm font-extrabold text-emerald-800 tabular-nums">$ 0.00</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-on-surface-variant">Margen Estimado</div>
+                    <div id="v-prev-margen" class="text-sm font-extrabold text-primary tabular-nums">$ 0.00</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <label class="inline-flex items-center gap-2 text-xs font-semibold text-on-surface cursor-pointer">
+                    <input type="checkbox" name="CerrarLote" value="true" checked class="rounded text-primary" />
+                    <span>Cerrar lote automáticamente y dar de baja cerdos vendidos</span>
+                </label>
+                <input type="text" name="Observaciones" placeholder="Observaciones / N° boleta báscula..."
+                       class="h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalVenta()" class="px-4 py-2 rounded-xl border border-outline-variant text-xs font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">Guardar Liquidación</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    const lotesVentaData = @Html.Raw(lotesActivosJson);
+    const tcVenta = 36.80;
+    let monedaVentaVis = 'USD';
+
+    function setMonedaVentas(moneda) {
+        monedaVentaVis = moneda;
+        document.getElementById('v-btn-usd').className = moneda === 'USD' ? 'px-2.5 py-1 rounded-lg bg-primary text-on-primary' : 'px-2.5 py-1 rounded-lg text-on-surface-variant';
+        document.getElementById('v-btn-nio').className = moneda === 'NIO' ? 'px-2.5 py-1 rounded-lg bg-primary text-on-primary' : 'px-2.5 py-1 rounded-lg text-on-surface-variant';
+        document.querySelectorAll('.money-venta').forEach(el => {
+            const usd = parseFloat(el.dataset.usd || '0');
+            if (moneda === 'NIO') {
+                el.textContent = 'C$ ' + (usd * tcVenta).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            } else {
+                el.textContent = '$ ' + usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            }
+        });
+    }
+
+    function filtrarTablaVentas() {
+        const q = (document.getElementById('buscar-ventas-live').value || '').trim().toLowerCase();
+        document.querySelectorAll('.venta-row').forEach(row => {
+            const txt = row.dataset.search || '';
+            row.style.display = (!q || txt.includes(q)) ? '' : 'none';
+        });
+    }
+
+    function abrirModalVenta() {
+        const m = document.getElementById('modal-venta');
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+        onSeleccionarLoteVenta();
+    }
+
+    function cerrarModalVenta() {
+        const m = document.getElementById('modal-venta');
+        m.classList.add('hidden');
+        m.classList.remove('flex');
+    }
+
+    function onSeleccionarLoteVenta() {
+        const lid = document.getElementById('v-lote-id').value;
+        const lote = lotesVentaData.find(x => (x.Id || x.id) === lid);
+        if (lote) {
+            const cab = lote.CabezasActuales ?? lote.cabezasActuales ?? 0;
+            const prom = lote.PesoPromedioKg ?? lote.pesoPromedioKg ?? 0;
+            if (cab > 0) document.getElementById('v-cabezas').value = cab;
+            if (cab > 0 && prom > 0) document.getElementById('v-peso').value = (cab * prom).toFixed(1);
+        }
+        recalcularPreviewVenta();
+    }
+
+    function recalcularPreviewVenta() {
+        const lid = document.getElementById('v-lote-id').value;
+        const lote = lotesVentaData.find(x => (x.Id || x.id) === lid);
+        const cab = parseFloat(document.getElementById('v-cabezas').value || '0');
+        const peso = parseFloat(document.getElementById('v-peso').value || '0');
+        const uni = document.getElementById('v-unidad').value;
+        const mon = document.getElementById('v-moneda').value;
+        const precio = parseFloat(document.getElementById('v-precio').value || '0');
+        const desc = parseFloat(document.getElementById('v-desc').value || '0');
+
+        const pesoKg = uni === 'lb' ? peso / 2.20462 : peso;
+        const precioUniUsd = mon === 'NIO' ? precio / tcVenta : precio;
+        const precioKgUsd = uni === 'lb' ? precioUniUsd * 2.20462 : precioUniUsd;
+        const descUsd = mon === 'NIO' ? desc / tcVenta : desc;
+
+        const brutoUsd = pesoKg * precioKgUsd;
+        const netoUsd = Math.max(0, brutoUsd - descUsd);
+        let costoUsd = 0;
+        if (lote) {
+            const cabL = lote.CabezasActuales ?? lote.cabezasActuales ?? 0;
+            const costL = lote.CostoAcumuladoUsd ?? lote.costoAcumuladoUsd ?? 0;
+            costoUsd = cabL > 0 ? costL * Math.min(1, cab / cabL) : costL;
+        }
+        const margenUsd = netoUsd - costoUsd;
+
+        document.getElementById('v-prev-bruto').textContent = `$ ${brutoUsd.toFixed(2)} USD (C$ ${(brutoUsd * tcVenta).toFixed(0)})`;
+        document.getElementById('v-prev-neto').textContent = `$ ${netoUsd.toFixed(2)} USD`;
+        document.getElementById('v-prev-margen').textContent = `$ ${margenUsd.toFixed(2)} USD`;
+    }
+
+    @if (Model.LoteId.HasValue && Model.LoteId.Value != Guid.Empty)
+    {
+        <text>document.addEventListener('DOMContentLoaded', abrirModalVenta);</text>
+    }
+</script>
+}

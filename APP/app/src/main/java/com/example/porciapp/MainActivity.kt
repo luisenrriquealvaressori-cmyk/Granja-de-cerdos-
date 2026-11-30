@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
                 // Observar métricas dinámicas reactivas desde Room SQLite
                 val pendingCount by farmRepository.pendingSyncCount.collectAsState(initial = 0)
                 val failedItems by farmRepository.failedSyncItems.collectAsState(initial = emptyList())
+                val syncQueueItems by farmRepository.allSyncQueueItems.collectAsState(initial = emptyList())
                 val partosHoy by farmRepository.partosHoyFlow.collectAsState(initial = 0)
                 val lechonesHoy by farmRepository.lechonesHoyFlow.collectAsState(initial = 0)
                 val alimentoKgHoy by farmRepository.alimentoKgHoyFlow.collectAsState(initial = 0.0)
@@ -352,6 +353,19 @@ class MainActivity : ComponentActivity() {
                                             snackbarHostState.showSnackbar("Registros con error descartados de la cola local")
                                         }
                                     },
+                                    syncQueueItems = syncQueueItems,
+                                    onRetrySyncItem = { id ->
+                                        coroutineScope.launch {
+                                            farmRepository.retrySyncItem(id)
+                                            syncAndNotify("Reintento de registro")
+                                        }
+                                    },
+                                    onDeleteSyncItem = { id ->
+                                        coroutineScope.launch {
+                                            farmRepository.deleteSyncItem(id)
+                                            snackbarHostState.showSnackbar("Elemento descartado de la cola local")
+                                        }
+                                    },
                                     onLogout = {
                                         farmRepository.sessionManager.clear()
                                         currentScreen = Screen.Login
@@ -418,6 +432,12 @@ class MainActivity : ComponentActivity() {
                                             currentScreen = Screen.Dashboard
                                             syncAndNotify("Ración dispensada (${record.cantidadKg} Kg)")
                                         }
+                                    },
+                                    onSaveRecargaSilo = { recarga ->
+                                        coroutineScope.launch {
+                                            farmRepository.saveRecargaSilo(recarga)
+                                            syncAndNotify("Recarga Silo ${recarga.siloCodigo} (${recarga.cantidadKg} kg)")
+                                        }
                                     }
                                 )
                             }
@@ -433,10 +453,40 @@ class MainActivity : ComponentActivity() {
                                         currentScreen = Screen.Dashboard
                                         selectedTabIndex = 0
                                     },
-                                    onSaveCerdo = { entity ->
+                                    onSaveCerdo = { entity, pesoKg, origen, proveedor, costo, moneda ->
                                         coroutineScope.launch {
-                                            farmRepository.saveCerdo(entity)
+                                            farmRepository.saveCerdo(
+                                                cerdo = entity,
+                                                pesoKg = pesoKg,
+                                                origenIngreso = origen,
+                                                proveedorCompra = proveedor,
+                                                costoCompra = costo,
+                                                monedaCosto = moneda
+                                            )
                                             syncAndNotify("Cerdo ${entity.codigoCrotal} registrado")
+                                        }
+                                    },
+                                    onSaveIngresoLoteJaula = { payload, localCerdos ->
+                                        coroutineScope.launch {
+                                            farmRepository.saveIngresoLoteJaula(payload, localCerdos)
+                                            val desc = if (payload.modo == "ASIGNAR_LOTE_EXISTENTE") {
+                                                "Lote ${payload.loteCodigo ?: ""} asignado a ${payload.jaulaCodigo}"
+                                            } else {
+                                                "${payload.cantidad} cerdos registrados en ${payload.jaulaCodigo}"
+                                            }
+                                            syncAndNotify(desc)
+                                        }
+                                    },
+                                    onSaveTrasladoJaula = { payload, cerdoLocalId, galponDestNom ->
+                                        coroutineScope.launch {
+                                            farmRepository.saveTrasladoJaula(payload, cerdoLocalId, galponDestNom)
+                                            syncAndNotify("Traslado hacia ${payload.jaulaDestinoCodigo}")
+                                        }
+                                    },
+                                    onSavePesaje = { pesaje ->
+                                        coroutineScope.launch {
+                                            farmRepository.savePesaje(pesaje)
+                                            syncAndNotify("Pesaje ${pesaje.crotal ?: pesaje.loteCodigo ?: ""} (${pesaje.pesoTotalKg} kg)")
                                         }
                                     }
                                 )
@@ -484,6 +534,12 @@ class MainActivity : ComponentActivity() {
                                             selectedTabIndex = 0
                                             syncAndNotify("Ración dispensada (${record.cantidadKg} Kg)")
                                         }
+                                    },
+                                    onSaveRecargaSilo = { recarga ->
+                                        coroutineScope.launch {
+                                            farmRepository.saveRecargaSilo(recarga)
+                                            syncAndNotify("Recarga Silo ${recarga.siloCodigo} (${recarga.cantidadKg} kg)")
+                                        }
                                     }
                                 )
                             }
@@ -505,6 +561,12 @@ class MainActivity : ComponentActivity() {
                                         coroutineScope.launch {
                                             farmRepository.saveOperacionGasto(record)
                                             syncAndNotify("${record.categoria} • ${record.concepto.take(28)}")
+                                        }
+                                    },
+                                    onSaveVentaCampo = { venta ->
+                                        coroutineScope.launch {
+                                            farmRepository.saveVentaCampo(venta)
+                                            syncAndNotify("Venta ${venta.loteCodigo} (${venta.cabezasVendidas} cab.)")
                                         }
                                     }
                                 )

@@ -62,6 +62,11 @@
                     <span class="material-symbols-outlined text-[16px] text-primary">tune</span>
                     <span>Catálogo de Labores</span>
                 </a>
+                <button type="button" onclick="generarTareasVacunalesLive(this)"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-teal-300 bg-teal-50 text-teal-900 text-xs font-bold hover:bg-teal-100 transition">
+                    <span class="material-symbols-outlined text-[16px]">vaccines</span>
+                    <span>Generar Vacunas 7d</span>
+                </button>
                 <button type="button" onclick="abrirModalNuevaRutina('@fechaActual.ToString("yyyy-MM-dd")')"
                         class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-primary/40 bg-primary-fixed/40 text-primary text-xs font-bold hover:bg-primary-fixed transition">
                     <span class="material-symbols-outlined text-[16px]">repeat</span>
@@ -100,12 +105,12 @@
         </div>
         <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 shadow-2xs">
             <div class="text-[11px] font-semibold text-on-surface-variant uppercase">Pendientes / Curso</div>
-            <div class="text-2xl font-bold font-headline text-amber-700 mt-1 tabular-nums">@data.TareasHoyPendientes</div>
+            <div id="kpi-cal-pendientes" class="text-2xl font-bold font-headline text-amber-700 mt-1 tabular-nums">@data.TareasHoyPendientes</div>
             <div class="text-[11px] text-outline mt-0.5">Por ejecutar en campo</div>
         </div>
         <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 shadow-2xs">
             <div class="text-[11px] font-semibold text-on-surface-variant uppercase">Completadas</div>
-            <div class="text-2xl font-bold font-headline text-emerald-700 mt-1 tabular-nums">@data.TareasHoyCompletadas</div>
+            <div id="kpi-cal-completadas" class="text-2xl font-bold font-headline text-emerald-700 mt-1 tabular-nums">@data.TareasHoyCompletadas</div>
             <div class="text-[11px] text-outline mt-0.5">@laboresCampoHoy labor(es) / manejo</div>
         </div>
         <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 shadow-2xs">
@@ -223,7 +228,7 @@
                     @foreach (var tarea in data.TareasHorarioDia)
                     {
                         var esOrigenMovil = (tarea.Descripcion ?? "").Contains("[Móvil", StringComparison.OrdinalIgnoreCase);
-                        <div class="py-3.5 flex flex-col sm:flex-row sm:items-start gap-3 hover:bg-surface-container-low/40 rounded-xl px-2 transition-colors">
+                        <div id="tarea-card-@tarea.Id" class="py-3.5 flex flex-col sm:flex-row sm:items-start gap-3 hover:bg-surface-container-low/40 rounded-xl px-2 transition-colors">
                             <div class="flex sm:flex-col items-center sm:items-start justify-between gap-1.5 shrink-0 sm:w-24">
                                 <div class="flex items-center gap-1 text-xs font-extrabold font-mono text-on-surface">
                                     <span class="material-symbols-outlined text-[15px] text-primary">schedule</span>
@@ -250,10 +255,10 @@
 
                             <div class="flex-1 min-w-0">
                                 <div class="flex items-start justify-between gap-2 flex-wrap">
-                                    <h4 class="font-headline font-bold text-xs sm:text-sm text-on-surface @(tarea.EstaCompletada ? "line-through text-outline" : "")">
+                                    <h4 id="tarea-titulo-@tarea.Id" class="font-headline font-bold text-xs sm:text-sm text-on-surface @(tarea.EstaCompletada ? "line-through text-outline" : "")">
                                         @tarea.Titulo
                                     </h4>
-                                    <div class="flex items-center gap-1.5 shrink-0">
+                                    <div id="tarea-badges-@tarea.Id" class="flex items-center gap-1.5 shrink-0">
                                         @if (tarea.EsUrgente && !tarea.EstaCompletada)
                                         {
                                             <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-error-container text-error border border-error/30">
@@ -262,20 +267,20 @@
                                         }
                                         @if (tarea.EstaCompletada)
                                         {
-                                            <span class="inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                            <span class="tarea-estado-pill inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300">
                                                 <span class="material-symbols-outlined text-[12px]">check_circle</span>
                                                 Completada
                                             </span>
                                         }
                                         else if (tarea.Estado == "en_progreso")
                                         {
-                                            <span class="inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 border border-blue-300">
+                                            <span class="tarea-estado-pill inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 border border-blue-300">
                                                 En Curso
                                             </span>
                                         }
                                         else
                                         {
-                                            <span class="inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 border border-stone-300">
+                                            <span class="tarea-estado-pill inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 border border-stone-300">
                                                 Pendiente
                                             </span>
                                         }
@@ -326,38 +331,22 @@
                                     </div>
                                 }
 
-                                <div class="mt-2.5 flex items-center gap-2">
+                                <div class="mt-2.5 flex items-center gap-2" id="tarea-acciones-@tarea.Id">
                                     @if (!tarea.EstaCompletada)
                                     {
-                                        <form method="post" asp-page-handler="CompletarTarea" class="inline">
-                                            <input type="hidden" name="id" value="@tarea.Id" />
-                                            <input type="hidden" name="Fecha" value="@fechaActual.ToString("yyyy-MM-dd")" />
-                                            <input type="hidden" name="Mes" value="@data.MesSeleccionado" />
-                                            <input type="hidden" name="Anio" value="@data.AnioSeleccionado" />
-                                            <input type="hidden" name="Tipo" value="@Model.Tipo" />
-                                            <input type="hidden" name="Estado" value="@Model.Estado" />
-                                            <input type="hidden" name="Rol" value="@Model.Rol" />
-                                            <button type="submit" class="inline-flex items-center gap-1 bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1 rounded-lg text-[11px] font-bold transition">
-                                                <span class="material-symbols-outlined text-[13px]">check</span>
-                                                <span>Completar</span>
-                                            </button>
-                                        </form>
+                                        <button type="button" onclick="cambiarEstadoTareaLive(this, '@tarea.Id', 'completada')"
+                                                class="btn-completar-live inline-flex items-center gap-1 bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1 rounded-lg text-[11px] font-bold transition">
+                                            <span class="material-symbols-outlined text-[13px]">check</span>
+                                            <span>Completar</span>
+                                        </button>
 
                                         @if (tarea.Estado != "en_progreso")
                                         {
-                                            <form method="post" asp-page-handler="IniciarTarea" class="inline">
-                                                <input type="hidden" name="id" value="@tarea.Id" />
-                                                <input type="hidden" name="Fecha" value="@fechaActual.ToString("yyyy-MM-dd")" />
-                                                <input type="hidden" name="Mes" value="@data.MesSeleccionado" />
-                                                <input type="hidden" name="Anio" value="@data.AnioSeleccionado" />
-                                                <input type="hidden" name="Tipo" value="@Model.Tipo" />
-                                                <input type="hidden" name="Estado" value="@Model.Estado" />
-                                                <input type="hidden" name="Rol" value="@Model.Rol" />
-                                                <button type="submit" class="inline-flex items-center gap-1 border border-outline-variant hover:bg-surface-container-low px-2 py-1 rounded-lg text-[11px] font-semibold text-on-surface transition">
-                                                    <span class="material-symbols-outlined text-[13px]">play_arrow</span>
-                                                    <span>Iniciar</span>
-                                                </button>
-                                            </form>
+                                            <button type="button" onclick="cambiarEstadoTareaLive(this, '@tarea.Id', 'en_progreso')"
+                                                    class="btn-iniciar-live inline-flex items-center gap-1 border border-outline-variant hover:bg-surface-container-low px-2 py-1 rounded-lg text-[11px] font-semibold text-on-surface transition">
+                                                <span class="material-symbols-outlined text-[13px]">play_arrow</span>
+                                                <span>Iniciar</span>
+                                            </button>
                                         }
                                     }
 
@@ -530,6 +519,11 @@
             </div>
             @if (puedeGestionar)
             {
+                <button type="button" onclick="generarTareasVacunalesLive(this)"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-teal-300 bg-teal-50 text-teal-900 text-xs font-bold hover:bg-teal-100 transition">
+                    <span class="material-symbols-outlined text-[16px]">vaccines</span>
+                    <span>Generar Vacunas 7d</span>
+                </button>
                 <button type="button" onclick="abrirModalNuevaRutina('@fechaActual.ToString("yyyy-MM-dd")')"
                         class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition self-start sm:self-auto">
                     <span class="material-symbols-outlined text-[16px]">add</span>
@@ -1094,6 +1088,83 @@
                 modal.classList.add('hidden');
                 modal.classList.remove('flex');
             }, 200);
+        }
+
+        function mostrarToastCalendario(msg, esError = false) {
+            let box = document.getElementById('cal-live-toast');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'cal-live-toast';
+                box.className = 'fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-bold shadow-lg border transition-opacity';
+                document.body.appendChild(box);
+            }
+            box.className = 'fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-bold shadow-lg border ' +
+                (esError ? 'bg-error-container border-error text-on-error-container' : 'bg-emerald-700 border-emerald-800 text-white');
+            box.textContent = msg;
+            box.style.opacity = '1';
+            clearTimeout(window.__calToastTimer);
+            window.__calToastTimer = setTimeout(() => { box.style.opacity = '0'; }, 3500);
+        }
+
+        async function cambiarEstadoTareaLive(btn, id, nuevoEstado) {
+            if (!btn || btn.disabled) return;
+            btn.disabled = true;
+            try {
+                const res = await fetch(`/api/v1/tareas/${id}/estado`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ estado: nuevoEstado, observaciones: '' })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'No se pudo actualizar la tarea.');
+
+                const titEl = document.getElementById(`tarea-titulo-${id}`);
+                const badgesEl = document.getElementById(`tarea-badges-${id}`);
+                const accEl = document.getElementById(`tarea-acciones-${id}`);
+
+                if (nuevoEstado === 'completada') {
+                    if (titEl) titEl.classList.add('line-through', 'text-outline');
+                    if (badgesEl) {
+                        badgesEl.innerHTML = `<span class="tarea-estado-pill inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300"><span class="material-symbols-outlined text-[12px]">check_circle</span>Completada</span>`;
+                    }
+                    if (accEl) {
+                        accEl.querySelectorAll('.btn-completar-live, .btn-iniciar-live').forEach(b => b.remove());
+                    }
+                    const kPend = document.getElementById('kpi-cal-pendientes');
+                    const kComp = document.getElementById('kpi-cal-completadas');
+                    if (kPend) kPend.textContent = Math.max(0, (parseInt(kPend.textContent, 10) || 0) - 1);
+                    if (kComp) kComp.textContent = (parseInt(kComp.textContent, 10) || 0) + 1;
+                    mostrarToastCalendario('Tarea marcada como completada en vivo.');
+                } else {
+                    if (badgesEl) {
+                        badgesEl.innerHTML = `<span class="tarea-estado-pill inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 border border-blue-300">En Curso</span>`;
+                    }
+                    btn.remove();
+                    mostrarToastCalendario('Tarea marcada En Curso.');
+                }
+            } catch (err) {
+                btn.disabled = false;
+                mostrarToastCalendario(err.message || 'Error al actualizar tarea.', true);
+            }
+        }
+
+        async function generarTareasVacunalesLive(btn) {
+            if (!btn || btn.disabled) return;
+            const prevHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">sync</span><span>Evaluando lotes...</span>';
+            try {
+                const res = await fetch('/api/v1/protocolos/generar-tareas', { method: 'POST' });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Error evaluando protocolos.');
+                mostrarToastCalendario(data.message || 'Protocolo evaluado.');
+                if (data.creadas > 0) setTimeout(() => window.location.reload(), 900);
+            } catch (err) {
+                mostrarToastCalendario(err.message || 'No se pudieron generar las vacunas.', true);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = prevHtml;
+            }
         }
     </script>
 }

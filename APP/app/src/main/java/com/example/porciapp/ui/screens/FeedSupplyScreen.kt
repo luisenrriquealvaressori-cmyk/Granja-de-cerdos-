@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -55,7 +56,8 @@ fun FeedSupplyScreen(
     horariosCatalog: List<CatHorarioEntity> = emptyList(),
     uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol),
     isOnline: Boolean = true,
-    onSaveRecord: (com.example.porciapp.data.model.FeedSupplyRecord) -> Unit = {}
+    onSaveRecord: (com.example.porciapp.data.model.FeedSupplyRecord) -> Unit = {},
+    onSaveRecargaSilo: (com.example.porciapp.data.repository.RecargaSiloPayload) -> Unit = {}
 ) {
     val context = LocalContext.current
     val catalogState by CatalogStore.get(context).catalog.collectAsState()
@@ -291,6 +293,7 @@ fun FeedSupplyScreen(
 
     var isSaving by remember { mutableStateOf(false) }
     var isSaved by remember { mutableStateOf(false) }
+    var showRecargaSiloDialog by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
     val pigCount = currentLot?.animalesCount ?: 0
@@ -339,19 +342,32 @@ fun FeedSupplyScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(FieldPrimaryContainer)
-                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = activeProfile.rol.titulo.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = FieldOnPrimary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (catalogState.silos.isNotEmpty()) {
+                            TextButton(
+                                onClick = { showRecargaSiloDialog = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(26.dp)
+                            ) {
+                                Icon(Icons.Default.LocalShipping, contentDescription = null, modifier = Modifier.size(14.dp), tint = FieldPrimary)
+                                Spacer(Modifier.width(4.dp))
+                                Text("+ Recargar Silo", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FieldPrimary)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(FieldPrimaryContainer)
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = activeProfile.rol.titulo.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FieldOnPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -1156,6 +1172,87 @@ fun FeedSupplyScreen(
                 showFeedSheet = false
             },
             onDismiss = { showFeedSheet = false }
+        )
+    }
+
+    if (showRecargaSiloDialog) {
+        val silos = catalogState.silos
+        var siloCod by remember { mutableStateOf(selectedSiloCodigo.ifBlank { silos.firstOrNull()?.codigo.orEmpty() }) }
+        var cantKgTxt by remember { mutableStateOf("") }
+        var proveedorTxt by remember { mutableStateOf("") }
+        var facturaTxt by remember { mutableStateOf("") }
+        var obsTxt by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showRecargaSiloDialog = false },
+            title = { Text("Recargar Silo (Entrada Física)", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        silos.forEach { s ->
+                            FilterChip(
+                                selected = siloCod == s.codigo,
+                                onClick = { siloCod = s.codigo },
+                                label = { Text("${s.codigo} (${s.nivelActualKg.toInt()} kg)") }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = cantKgTxt,
+                        onValueChange = { cantKgTxt = it },
+                        label = { Text("Cantidad ingresada (kg) *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = proveedorTxt,
+                        onValueChange = { proveedorTxt = it },
+                        label = { Text("Proveedor (opcional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = facturaTxt,
+                        onValueChange = { facturaTxt = it },
+                        label = { Text("N° Factura / Remisión (opcional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = obsTxt,
+                        onValueChange = { obsTxt = it },
+                        label = { Text("Observaciones") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                val kg = cantKgTxt.replace(',', '.').toDoubleOrNull() ?: 0.0
+                Button(
+                    enabled = siloCod.isNotBlank() && kg > 0.0,
+                    onClick = {
+                        onSaveRecargaSilo(
+                            com.example.porciapp.data.repository.RecargaSiloPayload(
+                                siloCodigo = siloCod,
+                                cantidadKg = kg,
+                                proveedor = proveedorTxt.trim().ifBlank { null },
+                                documentoRef = facturaTxt.trim().ifBlank { null },
+                                observaciones = obsTxt.trim().ifBlank { null }
+                            )
+                        )
+                        showRecargaSiloDialog = false
+                    }
+                ) { Text("Registrar Recarga") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRecargaSiloDialog = false }) { Text("Cancelar") }
+            }
         )
     }
 }

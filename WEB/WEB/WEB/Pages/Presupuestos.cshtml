@@ -42,9 +42,23 @@
                 <span class="material-symbols-outlined text-[16px]">add_chart</span>
                 <span>Nuevo Rubro</span>
             </button>
-            <button type="button" onclick="abrirModal('modal-gasto')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition shadow-xs">
+            <a href="/api/v1/export/gastos.csv?lote=@Uri.EscapeDataString(Model.LoteFiltro ?? "")"
+               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-low text-on-surface text-xs font-bold hover:bg-surface-container transition">
+                <span class="material-symbols-outlined text-[16px]">download</span>
+                <span>CSV</span>
+            </a>
+            <button type="button" onclick="window.print()"
+                    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-low text-on-surface text-xs font-bold hover:bg-surface-container transition">
+                <span class="material-symbols-outlined text-[16px]">print</span>
+                <span>PDF</span>
+            </button>
+            <button type="button" onclick="abrirModalGasto('fijo')" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-900 text-xs font-bold hover:bg-indigo-100 transition">
+                <span class="material-symbols-outlined text-[16px]">receipt_long</span>
+                <span>+ Gasto Fijo / Estático</span>
+            </button>
+            <button type="button" onclick="abrirModalGasto('variable')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition shadow-xs">
                 <span class="material-symbols-outlined text-[16px]">add_card</span>
-                <span>Registrar Gasto</span>
+                <span>+ Gasto Variable / Imprevisto</span>
             </button>
         </div>
     </div>
@@ -99,6 +113,62 @@
         </div>
     </div>
 
+    <!-- Desglose Contable: Gastos Fijos / Estáticos vs Gastos Variables / No Planificados -->
+    @{
+        var totalNat = Model.Data.TotalGastosFijosUsd + Model.Data.TotalGastosVariablesUsd;
+        var pctFijo = totalNat > 0 ? Math.Round((Model.Data.TotalGastosFijosUsd / totalNat) * 100m, 1) : 0m;
+        var pctVar = totalNat > 0 ? Math.Round(100m - pctFijo, 1) : 0m;
+    }
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        <div class="lg:col-span-4 flex flex-col gap-1 border-b lg:border-b-0 lg:border-r border-outline-variant/60 pb-3 lg:pb-0 lg:pr-4">
+            <div class="flex items-center justify-between text-xs font-bold text-indigo-900">
+                <span class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
+                    Gastos Fijos / Estáticos
+                </span>
+                <span class="tabular-nums">@pctFijo%</span>
+            </div>
+            <div class="font-headline text-xl font-extrabold text-indigo-900 tabular-nums money-val" data-usd="@Model.Data.TotalGastosFijosUsd.ToString(inv)">
+                $ @Model.Data.TotalGastosFijosUsd.ToString("N2")
+            </div>
+            <div class="text-[11px] text-on-surface-variant">
+                Base mensual recurrente activa: <strong class="tabular-nums money-val" data-usd="@Model.Data.CompromisoMensualFijosUsd.ToString(inv)">$ @Model.Data.CompromisoMensualFijosUsd.ToString("N2")</strong>
+            </div>
+        </div>
+
+        <div class="lg:col-span-4 flex flex-col gap-1 border-b lg:border-b-0 lg:border-r border-outline-variant/60 pb-3 lg:pb-0 lg:pr-4">
+            <div class="flex items-center justify-between text-xs font-bold text-amber-900">
+                <span class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-600"></span>
+                    Variables &amp; No Planificados
+                </span>
+                <span class="tabular-nums">@pctVar%</span>
+            </div>
+            <div class="font-headline text-xl font-extrabold text-amber-900 tabular-nums money-val" data-usd="@Model.Data.TotalGastosVariablesUsd.ToString(inv)">
+                $ @Model.Data.TotalGastosVariablesUsd.ToString("N2")
+            </div>
+            <div class="text-[11px] text-on-surface-variant">
+                Imprevistos / No planificados: <strong class="text-error tabular-nums money-val" data-usd="@Model.Data.TotalGastosNoPlanificadosUsd.ToString(inv)">$ @Model.Data.TotalGastosNoPlanificadosUsd.ToString("N2")</strong>
+            </div>
+        </div>
+
+        <div class="lg:col-span-4 flex flex-col gap-2">
+            <div class="flex justify-between text-[11px] font-bold text-on-surface-variant">
+                <span>Proporción Estructural del Gasto</span>
+                <span>Fijo vs Variable</span>
+            </div>
+            <div class="w-full h-3 rounded-full bg-surface-container overflow-hidden flex">
+                <div class="bg-indigo-600 h-3 transition-all" style="width: @pctFijo.ToString(inv)%"></div>
+                <div class="bg-amber-500 h-3 transition-all" style="width: @pctVar.ToString(inv)%"></div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="activarTabP('fijos')" class="text-[11px] font-bold text-indigo-800 hover:underline">Gestionar Fijos Recurrentes →</button>
+                <span class="text-outline">·</span>
+                <button type="button" onclick="abrirModalGasto('variable')" class="text-[11px] font-bold text-amber-900 hover:underline">+ Registrar Compra Imprevista</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Gráficos Chart.js Reales -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 shadow-xs">
@@ -131,6 +201,9 @@
         <div class="border-b border-outline-variant bg-surface-container-low px-4 pt-3 flex gap-2 overflow-x-auto" role="tablist">
             <button type="button" onclick="activarTabP('matriz')" id="tab-btn-matriz" class="px-4 py-2 text-xs font-bold rounded-t-xl border border-b-0 border-outline-variant bg-surface-container-lowest text-primary">
                 Matriz Presupuestaria (@Model.Data.Presupuestos.Count)
+            </button>
+            <button type="button" onclick="activarTabP('fijos')" id="tab-btn-fijos" class="px-4 py-2 text-xs font-bold rounded-t-xl text-on-surface-variant hover:text-on-surface">
+                Gastos Fijos / Estáticos (@Model.Data.PlantillasGastosFijos.Count)
             </button>
             <button type="button" onclick="activarTabP('libro')" id="tab-btn-libro" class="px-4 py-2 text-xs font-bold rounded-t-xl text-on-surface-variant hover:text-on-surface">
                 Libro Diario &amp; Labores (@Model.Data.GastosRecientes.Count)
@@ -191,16 +264,162 @@
             </table>
         </div>
 
+        <!-- Tab 1b: Catálogo de Gastos Fijos / Estáticos -->
+        <div id="tab-fijos" class="hidden p-4 flex flex-col gap-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200 text-xs">
+                <div>
+                    <div class="font-headline font-bold text-indigo-950 text-sm">Estructura de Gastos Fijos / Estáticos de la Granja</div>
+                    <p class="text-indigo-900/80 mt-0.5">Registra aquí tus gastos recurrentes (energía eléctrica, agua, planilla fija de operarios, alquiler, internet, seguros) para asentarlos al mes en 1 clic.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <form method="post" asp-page-handler="AplicarFijosMes" class="inline" onsubmit="return confirm('¿Asentar en el Libro Diario todos los gastos fijos activos pendientes para este mes?');">
+                        <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+                        <input type="hidden" name="fecha" value="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                        <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-300 bg-white text-indigo-900 font-bold hover:bg-indigo-100 transition">
+                            <span class="material-symbols-outlined text-[16px]">event_repeat</span>
+                            <span>Aplicar Fijos del Mes</span>
+                        </button>
+                    </form>
+                    <button type="button" onclick="abrirModalPlantillaFija()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-700 text-white font-bold hover:bg-indigo-800 transition">
+                        <span class="material-symbols-outlined text-[16px]">add</span>
+                        <span>Nueva Plantilla Fija</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-high font-bold border-b border-outline-variant">
+                            <th class="p-3">Gasto Fijo / Categoría</th>
+                            <th class="p-3">Centro / Lote</th>
+                            <th class="p-3">Frecuencia &amp; Día</th>
+                            <th class="p-3">Proveedor</th>
+                            <th class="p-3 text-right">Monto Base</th>
+                            <th class="p-3 text-center">Mes Actual</th>
+                            <th class="p-3 text-center">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-outline-variant/60">
+                        @{
+                            var mesHoyKey = DateTime.Today.ToString("yyyy-MM");
+                        }
+                        @foreach (var pf in Model.Data.PlantillasGastosFijos)
+                        {
+                            var yaAplicadoMes = string.Equals(pf.UltimoMesAplicado, mesHoyKey, StringComparison.OrdinalIgnoreCase);
+                            <tr class="hover:bg-surface-container-low/50 @(pf.Activo ? "" : "opacity-60")">
+                                <td class="p-3">
+                                    <div class="font-bold text-on-surface">@pf.Nombre</div>
+                                    <span class="inline-block mt-0.5 text-[10px] font-bold px-2 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">@pf.CategoriaContable</span>
+                                </td>
+                                <td class="p-3">
+                                    <div class="font-semibold">@pf.CentroCostoCodigo — @pf.CentroCostoNombre</div>
+                                    <div class="text-[10px] text-outline">@pf.LoteCodigo</div>
+                                </td>
+                                <td class="p-3 capitalize">
+                                    <div class="font-semibold">@pf.Frecuencia</div>
+                                    <div class="text-[10px] text-outline">Día @pf.DiaPago</div>
+                                </td>
+                                <td class="p-3 text-on-surface-variant">@(string.IsNullOrWhiteSpace(pf.Proveedor) ? "Granja Principal" : pf.Proveedor)</td>
+                                <td class="p-3 text-right font-extrabold tabular-nums">
+                                    <span class="money-val" data-usd="@pf.MontoBaseUsd.ToString(inv)">$ @pf.MontoBaseUsd.ToString("N2")</span>
+                                    <div class="text-[10px] text-outline">@pf.MonedaOriginal @pf.MontoOriginal.ToString("N2")</div>
+                                </td>
+                                <td class="p-3 text-center">
+                                    @if (!pf.Activo)
+                                    {
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-300">Pausado</span>
+                                    }
+                                    else if (yaAplicadoMes)
+                                    {
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">Aplicado @mesHoyKey</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">Pendiente @mesHoyKey</span>
+                                    }
+                                </td>
+                                <td class="p-3 text-center whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        @if (pf.Activo)
+                                        {
+                                            <form method="post" asp-page-handler="AplicarPlantillaFija" class="inline">
+                                                <input type="hidden" name="id" value="@pf.Id" />
+                                                <input type="hidden" name="fecha" value="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                                                <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+                                                <button type="submit" class="px-2 py-1 rounded-lg bg-emerald-700 text-white text-[10px] font-bold hover:bg-emerald-800" title="Asentar este gasto hoy en Libro Diario">
+                                                    Asentar Hoy
+                                                </button>
+                                            </form>
+                                        }
+                                        <button type="button" onclick="abrirEditarPlantillaFija(this)"
+                                                data-id="@pf.Id"
+                                                data-cc="@pf.CentroCostoId"
+                                                data-lote="@(pf.LoteId?.ToString() ?? "")"
+                                                data-nombre="@pf.Nombre"
+                                                data-cat="@pf.CategoriaContable"
+                                                data-tipo="@pf.TipoMovimiento"
+                                                data-freq="@pf.Frecuencia"
+                                                data-dia="@pf.DiaPago"
+                                                data-moneda="@pf.MonedaOriginal"
+                                                data-monto="@pf.MontoOriginal.ToString("0.##", inv)"
+                                                data-prov="@pf.Proveedor"
+                                                data-obs="@pf.Observaciones"
+                                                data-activo="@(pf.Activo ? "true" : "false")"
+                                                class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container-low text-primary" title="Editar plantilla">
+                                            <span class="material-symbols-outlined text-[15px]">edit</span>
+                                        </button>
+                                        <form method="post" asp-page-handler="TogglePlantillaFija" class="inline">
+                                            <input type="hidden" name="id" value="@pf.Id" />
+                                            <input type="hidden" name="activo" value="@(pf.Activo ? "false" : "true")" />
+                                            <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+                                            <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[10px] font-semibold hover:bg-surface-container-low">
+                                                @(pf.Activo ? "Pausar" : "Activar")
+                                            </button>
+                                        </form>
+                                        <form method="post" asp-page-handler="EliminarPlantillaFija" class="inline" onsubmit="return confirm('¿Eliminar esta plantilla de gasto fijo? Se conservarán las transacciones ya asentadas en el Libro Diario.');">
+                                            <input type="hidden" name="id" value="@pf.Id" />
+                                            <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+                                            <button type="submit" class="p-1.5 rounded-lg border border-error/30 hover:bg-error-container text-error" title="Eliminar plantilla">
+                                                <span class="material-symbols-outlined text-[15px]">delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                        @if (Model.Data.PlantillasGastosFijos.Count == 0)
+                        {
+                            <tr>
+                                <td colspan="7" class="p-8 text-center text-on-surface-variant">
+                                    Aún no hay gastos fijos estáticos configurados. Haz clic en <strong>Nueva Plantilla Fija</strong> para registrar energía eléctrica, agua, planilla o alquiler.
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
         <!-- Tab 2: Libro Diario & Labores Imputadas -->
         <div id="tab-libro" class="hidden p-4 overflow-x-auto">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 pb-3 border-b border-outline-variant/60">
+                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                    <button type="button" onclick="filtrarLibroDiario('todos', this)" class="libro-filtro-btn px-3 py-1 rounded-full font-bold bg-primary text-on-primary">Todos</button>
+                    <button type="button" onclick="filtrarLibroDiario('fijo', this)" class="libro-filtro-btn px-3 py-1 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container">Fijos / Estáticos</button>
+                    <button type="button" onclick="filtrarLibroDiario('variable', this)" class="libro-filtro-btn px-3 py-1 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container">Variables / Variados</button>
+                    <button type="button" onclick="filtrarLibroDiario('no_planificado', this)" class="libro-filtro-btn px-3 py-1 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container">No Planificados</button>
+                </div>
+                <input type="text" id="libro-buscar" oninput="aplicarFiltroLibroDiario()" placeholder="Buscar por concepto, proveedor, factura..." class="w-full sm:w-72 rounded-xl border border-outline-variant bg-surface px-3 py-1.5 text-xs" />
+            </div>
             <table class="w-full text-left border-collapse text-xs">
                 <thead>
                     <tr class="bg-surface-container-high font-bold border-b border-outline-variant">
                         <th class="p-3">Fecha</th>
                         <th class="p-3">Lote / Centro</th>
-                        <th class="p-3">Tipo Movimiento</th>
+                        <th class="p-3">Naturaleza &amp; Tipo</th>
                         <th class="p-3">Concepto</th>
-                        <th class="p-3">Proveedor / Responsable</th>
+                        <th class="p-3">Proveedor / Factura</th>
                         <th class="p-3 text-right">Monto</th>
                         <th class="p-3 text-center">Anular</th>
                     </tr>
@@ -208,19 +427,35 @@
                 <tbody class="divide-y divide-outline-variant/60">
                     @foreach (var g in Model.Data.GastosRecientes)
                     {
-                        <tr class="hover:bg-surface-container-low/50">
+                        var esFijoRow = string.Equals(g.NaturalezaGasto, "fijo", StringComparison.OrdinalIgnoreCase);
+                        var natKey = esFijoRow ? "fijo" : (g.EsPlanificado ? "variable" : "no_planificado");
+                        var searchTxt = $"{g.LoteCodigo} {g.CentroCosto} {g.Concepto} {g.Proveedor} {g.NumeroFactura} {g.CategoriaContable} {g.TipoMovimiento}".ToLowerInvariant();
+                        <tr class="libro-row hover:bg-surface-container-low/50" data-nat="@natKey" data-esfijo="@(esFijoRow ? "1" : "0")" data-search="@searchTxt">
                             <td class="p-3 whitespace-nowrap tabular-nums">@g.Fecha.ToString("dd/MM/yyyy")</td>
                             <td class="p-3">
                                 <div class="font-bold">@g.LoteCodigo</div>
                                 <div class="text-[10px] text-outline">@g.CentroCosto</div>
                             </td>
                             <td class="p-3">
-                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface-container text-on-surface-variant border border-outline-variant">
-                                    @g.TipoMovimiento
-                                </span>
+                                <div class="flex flex-wrap items-center gap-1">
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border @(esFijoRow ? "bg-indigo-50 text-indigo-800 border-indigo-200" : "bg-stone-100 text-stone-800 border-stone-300")">
+                                        @(esFijoRow ? "FIJO" : "VARIABLE")
+                                    </span>
+                                    @if (!esFijoRow && !g.EsPlanificado)
+                                    {
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">NO PLANIFICADO</span>
+                                    }
+                                </div>
+                                <div class="text-[10px] text-outline mt-0.5">@g.CategoriaContable · @g.TipoMovimiento</div>
                             </td>
                             <td class="p-3 font-medium">@g.Concepto</td>
-                            <td class="p-3 text-on-surface-variant">@(!string.IsNullOrWhiteSpace(g.Proveedor) ? g.Proveedor : g.RegistradoPor)</td>
+                            <td class="p-3 text-on-surface-variant">
+                                <div>@(!string.IsNullOrWhiteSpace(g.Proveedor) ? g.Proveedor : g.RegistradoPor)</div>
+                                @if (!string.IsNullOrWhiteSpace(g.NumeroFactura))
+                                {
+                                    <div class="text-[10px] text-outline">Fact: @g.NumeroFactura</div>
+                                }
+                            </td>
                             <td class="p-3 text-right font-extrabold tabular-nums">
                                 <span class="money-val" data-usd="@g.MontoUsd.ToString(inv)">$ @g.MontoUsd.ToString("N2")</span>
                                 <div class="text-[10px] text-outline">C$ @((g.MontoUsd * 36.80m).ToString("N2"))</div>
@@ -369,28 +604,201 @@
     </div>
 </div>
 
-<!-- Modal Registrar Gasto Operativo -->
+<!-- Modal Registrar Gasto Operativo (Fijo / Estático o Variable / No Planificado) -->
 <div id="modal-gasto" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
-    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-xl w-full p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
         <div class="flex items-center justify-between border-b border-outline-variant pb-3 mb-3">
-            <h2 class="font-headline text-base font-extrabold">Registrar Gasto Operativo</h2>
+            <div>
+                <h2 class="font-headline text-base font-extrabold" id="modal-gasto-titulo">Registrar Gasto Contable</h2>
+                <p class="text-[11px] text-on-surface-variant">Clasifica entre gasto fijo/estático de la granja o compra/egreso variable no planificado.</p>
+            </div>
             <button type="button" onclick="cerrarModal('modal-gasto')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
         </div>
         <form method="post" asp-page-handler="RegistrarGasto" class="flex flex-col gap-3 text-xs">
             <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+
+            <!-- Naturaleza del Gasto -->
+            <div class="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-surface-container-low border border-outline-variant">
+                <label class="cursor-pointer">
+                    <input type="radio" name="naturalezaGasto" id="gasto-nat-fijo" value="fijo" onchange="actualizarModoGasto()" class="peer sr-only" />
+                    <span class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg font-bold text-on-surface-variant peer-checked:bg-indigo-700 peer-checked:text-white transition">
+                        <span class="material-symbols-outlined text-[16px]">receipt_long</span>
+                        <span>Gasto Fijo / Estático</span>
+                    </span>
+                </label>
+                <label class="cursor-pointer">
+                    <input type="radio" name="naturalezaGasto" id="gasto-nat-variable" value="variable" checked onchange="actualizarModoGasto()" class="peer sr-only" />
+                    <span class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg font-bold text-on-surface-variant peer-checked:bg-amber-700 peer-checked:text-white transition">
+                        <span class="material-symbols-outlined text-[16px]">shopping_bag</span>
+                        <span>Variable / No Planificado</span>
+                    </span>
+                </label>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                    <label class="block font-bold mb-1">Categoría Contable *</label>
+                    <select name="categoriaContable" id="gasto-cat-select" onchange="sincronizarCentroPorCategoria(this)" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold"></select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Tipo Movimiento *</label>
+                    <select name="tipoMovimiento" id="gasto-tipo-select" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        <option value="servicio_basico">Servicios Básicos (Agua/Luz/Internet)</option>
+                        <option value="mano_obra">Mano de Obra / Planilla</option>
+                        <option value="gasto_fijo_granja">Gasto Fijo General (Alquiler/Seguro)</option>
+                        <option value="compra_variada_imprevista">Compra No Planificada / Imprevisto</option>
+                        <option value="mantenimiento">Mantenimiento / Repuesto</option>
+                        <option value="compra_alimento">Compra Alimento</option>
+                        <option value="sanitario">Insumo Veterinario</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                    <label class="block font-bold mb-1">Centro de Costo *</label>
+                    <select name="centroCostoId" id="gasto-cc-select" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        @foreach (var cc in Model.Data.ListaCentrosCosto)
+                        {
+                            <option value="@cc.Id" data-codigo="@cc.Codigo">@cc.Codigo — @cc.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Lote Imputado (opcional)</label>
+                    <select name="loteId" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        <option value="">-- Granja General (sin lote específico) --</option>
+                        @foreach (var l in Model.Data.ListaLotes)
+                        {
+                            <option value="@l.Id">@l.Codigo — @l.Etapa</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
             <div>
-                <label class="block font-bold mb-1">Lote Imputado *</label>
-                <select name="loteId" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
-                    @foreach (var l in Model.Data.ListaLotes)
+                <label class="block font-bold mb-1">Concepto / Descripción *</label>
+                <select id="select-gasto-concepto" onchange="sincronizarConceptoGasto(this)" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                    <option value="__CUSTOM__">+ Escribir concepto o detalle específico...</option>
+                    @foreach (var gc in Model.Catalogos.GastosConceptos)
                     {
-                        <option value="@l.Id">@l.Codigo — @l.Galpon</option>
+                        <option value="@gc.Nombre" data-nio="@gc.TarifaReferenciaNio.ToString(inv)">@gc.Nombre — C$ @gc.TarifaReferenciaNio.ToString("N2")</option>
+                    }
+                    @foreach (var lb in Model.Catalogos.Labores)
+                    {
+                        <option value="@lb.Nombre" data-nio="@lb.TarifaReferenciaNio.ToString(inv)">[Jornal/Labor] @lb.Nombre — C$ @lb.TarifaReferenciaNio.ToString("N2")</option>
                     }
                 </select>
+                <input type="text" name="concepto" id="input-gasto-concepto" required placeholder="Ej. Recibo luz ENEL noviembre, compra urgente de tubería, planilla..." class="mt-1.5 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
             </div>
-            <div class="grid grid-cols-2 gap-2">
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
-                    <label class="block font-bold mb-1">Centro Costo *</label>
-                    <select name="centroCostoId" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                    <label class="block font-bold mb-1">Monto &amp; Moneda *</label>
+                    <div class="flex gap-1">
+                        <input type="number" step="0.01" min="0.01" name="monto" id="input-gasto-monto" required oninput="actualizarHintGasto()" class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-2 font-bold" />
+                        <select name="moneda" id="gasto-moneda-select" onchange="actualizarHintGasto()" class="rounded-lg border border-outline-variant bg-surface px-2 py-2 font-bold">
+                            <option value="NIO">C$</option>
+                            <option value="USD">USD</option>
+                        </select>
+                    </div>
+                    <span id="gasto-nio-hint" class="text-[10px] text-outline mt-0.5 block">Equivalente: $ 0.00 USD</span>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Proveedor / Beneficiario</label>
+                    <input type="text" name="proveedor" list="datalist-prov-contab" placeholder="ENEL, Ferretería, Planilla..." class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Nº Factura / Recibo</label>
+                    <input type="text" name="numeroFactura" placeholder="Opcional" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                <div>
+                    <label class="block font-bold mb-1">Fecha Contable *</label>
+                    <input type="date" name="fecha" value="@DateTime.Today.ToString("yyyy-MM-dd")" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+                <div id="wrap-planificado-check" class="pt-4">
+                    <label class="inline-flex items-center gap-2 font-semibold text-amber-900 cursor-pointer">
+                        <input type="checkbox" name="esPlanificado" id="gasto-check-planificado" value="true" class="rounded text-primary" />
+                        <span>¿Estaba planificado? (desmarcar = compra imprevista)</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Guardar también como plantilla fija recurrente -->
+            <div id="wrap-guardar-plantilla-fija" class="hidden p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-col gap-2">
+                <label class="inline-flex items-center gap-2 font-bold text-indigo-950 cursor-pointer">
+                    <input type="checkbox" name="guardarComoPlantillaFija" value="true" class="rounded text-indigo-700" />
+                    <span>Guardar también en "Gastos Fijos / Estáticos" para repetir cada período</span>
+                </label>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[11px] font-bold text-indigo-900 mb-0.5">Frecuencia</label>
+                        <select name="frecuenciaFija" class="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5">
+                            <option value="mensual">Mensual</option>
+                            <option value="quincenal">Quincenal</option>
+                            <option value="semanal">Semanal</option>
+                            <option value="bimestral">Bimestral</option>
+                            <option value="anual">Anual</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-indigo-900 mb-0.5">Día habitual de pago</label>
+                        <input type="number" name="diaPagoFijo" min="1" max="31" value="@DateTime.Today.Day" class="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5" />
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModal('modal-gasto')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Asentar en Contabilidad</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Plantilla de Gasto Fijo / Estático -->
+<div id="modal-plantilla-fija" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3 mb-3">
+            <h2 class="font-headline text-base font-extrabold" id="pf-modal-titulo">Nueva Plantilla de Gasto Fijo / Estático</h2>
+            <button type="button" onclick="cerrarModal('modal-plantilla-fija')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarPlantillaFija" class="flex flex-col gap-3 text-xs">
+            <input type="hidden" name="Id" id="pf-id" />
+            <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+            <input type="hidden" name="Activo" id="pf-activo" value="true" />
+            <div>
+                <label class="block font-bold mb-1">Nombre del Gasto Fijo *</label>
+                <input type="text" name="Nombre" id="pf-nombre" required placeholder="Ej. Energía Eléctrica ENEL, Agua Potable, Planilla Fija..." class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold" />
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                    <label class="block font-bold mb-1">Categoría *</label>
+                    <select name="CategoriaContable" id="pf-cat" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                        <option value="Servicios Básicos (Luz/Agua/Internet)">Servicios Básicos (Luz/Agua/Internet)</option>
+                        <option value="Mano de Obra Fija / Planilla">Mano de Obra Fija / Planilla</option>
+                        <option value="Alquiler / Arrendamiento">Alquiler / Arrendamiento</option>
+                        <option value="Seguros / Impuestos / Permisos">Seguros / Impuestos / Permisos</option>
+                        <option value="Mantenimiento Programado">Mantenimiento Programado</option>
+                        <option value="Honorarios Fijos Veterinarios">Honorarios Fijos Veterinarios</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Tipo Movimiento</label>
+                    <select name="TipoMovimiento" id="pf-tipo" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                        <option value="servicio_basico">Servicios Básicos</option>
+                        <option value="mano_obra">Mano de Obra / Planilla</option>
+                        <option value="gasto_fijo_granja">Gasto Fijo General</option>
+                        <option value="mantenimiento">Mantenimiento</option>
+                        <option value="sanitario">Asesoría / Sanidad Fija</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Centro de Costo *</label>
+                    <select name="CentroCostoId" id="pf-cc" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
                         @foreach (var cc in Model.Data.ListaCentrosCosto)
                         {
                             <option value="@cc.Id">@cc.Codigo — @cc.Nombre</option>
@@ -398,65 +806,67 @@
                     </select>
                 </div>
                 <div>
-                    <label class="block font-bold mb-1">Tipo *</label>
-                    <select name="tipoMovimiento" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
-                        <option value="compra_alimento">Compra Alimento</option>
-                        <option value="mano_obra">Mano de Obra / Jornal</option>
-                        <option value="servicio_basico">Servicios (Agua/Luz)</option>
-                        <option value="mantenimiento">Mantenimiento</option>
-                        <option value="sanitario">Insumo Veterinario</option>
-                    </select>
-                </div>
-            </div>
-            <div>
-                <label class="block font-bold mb-1">Concepto / Labor (Catálogo BD) *</label>
-                <select id="select-gasto-concepto" onchange="sincronizarConceptoGasto(this)" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
-                    @foreach (var gc in Model.Catalogos.GastosConceptos)
-                    {
-                        var usdRef = Math.Round(gc.TarifaReferenciaNio / 36.80m, 2);
-                        <option value="@gc.Nombre" data-monto="@usdRef.ToString(System.Globalization.CultureInfo.InvariantCulture)">@gc.Nombre — $@usdRef.ToString("N2") USD</option>
-                    }
-                    @foreach (var lb in Model.Catalogos.Labores)
-                    {
-                        var usdRef = Math.Round(lb.TarifaReferenciaNio / 36.80m, 2);
-                        <option value="@lb.Nombre" data-monto="@usdRef.ToString(System.Globalization.CultureInfo.InvariantCulture)">[Jornal/Labor] @lb.Nombre — $@usdRef.ToString("N2") USD</option>
-                    }
-                    <option value="__CUSTOM__">+ Otro concepto personalizado...</option>
-                </select>
-                <input type="text" name="concepto" id="input-gasto-concepto" required value="@(Model.Catalogos.GastosConceptos.FirstOrDefault()?.Nombre ?? Model.Catalogos.Labores.FirstOrDefault()?.Nombre ?? "Operación de campo")" placeholder="Descripción específica del gasto" class="hidden mt-1.5 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-                <div>
-                    <label class="block font-bold mb-1">Proveedor / Responsable (BD)</label>
-                    <select name="proveedor" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
-                        <option value="Granja San José">Granja San José</option>
-                        @foreach (var prv in Model.Catalogos.Proveedores)
+                    <label class="block font-bold mb-1">Lote (opcional)</label>
+                    <select name="LoteId" id="pf-lote" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                        <option value="">-- Granja General --</option>
+                        @foreach (var l in Model.Data.ListaLotes)
                         {
-                            <option value="@prv">@prv (Proveedor)</option>
-                        }
-                        @foreach (var op in Model.Catalogos.Operadores)
-                        {
-                            <option value="@op.Nombre">@op.Nombre (@op.Rol)</option>
+                            <option value="@l.Id">@l.Codigo — @l.Etapa</option>
                         }
                     </select>
                 </div>
                 <div>
-                    <label class="block font-bold mb-1">Fecha *</label>
-                    <input type="date" name="fecha" value="@DateTime.Today.ToString("yyyy-MM-dd")" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                    <label class="block font-bold mb-1">Frecuencia *</label>
+                    <select name="Frecuencia" id="pf-freq" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                        <option value="mensual">Mensual</option>
+                        <option value="quincenal">Quincenal</option>
+                        <option value="semanal">Semanal</option>
+                        <option value="bimestral">Bimestral</option>
+                        <option value="anual">Anual</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Día de Pago (1 - 31)</label>
+                    <input type="number" name="DiaPago" id="pf-dia" min="1" max="31" value="1" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Monto Base &amp; Moneda *</label>
+                    <div class="flex gap-1">
+                        <input type="number" step="0.01" min="0.01" name="MontoOriginal" id="pf-monto" required class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-2 font-bold" />
+                        <select name="MonedaOriginal" id="pf-moneda" class="rounded-lg border border-outline-variant bg-surface px-2 py-2 font-bold">
+                            <option value="NIO">C$</option>
+                            <option value="USD">USD</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Proveedor / Beneficiario</label>
+                    <input type="text" name="Proveedor" id="pf-prov" list="datalist-prov-contab" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
                 </div>
             </div>
             <div>
-                <label class="block font-bold mb-1">Monto (USD $) *</label>
-                <input type="number" step="0.01" min="0.01" name="monto" id="input-gasto-monto" required oninput="document.getElementById('gasto-nio-hint').textContent='Equivalente: C$ ' + ((parseFloat(this.value)||0)*36.80).toFixed(2)" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold" />
-                <span id="gasto-nio-hint" class="text-[11px] text-outline mt-0.5 block">Equivalente: C$ 0.00</span>
+                <label class="block font-bold mb-1">Observaciones</label>
+                <input type="text" name="Observaciones" id="pf-obs" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
             </div>
             <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
-                <button type="button" onclick="cerrarModal('modal-gasto')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
-                <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Asentar Gasto</button>
+                <button type="button" onclick="cerrarModal('modal-plantilla-fija')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-700 text-white font-bold hover:bg-indigo-800">Guardar Plantilla Fija</button>
             </div>
         </form>
     </div>
 </div>
+
+<datalist id="datalist-prov-contab">
+    <option value="Granja Principal"></option>
+    @foreach (var prv in Model.Catalogos.Proveedores)
+    {
+        <option value="@prv"></option>
+    }
+    @foreach (var op in Model.Catalogos.Operadores)
+    {
+        <option value="@op.Nombre"></option>
+    }
+</datalist>
 
 @section Scripts {
     <script>
@@ -471,44 +881,158 @@
                 const sr = document.getElementById('select-rubro-nombre');
                 if (sr) sincronizarRubroNombre(sr);
             } else if (id === 'modal-gasto') {
-                const sg = document.getElementById('select-gasto-concepto');
-                if (sg) sincronizarConceptoGasto(sg);
+                actualizarModoGasto();
             }
         }
         function cerrarModal(id) { document.getElementById(id).style.display = 'none'; }
 
-        function sincronizarRubroNombre(sel) {
-            const inp = document.getElementById('input-rubro-nombre');
-            if (!inp) return;
-            if (sel.value === '__CUSTOM__') {
-                inp.classList.remove('hidden');
-                inp.value = '';
-                inp.focus();
-            } else {
-                inp.classList.add('hidden');
-                inp.value = sel.value;
+        function abrirModalGasto(naturaleza) {
+            const nat = naturaleza === 'fijo' ? 'fijo' : 'variable';
+            const rF = document.getElementById('gasto-nat-fijo');
+            const rV = document.getElementById('gasto-nat-variable');
+            if (rF && rV) {
+                rF.checked = nat === 'fijo';
+                rV.checked = nat !== 'fijo';
             }
+            abrirModal('modal-gasto');
+        }
+
+        const CATS_FIJO = [
+            { val: 'Servicios Básicos (Luz/Agua/Internet)', cc: 'CC-SERV', tipo: 'servicio_basico' },
+            { val: 'Mano de Obra Fija / Planilla', cc: 'CC-NOM', tipo: 'mano_obra' },
+            { val: 'Alquiler / Arrendamiento', cc: 'CC-SERV', tipo: 'gasto_fijo_granja' },
+            { val: 'Seguros / Impuestos / Permisos', cc: 'CC-SERV', tipo: 'gasto_fijo_granja' },
+            { val: 'Mantenimiento Programado', cc: 'CC-MANT', tipo: 'mantenimiento' },
+            { val: 'Asesoría Veterinaria Fija', cc: 'CC-VET', tipo: 'sanitario' }
+        ];
+        const CATS_VAR = [
+            { val: 'Compra No Planificada / Imprevisto', cc: 'CC-MANT', tipo: 'compra_variada_imprevista' },
+            { val: 'Reparación de Emergencia', cc: 'CC-MANT', tipo: 'mantenimiento' },
+            { val: 'Compra Eventual de Insumo / Alimento', cc: 'CC-ALIM', tipo: 'compra_alimento' },
+            { val: 'Sanidad / Tratamiento Urgente', cc: 'CC-SAN', tipo: 'sanitario' },
+            { val: 'Flete / Transporte Extra', cc: 'CC-SERV', tipo: 'compra_variada_imprevista' },
+            { val: 'Jornal Temporal / Destajo', cc: 'CC-NOM', tipo: 'mano_obra' }
+        ];
+
+        function actualizarModoGasto() {
+            const esFijo = document.getElementById('gasto-nat-fijo')?.checked;
+            const catSel = document.getElementById('gasto-cat-select');
+            const lista = esFijo ? CATS_FIJO : CATS_VAR;
+            if (catSel) {
+                catSel.innerHTML = lista.map(c => `<option value="${c.val}" data-cc="${c.cc}" data-tipo="${c.tipo}">${c.val}</option>`).join('');
+                sincronizarCentroPorCategoria(catSel);
+            }
+            const chkPlan = document.getElementById('gasto-check-planificado');
+            const wrapPlan = document.getElementById('wrap-planificado-check');
+            const wrapFija = document.getElementById('wrap-guardar-plantilla-fija');
+            if (chkPlan) chkPlan.checked = !!esFijo;
+            if (wrapPlan) wrapPlan.classList.toggle('hidden', !!esFijo);
+            if (wrapFija) wrapFija.classList.toggle('hidden', !esFijo);
+            document.getElementById('modal-gasto-titulo').textContent = esFijo
+                ? 'Registrar Gasto Fijo / Estático'
+                : 'Registrar Gasto Variable / Compra Imprevista';
+            actualizarHintGasto();
+        }
+
+        function sincronizarCentroPorCategoria(sel) {
+            const opt = sel.options[sel.selectedIndex];
+            const ccCode = opt?.dataset?.cc;
+            const tipoMov = opt?.dataset?.tipo;
+            const ccSel = document.getElementById('gasto-cc-select');
+            const tipoSel = document.getElementById('gasto-tipo-select');
+            if (tipoSel && tipoMov) tipoSel.value = tipoMov;
+            if (ccSel && ccCode) {
+                for (let i = 0; i < ccSel.options.length; i++) {
+                    if (ccSel.options[i].dataset.codigo === ccCode) {
+                        ccSel.selectedIndex = i;
+                        break;
+                    }
+                }
+            }
+        }
+
+        function actualizarHintGasto() {
+            const val = parseFloat(document.getElementById('input-gasto-monto')?.value || '0') || 0;
+            const mon = document.getElementById('gasto-moneda-select')?.value || 'NIO';
+            const hint = document.getElementById('gasto-nio-hint');
+            if (!hint) return;
+            hint.textContent = mon === 'USD'
+                ? `Equivalente: C$ ${(val * TASA).toFixed(2)} NIO`
+                : `Equivalente: $ ${(val / TASA).toFixed(2)} USD`;
         }
 
         function sincronizarConceptoGasto(sel) {
             const inp = document.getElementById('input-gasto-concepto');
             const inpMonto = document.getElementById('input-gasto-monto');
+            const monSel = document.getElementById('gasto-moneda-select');
             const opt = sel.options[sel.selectedIndex];
             if (!inp) return;
             if (sel.value === '__CUSTOM__') {
-                inp.classList.remove('hidden');
                 inp.value = '';
                 inp.focus();
             } else {
-                inp.classList.add('hidden');
                 inp.value = sel.value;
-                const ref = parseFloat(opt?.dataset?.monto || '0');
-                if (inpMonto && ref > 0) {
-                    inpMonto.value = ref.toFixed(2);
-                    const hint = document.getElementById('gasto-nio-hint');
-                    if (hint) hint.textContent = 'Equivalente: C$ ' + (ref * 36.80).toFixed(2);
+                const refNio = parseFloat(opt?.dataset?.nio || '0');
+                if (inpMonto && refNio > 0) {
+                    if (monSel) monSel.value = 'NIO';
+                    inpMonto.value = refNio.toFixed(2);
+                    actualizarHintGasto();
                 }
             }
+        }
+
+        function abrirModalPlantillaFija() {
+            document.getElementById('pf-modal-titulo').textContent = 'Nueva Plantilla de Gasto Fijo / Estático';
+            document.getElementById('pf-id').value = '';
+            document.getElementById('pf-activo').value = 'true';
+            document.getElementById('pf-nombre').value = '';
+            document.getElementById('pf-monto').value = '';
+            document.getElementById('pf-prov').value = '';
+            document.getElementById('pf-obs').value = '';
+            document.getElementById('pf-dia').value = '1';
+            abrirModal('modal-plantilla-fija');
+        }
+
+        function abrirEditarPlantillaFija(btn) {
+            const d = btn.dataset;
+            document.getElementById('pf-modal-titulo').textContent = 'Editar Gasto Fijo: ' + (d.nombre || '');
+            document.getElementById('pf-id').value = d.id || '';
+            document.getElementById('pf-cc').value = d.cc || '';
+            document.getElementById('pf-lote').value = d.lote || '';
+            document.getElementById('pf-nombre').value = d.nombre || '';
+            document.getElementById('pf-cat').value = d.cat || '';
+            document.getElementById('pf-tipo').value = d.tipo || 'servicio_basico';
+            document.getElementById('pf-freq').value = d.freq || 'mensual';
+            document.getElementById('pf-dia').value = d.dia || '1';
+            document.getElementById('pf-moneda').value = d.moneda || 'NIO';
+            document.getElementById('pf-monto').value = d.monto || '';
+            document.getElementById('pf-prov').value = d.prov || '';
+            document.getElementById('pf-obs').value = d.obs || '';
+            document.getElementById('pf-activo').value = d.activo || 'true';
+            abrirModal('modal-plantilla-fija');
+        }
+
+        let filtroNatActivo = 'todos';
+        function filtrarLibroDiario(nat, btn) {
+            filtroNatActivo = nat;
+            document.querySelectorAll('.libro-filtro-btn').forEach(b => {
+                b.className = 'libro-filtro-btn px-3 py-1 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container';
+            });
+            if (btn) btn.className = 'libro-filtro-btn px-3 py-1 rounded-full font-bold bg-primary text-on-primary';
+            aplicarFiltroLibroDiario();
+        }
+        function aplicarFiltroLibroDiario() {
+            const q = (document.getElementById('libro-buscar')?.value || '').trim().toLowerCase();
+            document.querySelectorAll('.libro-row').forEach(r => {
+                const nat = r.dataset.nat || '';
+                const esFijo = r.dataset.esfijo === '1';
+                const matchNat = filtroNatActivo === 'todos'
+                    || (filtroNatActivo === 'fijo' && esFijo)
+                    || (filtroNatActivo === 'variable' && !esFijo)
+                    || (filtroNatActivo === 'no_planificado' && nat === 'no_planificado');
+                const matchQ = !q || (r.dataset.search || '').includes(q);
+                r.classList.toggle('hidden', !(matchNat && matchQ));
+            });
         }
         function abrirEditarRubro(id, nombre, monto) {
             document.getElementById('edit-rubro-id').value = id;
@@ -518,10 +1042,11 @@
         }
 
         function activarTabP(tab) {
-            ['matriz', 'libro', 'clinica'].forEach(t => {
-                document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+            ['matriz', 'fijos', 'libro', 'clinica'].forEach(t => {
+                const el = document.getElementById('tab-' + t);
                 const btn = document.getElementById('tab-btn-' + t);
-                btn.className = t === tab
+                if (el) el.classList.toggle('hidden', t !== tab);
+                if (btn) btn.className = t === tab
                     ? 'px-4 py-2 text-xs font-bold rounded-t-xl border border-b-0 border-outline-variant bg-surface-container-lowest text-primary'
                     : 'px-4 py-2 text-xs font-bold rounded-t-xl text-on-surface-variant hover:text-on-surface';
             });
@@ -574,6 +1099,12 @@
                 });
             }
         }
-        document.addEventListener('DOMContentLoaded', renderPCharts);
+        document.addEventListener('DOMContentLoaded', () => {
+            renderPCharts();
+            const tabReq = '@(Model.Tab ?? "")' || new URLSearchParams(window.location.search).get('tab') || new URLSearchParams(window.location.search).get('Tab');
+            if (tabReq && ['matriz', 'fijos', 'libro', 'clinica'].includes(tabReq.toLowerCase())) {
+                activarTabP(tabReq.toLowerCase());
+            }
+        });
     </script>
 }

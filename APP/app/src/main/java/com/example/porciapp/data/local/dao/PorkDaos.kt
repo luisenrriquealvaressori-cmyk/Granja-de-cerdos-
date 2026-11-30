@@ -26,6 +26,12 @@ interface CerdoDao {
 
     @Query("DELETE FROM cerdos WHERE sincronizado = 1")
     suspend fun deleteSynced()
+
+    @Query("UPDATE cerdos SET jaula = :nuevaJaula, idGalpon = :nuevoGalpon, sincronizado = 0 WHERE id = :id")
+    suspend fun updateJaula(id: String, nuevaJaula: String, nuevoGalpon: String)
+
+    @Query("UPDATE cerdos SET jaula = :destinoJaula, idGalpon = :destinoGalpon, sincronizado = 0 WHERE jaula = :origenJaula")
+    suspend fun moveAllFromJaula(origenJaula: String, destinoJaula: String, destinoGalpon: String)
 }
 
 @Dao
@@ -210,6 +216,9 @@ interface SyncQueueDao {
     @Query("SELECT * FROM sync_queue WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): SyncQueueEntity?
 
+    @Query("SELECT * FROM sync_queue WHERE recordId = :recordId LIMIT 1")
+    suspend fun getByRecordId(recordId: String): SyncQueueEntity?
+
     /** Tipos que el servidor aún no soporta: se marcan FAILED en lugar de quedar "en curso". */
     @Query("UPDATE sync_queue SET status = 'FAILED', lastError = :error WHERE id = :id")
     suspend fun markUnsupported(id: String, error: String)
@@ -219,6 +228,12 @@ interface SyncQueueDao {
 
     @Query("DELETE FROM sync_queue WHERE status = 'FAILED'")
     suspend fun deleteFailed()
+
+    @Query("SELECT * FROM sync_queue ORDER BY timestamp DESC")
+    fun getAllFlow(): Flow<List<SyncQueueEntity>>
+
+    @Query("UPDATE sync_queue SET status = 'PENDING', lastError = NULL WHERE id = :id")
+    suspend fun retryItem(id: String)
 }
 
 @Dao
@@ -351,4 +366,7 @@ interface MasterCatalogDao {
         clearClinicos()
         if (clinicos.isNotEmpty()) insertClinicos(clinicos)
     }
+
+    @Query("UPDATE cat_jaulas SET ocupacionActual = MAX(0, ocupacionActual + :delta) WHERE codigo = :codigo")
+    suspend fun adjustJaulaOcupacion(codigo: String, delta: Int)
 }

@@ -99,7 +99,8 @@ data class TareaEntity(
     val asignadoA: String = "Operario",
     val verificadoPor: String? = null,
     val observaciones: String = "",
-    val sincronizado: Boolean = false
+    val sincronizado: Boolean = false,
+    val esRecurrente: Boolean = false
 )
 
 @Entity(tableName = "bajas_mortalidad")
@@ -150,7 +151,11 @@ data class OperacionGastoEntity(
     val fechaDisplay: String,
     val numeroComprobante: String = "",
     val observaciones: String = "",
-    val sincronizado: Boolean = false
+    val sincronizado: Boolean = false,
+    val naturalezaGasto: String = "variable",
+    val categoriaContable: String = "Operativo General",
+    val esPlanificado: Boolean = true,
+    val aplicarGranjaGeneral: Boolean = false
 )
 
 enum class SyncStatus {

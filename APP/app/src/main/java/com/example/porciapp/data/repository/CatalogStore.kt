@@ -13,7 +13,8 @@ data class CatalogVerraco(val codigo: String = "", val nombre: String = "")
 data class CatalogInsumo(val nombre: String = "", val unidad: String = "", val stock: Double = 0.0)
 data class CatalogLote(val codigo: String = "", val galpon: String = "", val etapa: String = "", val animales: Int = 0)
 data class CatalogSilo(val codigo: String = "", val nombre: String = "", val capacidadKg: Double = 0.0, val nivelActualKg: Double = 0.0, val pctOcupacion: Double = 0.0, val insumo: String = "", val diasAutonomia: Int = 0)
-data class CatalogTarea(val id: String = "", val titulo: String = "", val descripcion: String = "", val prioridad: String = "Media", val tipoActividad: String = "Manejo", val estado: String = "pendiente", val fechaProgramada: String = "", val horaProgramada: String = "", val galpon: String = "", val lote: String = "", val asignadoA: String = "")
+data class CatalogTarea(val id: String = "", val titulo: String = "", val descripcion: String = "", val prioridad: String = "Media", val tipoActividad: String = "Manejo", val estado: String = "pendiente", val fechaProgramada: String = "", val horaProgramada: String = "", val galpon: String = "", val lote: String = "", val asignadoA: String = "", val esRecurrente: Boolean = false)
+data class CatalogProtocoloVacunal(val codigoPlan: String = "", val nombre: String = "", val etapaAplicacion: String = "", val diaVida: Int = 0, val tipoBiologico: String = "", val dosisRecomendada: String = "", val viaAdministracion: String = "")
 data class CatalogNotificacion(val id: String = "", val titulo: String = "", val mensaje: String = "", val tipo: String = "alerta", val severidad: String = "media", val fechaHora: Long = 0L, val leida: Boolean = false)
 
 data class CatalogGalpon(val codigo: String = "", val nombre: String = "", val tipoSistema: String = "", val capacidad: Int = 0, val temperaturaC: Double = 0.0, val humedadPct: Double = 0.0)
@@ -56,6 +57,8 @@ data class Catalog(
     val operarios: List<CatalogOperario> = emptyList(),
     val catalogosClinicos: List<CatalogClinico> = emptyList(),
     val lineasGeneticas: List<String> = emptyList(),
+    val proveedores: List<String> = emptyList(),
+    val protocolosVacunales: List<CatalogProtocoloVacunal> = emptyList(),
     val preferenciasUi: CatalogPreferenciasUi? = null
 ) {
     val vacio: Boolean get() = generadoEn == 0L
@@ -78,7 +81,9 @@ data class Catalog(
         horarios = horarios.orEmpty(),
         operarios = operarios.orEmpty(),
         catalogosClinicos = catalogosClinicos.orEmpty(),
-        lineasGeneticas = lineasGeneticas.orEmpty()
+        lineasGeneticas = lineasGeneticas.orEmpty(),
+        proveedores = proveedores.orEmpty(),
+        protocolosVacunales = protocolosVacunales.orEmpty()
     )
 }
 

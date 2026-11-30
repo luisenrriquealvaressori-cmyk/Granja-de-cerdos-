@@ -7,6 +7,7 @@
     var invCulture = System.Globalization.CultureInfo.InvariantCulture;
     var jaulasJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.Jaulas);
     var cerdosJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.Cerdos);
+    var protocolosJson = System.Text.Json.JsonSerializer.Serialize(Model.Protocolos);
 }
 
 <div class="px-6 py-5 flex flex-col gap-6">
@@ -55,10 +56,18 @@
             </p>
         </div>
 
-        <div class="flex items-center gap-3 flex-wrap">
+        <div class="flex items-center gap-2.5 flex-wrap">
+            <a href="/api/v1/export/cerdos.csv?etapa=@Uri.EscapeDataString(Model.EtapaFiltro ?? "")" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface text-xs font-bold hover:bg-surface-container-low transition-all shadow-xs">
+                <span class="material-symbols-outlined text-18px">download</span>
+                <span>CSV</span>
+            </a>
             <button type="button" onclick="abrirModalCalculadora()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface text-xs font-bold hover:bg-surface-container-low transition-all shadow-xs">
                 <span class="material-symbols-outlined text-18px text-primary">calculate</span>
                 <span>Calculadora Zootécnica</span>
+            </button>
+            <button type="button" onclick="abrirModalLoteJaula('varios')" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-primary/40 bg-primary-fixed/40 text-primary text-xs font-bold hover:bg-primary-fixed active:scale-98 transition-all shadow-xs">
+                <span class="material-symbols-outlined text-18px">group_add</span>
+                <span>Varios / Lote en Jaula</span>
             </button>
             <button type="button" onclick="abrirModalCerdo()" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-secondary active:scale-98 transition-all shadow-sm">
                 <span class="material-symbols-outlined text-18px">add</span>
@@ -186,11 +195,12 @@
                 }
             </div>
 
-            <div class="flex items-center gap-2 w-full md:w-80">
+            <div class="flex items-center gap-2 w-full md:w-96">
                 <div class="relative w-full">
                     <span class="material-symbols-outlined absolute left-3 top-2.5 text-on-surface-variant text-18px">search</span>
-                    <input type="text" name="busqueda" value="@Model.Busqueda" placeholder="Buscar por crotal, RFID, jaula..." class="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-outline-variant bg-surface-container-lowest focus:outline-none focus:border-primary">
+                    <input type="text" id="input-busqueda-vivo" name="busqueda" value="@Model.Busqueda" oninput="filtrarTablaCerdosEnVivo(this.value)" placeholder="Filtro rápido por crotal, jaula, lote, origen..." class="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-outline-variant bg-surface-container-lowest focus:outline-none focus:border-primary">
                 </div>
+                <span id="contador-padron-vivo" class="shrink-0 text-[11px] font-bold px-2 py-1 rounded bg-surface-container text-on-surface-variant tabular-nums">@Model.Data.Cerdos.Count</span>
                 <button type="submit" class="px-3 py-1.5 bg-surface-container text-on-surface text-xs font-bold rounded-lg hover:bg-surface-container-high transition-colors">
                     Buscar
                 </button>
@@ -203,11 +213,29 @@
             </div>
         </form>
 
+        <!-- Barra flotante de selección múltiple -->
+        <div id="barra-seleccion-cerdos" class="hidden p-3 rounded-xl bg-primary-fixed/60 border border-primary/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="font-bold text-primary flex items-center gap-2">
+                <span class="material-symbols-outlined text-[18px]">checklist</span>
+                <span id="txt-seleccion-cerdos">0 cerdo(s) seleccionados</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="limpiarSeleccionCerdos()" class="px-3 py-1.5 rounded-lg border border-outline-variant bg-white text-on-surface font-semibold">Limpiar</button>
+                <button type="button" onclick="abrirModalTrasladoSeleccionados()" class="px-3.5 py-1.5 rounded-lg bg-primary text-on-primary font-bold hover:bg-secondary inline-flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px]">drive_file_move</span>
+                    <span>Mover a Jaula / Corral</span>
+                </button>
+            </div>
+        </div>
+
         <!-- Tabla de Cerdos con Clasificación de Edad, Alimento Dividido y Vacunas -->
         <div class="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs">
             <table class="w-full text-left border-collapse text-xs">
                 <thead>
                     <tr class="border-b border-outline-variant bg-surface-container-low/60 text-on-surface-variant font-bold">
+                        <th class="p-3 w-8 text-center">
+                            <input type="checkbox" id="chk-todos-cerdos" onchange="toggleTodosCerdos(this.checked)" class="rounded text-primary" title="Seleccionar visibles" />
+                        </th>
                         <th class="p-3">Crotal / Identificación</th>
                         <th class="p-3">Sexo &amp; Genética</th>
                         <th class="p-3">F. Nacimiento &amp; Edad</th>
@@ -222,7 +250,7 @@
                     @if (!Model.Data.Cerdos.Any())
                     {
                         <tr>
-                            <td colspan="8" class="p-8 text-center text-on-surface-variant">
+                            <td colspan="9" class="p-8 text-center text-on-surface-variant">
                                 <span class="material-symbols-outlined text-40px text-outline">search_off</span>
                                 <div class="mt-2 font-bold text-sm">No se encontraron cerdos con los filtros seleccionados</div>
                                 <div class="text-xs text-outline mt-0.5">Haga clic en "Registrar Cerdo" para incorporar uno nuevo.</div>
@@ -231,7 +259,12 @@
                     }
                     @foreach (var cerdo in Model.Data.Cerdos)
                     {
-                        <tr class="hover:bg-surface-container-low/40 transition-colors">
+                        var esCompraRow = string.Equals(cerdo.OrigenIngreso, "compra_externa", StringComparison.OrdinalIgnoreCase);
+                        var searchAttr = $"{cerdo.Crotal} {cerdo.Rfid} {cerdo.JaulaCodigo} {cerdo.JaulaNombre} {cerdo.LineaGenetica} {cerdo.EtapaActual} {cerdo.LoteCodigo} {cerdo.ProveedorCompra} {(esCompraRow ? "compra" : "nacimiento")}".ToLowerInvariant();
+                        <tr class="cerdo-row hover:bg-surface-container-low/40 transition-colors" data-search="@searchAttr">
+                            <td class="p-3 text-center">
+                                <input type="checkbox" class="chk-cerdo-row rounded text-primary" value="@cerdo.Id" onchange="actualizarBarraSeleccionCerdos()" />
+                            </td>
                             <!-- Crotal & RFID -->
                             <td class="p-3 font-semibold text-on-surface">
                                 <div class="flex items-center gap-2">
@@ -239,8 +272,20 @@
                                         <span class="material-symbols-outlined text-16px">tag</span>
                                     </div>
                                     <div>
-                                        <div class="font-bold text-on-surface">@cerdo.Crotal</div>
-                                        <div class="text-10px text-on-surface-variant">@(string.IsNullOrEmpty(cerdo.Rfid) ? "Sin RFID" : cerdo.Rfid)</div>
+                                        <div class="font-bold text-on-surface flex items-center gap-1.5 flex-wrap">
+                                            <span>@cerdo.Crotal</span>
+                                            <span class="text-[9px] font-bold px-1.5 py-0.2 rounded @(esCompraRow ? "bg-amber-100 text-amber-900 border border-amber-200" : "bg-emerald-50 text-emerald-800 border border-emerald-200")">
+                                                @(esCompraRow ? "Compra" : "Nacimiento")
+                                            </span>
+                                            @if (!string.IsNullOrWhiteSpace(cerdo.LoteCodigo))
+                                            {
+                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-surface-container text-primary">@cerdo.LoteCodigo</span>
+                                            }
+                                        </div>
+                                        <div class="text-10px text-on-surface-variant">
+                                            @(string.IsNullOrEmpty(cerdo.Rfid) ? "Sin RFID" : cerdo.Rfid)
+                                            @(esCompraRow && !string.IsNullOrWhiteSpace(cerdo.ProveedorCompra) ? $" · {cerdo.ProveedorCompra}" : "")
+                                        </div>
                                     </div>
                                 </div>
                             </td>
@@ -304,6 +349,9 @@
                             <!-- Acciones -->
                             <td class="p-3 text-right">
                                 <div class="flex items-center justify-end gap-1.5">
+                                    <button type="button" onclick="abrirModalPesajeCerdo('@cerdo.Id', '@cerdo.Crotal', @cerdo.PesoActualKg.ToString(invCulture))" title="Registrar Pesaje Rápido" class="p-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 transition-colors">
+                                        <span class="material-symbols-outlined text-16px">monitor_weight</span>
+                                    </button>
                                     <button type="button" onclick="verFichaCerdo('@cerdo.Id')" title="Ver Ficha Zootécnica y Sanitaria" class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container text-primary transition-colors">
                                         <span class="material-symbols-outlined text-16px">clinical_notes</span>
                                     </button>
@@ -447,7 +495,7 @@
                         </div>
                     </div>
 
-                    <div class="mt-2 pt-2 border-t border-outline-variant/60 flex items-center justify-end gap-2">
+                    <div class="mt-2 pt-2 border-t border-outline-variant/60 flex items-center justify-end gap-1.5 flex-wrap">
                         @if (RoleService.EsAdmin || RoleService.EsVeterinario)
                         {
                             <button type="button" onclick="abrirModalEditarJaulaCerdos(this)"
@@ -464,14 +512,25 @@
                                     data-tipo="@j.TipoInstalacion"
                                     data-obs="@j.Observaciones"
                                     data-num="@j.NumeroJaula"
-                                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-primary-fixed/40 text-primary text-xs font-bold transition-colors">
+                                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-primary-fixed/40 text-primary text-xs font-bold transition-colors">
                                 <span class="material-symbols-outlined text-14px">edit</span>
                                 <span>Editar</span>
                             </button>
                         }
-                        <button type="button" onclick="asignarCerdoAJaula('@j.Id', '@j.Codigo', '@j.EtapaZootecnica')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container hover:bg-primary hover:text-on-primary text-xs font-bold transition-colors">
+                        @if (j.OcupacionActual > 0)
+                        {
+                            <button type="button" onclick="abrirModalTrasladoJaulaCompleta('@j.Id', '@j.Codigo', @j.OcupacionActual)" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-colors">
+                                <span class="material-symbols-outlined text-14px">drive_file_move</span>
+                                <span>Mover Jaula</span>
+                            </button>
+                        }
+                        <button type="button" onclick="abrirModalLoteJaula('varios', '@j.Id', '@j.Codigo', @j.CapacidadMaxima, @j.OcupacionActual)" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-primary/40 bg-primary-fixed/40 hover:bg-primary-fixed text-primary text-xs font-bold transition-colors">
+                            <span class="material-symbols-outlined text-14px">group_add</span>
+                            <span>Lote / Varios</span>
+                        </button>
+                        <button type="button" onclick="asignarCerdoAJaula('@j.Id', '@j.Codigo', '@j.EtapaZootecnica')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-primary hover:text-on-primary text-xs font-bold transition-colors">
                             <span class="material-symbols-outlined text-14px">add</span>
-                            <span>Asignar Cerdo</span>
+                            <span>1 Cerdo</span>
                         </button>
                     </div>
                 </div>
@@ -614,6 +673,47 @@
                         <option value="Cuarentena">Aislamiento / Cuarentena</option>
                         <option value="Observación">En Observación Post-Destete</option>
                     </select>
+                </div>
+            </div>
+
+            <!-- Origen del Animal: Nacimiento vs Compra -->
+            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/80 flex flex-col gap-2.5 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold text-on-surface">Origen de Ingreso:</span>
+                    <div class="flex items-center gap-3">
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                            <input type="radio" name="OrigenIngreso" id="ind-origen-nac" value="nacimiento_granja" checked onchange="toggleOrigenIndividual()" class="text-primary" />
+                            <span>Nacimiento en granja (sin costo)</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                            <input type="radio" name="OrigenIngreso" id="ind-origen-comp" value="compra_externa" onchange="toggleOrigenIndividual()" class="text-primary" />
+                            <span>Compra externa</span>
+                        </label>
+                    </div>
+                </div>
+                <div id="wrap-compra-ind" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                    <div>
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Proveedor</label>
+                        <input type="text" name="ProveedorCompra" id="ind-prov" list="datalist-proveedores-cerdos" placeholder="Nombre o proveedor..." class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest" />
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Precio Compra</label>
+                        <div class="flex gap-1">
+                            <input type="number" step="0.01" min="0" name="CostoCompra" id="ind-costo" value="0" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest" />
+                            <select name="MonedaCosto" id="ind-moneda" class="px-2 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest font-bold">
+                                <option value="NIO">C$</option>
+                                <option value="USD">$</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Nº Factura / Soporte</label>
+                        <input type="text" name="NumeroFacturaCompra" id="ind-factura" placeholder="FAC-..." class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest" />
+                    </div>
+                    <label class="sm:col-span-3 inline-flex items-center gap-2 text-[11px] font-semibold text-on-surface cursor-pointer">
+                        <input type="checkbox" name="RegistrarGastoFinanzas" value="true" checked class="rounded text-primary" />
+                        <span>Registrar automáticamente esta compra como egreso en Finanzas &amp; Centro de Costes</span>
+                    </label>
                 </div>
             </div>
 
@@ -762,11 +862,353 @@
     </div>
 </div>
 
+<datalist id="datalist-proveedores-cerdos">
+    @foreach (var pv in Model.ProveedoresDisponibles)
+    {
+        <option value="@pv"></option>
+    }
+</datalist>
+
+<!-- ========================================================================= -->
+<!-- MODAL: REGISTRAR VARIOS CERDOS O METER LOTE COMPLETO EN JAULA -->
+<!-- ========================================================================= -->
+<div id="modal-lote-jaula" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs hidden items-center justify-center p-4">
+    <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant shadow-xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="px-6 py-4 border-b border-outline-variant flex items-center justify-between bg-surface-container-low/40">
+            <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-primary text-24px">group_add</span>
+                <div>
+                    <h2 class="font-headline font-bold text-base text-on-surface">Ingreso en Lote &amp; Asignación a Jaula</h2>
+                    <p class="text-11px text-on-surface-variant">Registra varios cerdos de golpe o mete un lote completo en una jaula/corral (Nacimiento o Compra).</p>
+                </div>
+            </div>
+            <button type="button" onclick="cerrarModalLoteJaula()" class="text-on-surface-variant hover:text-on-surface">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+
+        <div class="px-6 pt-3 border-b border-outline-variant bg-surface-container-low/30 flex gap-2 text-xs font-bold">
+            <button type="button" id="lj-tab-varios" onclick="cambiarTabLoteJaula('varios')" class="px-4 py-2 rounded-t-xl border border-b-0 border-outline-variant bg-surface-container-lowest text-primary">
+                Registrar Varios Cerdos en Jaula
+            </button>
+            <button type="button" id="lj-tab-lote" onclick="cambiarTabLoteJaula('lote')" class="px-4 py-2 rounded-t-xl text-on-surface-variant hover:text-on-surface">
+                Meter Lote Completo Existente en Jaula
+            </button>
+        </div>
+
+        <!-- PANEL A: REGISTRAR VARIOS CERDOS -->
+        <form method="post" asp-page-handler="GuardarVariosCerdos" id="form-varios-cerdos" class="flex-1 overflow-y-auto p-6 flex flex-col gap-3.5 text-xs">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="sm:col-span-2">
+                    <label class="block font-bold text-on-surface mb-1">Jaula / Corral Destino *</label>
+                    <select name="JaulaCorralId" id="lj-jaula" required onchange="actualizarPreviewVarios()" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold">
+                        @foreach (var j in Model.Data.Jaulas)
+                        {
+                            <option value="@j.Id" data-cod="@j.Codigo" data-cap="@j.CapacidadMaxima" data-ocup="@j.OcupacionActual" data-etapa="@j.EtapaZootecnica">
+                                @j.Codigo — @j.Nombre (@j.EtapaZootecnica · Ocup: @j.OcupacionActual/@j.CapacidadMaxima)
+                            </option>
+                        }
+                    </select>
+                    <div id="lj-cupo-banner" class="mt-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/60"></div>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Cantidad de Cerdos (1 - 200) *</label>
+                    <input type="number" name="Cantidad" id="lj-cantidad" min="1" max="200" value="10" required oninput="actualizarPreviewVarios()" class="w-full px-3 py-2 rounded-lg border border-outline-variant font-bold text-primary" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Sexo / Distribución</label>
+                    <select name="Sexo" id="lj-sexo" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest">
+                        <option value="Mixto">Mixto (alternar Hembras / Machos)</option>
+                        <option value="Hembra">Todas Hembras</option>
+                        <option value="Macho">Todos Machos Enteros</option>
+                        <option value="Castrado">Todos Machos Castrados</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Prefijo de Crotal *</label>
+                    <input type="text" name="PrefijoCrotal" id="lj-prefijo" value="CR-" required oninput="actualizarPreviewVarios()" class="w-full px-3 py-2 rounded-lg border border-outline-variant font-bold uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Número Inicial *</label>
+                    <input type="number" name="NumeroInicial" id="lj-num-ini" min="1" max="99999" value="1" required oninput="actualizarPreviewVarios()" class="w-full px-3 py-2 rounded-lg border border-outline-variant font-bold" />
+                </div>
+                <div class="sm:col-span-2 px-3 py-1.5 rounded-lg bg-primary-fixed/30 border border-primary/20 text-[11px] font-semibold text-primary" id="lj-crotales-preview">
+                    Vista previa: CR-001 → CR-010
+                </div>
+
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Fecha de Nacimiento *</label>
+                    <input type="date" name="FechaNacimiento" id="lj-fecha-nac" value="@DateTime.Today.AddDays(-28).ToString("yyyy-MM-dd")" required class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Peso Promedio (Kg) *</label>
+                    <input type="number" step="0.1" min="0.5" max="350" name="PesoPromedioKg" id="lj-peso" value="7.5" required class="w-full px-3 py-2 rounded-lg border border-outline-variant font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Línea Genética</label>
+                    <select name="LineaGenetica" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest">
+                        @if (Model.Catalogos.LineasGeneticas.Count > 0)
+                        {
+                            @foreach (var lin in Model.Catalogos.LineasGeneticas)
+                            {
+                                <option value="@lin">@lin</option>
+                            }
+                        }
+                        else
+                        {
+                            <option value="Topigs Norsvin 70">Topigs Norsvin 70</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Vincular a Lote Existente (opcional)</label>
+                    <select name="LoteCodigo" id="lj-lote-cod" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest">
+                        <option value="">-- Sin lote / Solo jaula --</option>
+                        @foreach (var l in Model.Catalogos.Lotes)
+                        {
+                            <option value="@l.Codigo">@l.Codigo — @l.Etapa (@l.Animales cab.)</option>
+                        }
+                    </select>
+                    <label class="inline-flex items-center gap-1.5 mt-1.5 text-[11px] font-semibold text-on-surface-variant cursor-pointer">
+                        <input type="checkbox" name="CrearLoteNuevo" value="true" class="rounded text-primary" />
+                        <span>Crear un Lote de Producción nuevo si no selecciono ninguno</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Origen: Nacimiento vs Compra -->
+            <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold text-on-surface">Origen del Grupo: *</span>
+                    <div class="flex items-center gap-3">
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer font-bold text-emerald-800">
+                            <input type="radio" name="OrigenIngreso" id="lj-orig-nac" value="nacimiento_granja" checked onchange="actualizarPreviewVarios()" class="text-primary" />
+                            <span>Nacimiento en granja (sin costo)</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer font-bold text-amber-900">
+                            <input type="radio" name="OrigenIngreso" id="lj-orig-comp" value="compra_externa" onchange="actualizarPreviewVarios()" class="text-primary" />
+                            <span>Compra externa</span>
+                        </label>
+                    </div>
+                </div>
+                <div id="lj-wrap-compra" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                    <div>
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Proveedor</label>
+                        <input type="text" name="ProveedorCompra" list="datalist-proveedores-cerdos" placeholder="Nombre del proveedor..." class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest" />
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Precio por Cerdo</label>
+                        <div class="flex gap-1">
+                            <input type="number" step="0.01" min="0" name="CostoUnitario" id="lj-costo-unit" value="0" oninput="actualizarPreviewVarios()" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest font-bold" />
+                            <select name="MonedaCosto" id="lj-moneda" onchange="actualizarPreviewVarios()" class="px-2 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest font-bold">
+                                <option value="NIO">C$</option>
+                                <option value="USD">$</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Nº Factura / Recibo</label>
+                        <input type="text" name="NumeroFacturaCompra" placeholder="FAC-001" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest" />
+                    </div>
+                    <div class="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <label class="inline-flex items-center gap-2 text-[11px] font-semibold cursor-pointer">
+                            <input type="checkbox" name="RegistrarGastoFinanzas" value="true" checked class="rounded text-primary" />
+                            <span>Registrar automáticamente en Finanzas &amp; Centro de Costes</span>
+                        </label>
+                        <span id="lj-total-compra" class="font-bold text-amber-900">Total estimado: C$ 0.00 ($ 0.00 USD)</span>
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <label class="block font-bold text-on-surface mb-1">Observaciones</label>
+                <input type="text" name="Observaciones" placeholder="Ej. Camada destetada, ingreso de lechones..." class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+            </div>
+
+            <div class="pt-3 border-t border-outline-variant flex items-center justify-end gap-2">
+                <button type="button" onclick="cerrarModalLoteJaula()" class="px-4 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-lg bg-primary text-on-primary font-bold hover:bg-secondary inline-flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px]">save</span>
+                    <span>Registrar Cerdos en Jaula</span>
+                </button>
+            </div>
+        </form>
+
+        <!-- PANEL B: METER LOTE COMPLETO EXISTENTE EN JAULA -->
+        <form method="post" asp-page-handler="MeterLoteEnJaula" id="form-meter-lote" class="hidden flex-1 overflow-y-auto p-6 flex flex-col gap-3.5 text-xs">
+            <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-[11px] font-medium">
+                Si el lote ya tiene cerdos individuales, los moverá todos a la jaula elegida. Si el lote aún no tiene fichas individuales, creará automáticamente todas sus cabezas dentro de esa jaula.
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Lote Activo *</label>
+                    <select name="loteCodigo" id="ml-lote" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold">
+                        @foreach (var l in Model.Catalogos.Lotes)
+                        {
+                            <option value="@l.Codigo">@l.Codigo — @l.Etapa (@l.Animales cab.)</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Jaula / Corral Destino *</label>
+                    <select name="jaulaCorralId" id="ml-jaula" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold">
+                        @foreach (var j in Model.Data.Jaulas)
+                        {
+                            <option value="@j.Id">@j.Codigo — @j.Nombre (Ocup: @j.OcupacionActual/@j.CapacidadMaxima)</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Prefijo Crotales (si genera nuevos)</label>
+                    <input type="text" name="prefijoCrotal" placeholder="Ej. LOT-01- (vacío = código del lote)" class="w-full px-3 py-2 rounded-lg border border-outline-variant uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Sexo (si genera nuevos)</label>
+                    <select name="sexo" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest">
+                        <option value="Mixto">Mixto (Hembras / Machos)</option>
+                        <option value="Hembra">Todas Hembras</option>
+                        <option value="Macho">Todos Machos</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold text-on-surface">Origen (si el lote genera fichas nuevas):</span>
+                    <div class="flex items-center gap-3">
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer font-bold text-emerald-800">
+                            <input type="radio" name="origenIngreso" id="ml-orig-nac" value="nacimiento_granja" checked onchange="toggleOrigenMeterLote()" class="text-primary" />
+                            <span>Nacimiento en granja</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1.5 cursor-pointer font-bold text-amber-900">
+                            <input type="radio" name="origenIngreso" id="ml-orig-comp" value="compra_externa" onchange="toggleOrigenMeterLote()" class="text-primary" />
+                            <span>Compra externa</span>
+                        </label>
+                    </div>
+                </div>
+                <div id="ml-wrap-compra" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Proveedor</label>
+                        <input type="text" name="proveedorCompra" list="datalist-proveedores-cerdos" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest" />
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Precio Unitario</label>
+                        <div class="flex gap-1">
+                            <input type="number" step="0.01" min="0" name="costoUnitario" value="0" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest" />
+                            <select name="monedaCosto" class="px-2 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest font-bold">
+                                <option value="NIO">C$</option>
+                                <option value="USD">$</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-on-surface-variant mb-1">Nº Factura</label>
+                        <input type="text" name="numeroFactura" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest" />
+                    </div>
+                    <label class="sm:col-span-3 inline-flex items-center gap-2 text-[11px] font-semibold cursor-pointer">
+                        <input type="checkbox" name="registrarGastoFinanzas" value="true" checked class="rounded text-primary" />
+                        <span>Registrar gasto de compra en Finanzas</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="pt-3 border-t border-outline-variant flex items-center justify-end gap-2">
+                <button type="button" onclick="cerrarModalLoteJaula()" class="px-4 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-lg bg-primary text-on-primary font-bold hover:bg-secondary inline-flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px]">login</span>
+                    <span>Meter Lote en Jaula</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL TRASLADO MASIVO ENTRE JAULAS -->
+<div id="modal-traslado-masivo" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-2">
+            <div>
+                <h3 class="font-headline font-bold text-sm text-on-surface flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-primary">drive_file_move</span>
+                    <span id="tm-titulo">Trasladar Cerdos a Otra Jaula</span>
+                </h3>
+                <p id="tm-subtitulo" class="text-[11px] text-on-surface-variant">Actualiza corral, galpón y ocupación en PostgreSQL.</p>
+            </div>
+            <button type="button" onclick="cerrarModalTrasladoMasivo()" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form onsubmit="enviarTrasladoMasivo(event)" class="space-y-3">
+            <input type="hidden" id="tm-jaula-origen-id" />
+            <div>
+                <label class="block font-bold mb-1">Jaula / Corral Destino *</label>
+                <select id="tm-jaula-destino-id" required class="w-full h-9 px-3 rounded-xl border border-outline-variant font-semibold">
+                    @foreach (var j in Model.Data.Jaulas)
+                    {
+                        <option value="@j.Id">@j.Codigo — @j.Nombre (@j.EtapaZootecnica · @j.OcupacionActual/@j.CapacidadMaxima)</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Etapa al trasladar</label>
+                <select id="tm-nueva-etapa" class="w-full h-9 px-3 rounded-xl border border-outline-variant font-semibold">
+                    <option value="auto">Ajustar automáticamente a etapa de jaula destino</option>
+                    <option value="mantener">Mantener etapa actual de los cerdos</option>
+                    <option value="Precebo">Precebo</option>
+                    <option value="Crecimiento">Crecimiento</option>
+                    <option value="Engorde">Engorde</option>
+                    <option value="Gestación">Gestación</option>
+                    <option value="Maternidad">Maternidad</option>
+                </select>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Motivo / Observaciones</label>
+                <input type="text" id="tm-obs" placeholder="Ej. Cambio de fase por peso..." class="w-full h-9 px-3 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalTrasladoMasivo()" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold">Confirmar Traslado</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL PESAJE RÁPIDO DE CERDO -->
+<div id="modal-pesaje-rapido" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-3 text-xs">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-2">
+            <div>
+                <h3 class="font-headline font-bold text-sm text-on-surface flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-primary">monitor_weight</span>
+                    <span>Pesaje Rápido</span>
+                </h3>
+                <p id="pr-subtitulo" class="text-[11px] text-on-surface-variant">Actualiza peso y GMD en monitoreo.</p>
+            </div>
+            <button type="button" onclick="cerrarModalPesajeRapido()" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form onsubmit="enviarPesajeRapido(event)" class="space-y-3">
+            <input type="hidden" id="pr-cerdo-id" />
+            <div>
+                <label class="block font-bold mb-1">Peso Actual en Báscula (kg) *</label>
+                <input type="number" id="pr-peso" step="0.01" min="0.5" required class="w-full h-9 px-3 rounded-xl border border-outline-variant font-bold" />
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Observaciones</label>
+                <input type="text" id="pr-obs" placeholder="Control de báscula..." class="w-full h-9 px-3 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalPesajeRapido()" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold">Guardar Peso</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 @section Scripts {
 <script>
     // Colecciones serializadas del servidor
     const cerdosData = @Html.Raw(cerdosJson);
     const jaulasData = @Html.Raw(jaulasJson);
+    const protocolosDbData = @Html.Raw(protocolosJson);
 
     // Motor de Cálculo Zootécnico en JavaScript idéntico al motor C#
     function calcularPlanZootecnicoJS(fechaNacStr, peso) {
@@ -851,8 +1293,17 @@
 
         const gramosPorToma = Math.round((racionKg * 1000) / tomas);
 
-        // Plan vacunal
-        const vacunasDef = [
+        // Plan vacunal (conectado dinámicamente a protocolos_sanitarios de PostgreSQL)
+        const vacunasDb = Array.isArray(protocolosDbData) && protocolosDbData.length > 0
+            ? protocolosDbData.map(p => ({
+                dia: p.DiaVidaAplicacion ?? p.diaVidaAplicacion ?? 0,
+                vac: p.Nombre ?? p.nombre ?? "",
+                enf: (p.TipoBiologico ?? p.tipoBiologico ?? p.EtapaAplicacion ?? p.etapaAplicacion ?? ""),
+                dosis: p.DosisRecomendada ?? p.dosisRecomendada ?? "Según ficha",
+                via: p.ViaAdministracion ?? p.viaAdministracion ?? "Intramuscular"
+            }))
+            : null;
+        const vacunasDef = vacunasDb || [
             { dia: 3, vac: "Hierro Dextrano 200mg + Toltrazuril 5%", enf: "Anemia ferropénica y Coccidiosis neonatal", dosis: "2.0 ml IM + 1.0 ml VO", via: "Intramuscular profunda / Oral" },
             { dia: 7, vac: "Mycoplasma hyopneumoniae Dosis 1", enf: "Neumonía Enzoótica Porcina", dosis: "2.0 ml IM", via: "Intramuscular tabla del cuello" },
             { dia: 21, vac: "Circovirus PCV2 + Mycoplasma Refuerzo", enf: "Desmedro multisistémico y Neumonía", dosis: "2.0 ml IM", via: "Intramuscular tabla del cuello" },
@@ -972,6 +1423,10 @@
         document.getElementById("input-cerdo-jaula").value = "";
         document.getElementById("input-cerdo-sanitario").value = "Saludable";
         document.getElementById("input-cerdo-obs").value = "";
+        if (document.getElementById("ind-origen-nac")) document.getElementById("ind-origen-nac").checked = true;
+        if (document.getElementById("ind-prov")) document.getElementById("ind-prov").value = "";
+        if (document.getElementById("ind-costo")) document.getElementById("ind-costo").value = "0";
+        toggleOrigenIndividual();
 
         recalcularModalEnVivo();
         document.getElementById("modal-cerdo").classList.remove("hidden");
@@ -993,6 +1448,15 @@
         document.getElementById("input-cerdo-jaula").value = cerdo.JaulaCorralId || "";
         document.getElementById("input-cerdo-sanitario").value = cerdo.EstatusSanitario;
         document.getElementById("input-cerdo-obs").value = cerdo.Observaciones || "";
+        const esComp = (cerdo.OrigenIngreso || "").toLowerCase() === "compra_externa";
+        if (document.getElementById("ind-origen-nac")) document.getElementById("ind-origen-nac").checked = !esComp;
+        if (document.getElementById("ind-origen-comp")) document.getElementById("ind-origen-comp").checked = esComp;
+        if (document.getElementById("ind-prov")) document.getElementById("ind-prov").value = cerdo.ProveedorCompra || "";
+        if (document.getElementById("ind-costo")) {
+            document.getElementById("ind-costo").value = cerdo.CostoCompraUsd > 0 ? Number(cerdo.CostoCompraUsd).toFixed(2) : "0";
+            if (cerdo.CostoCompraUsd > 0 && document.getElementById("ind-moneda")) document.getElementById("ind-moneda").value = "USD";
+        }
+        toggleOrigenIndividual();
 
         recalcularModalEnVivo();
         document.getElementById("modal-cerdo").classList.remove("hidden");
@@ -1338,6 +1802,231 @@
         if (tabReq === "jaulas" || tabReq === "calculadora") {
             cambiarTab(tabReq);
         }
+        actualizarPreviewVarios();
     });
+
+    function filtrarTablaCerdosEnVivo(q) {
+        const term = (q || "").trim().toLowerCase();
+        const rows = document.querySelectorAll(".cerdo-row");
+        let visibles = 0;
+        rows.forEach(r => {
+            const txt = r.dataset.search || "";
+            const show = !term || txt.includes(term);
+            r.classList.toggle("hidden", !show);
+            if (show) visibles++;
+        });
+        const badge = document.getElementById("contador-padron-vivo");
+        if (badge) badge.innerText = visibles;
+    }
+
+    function toggleOrigenIndividual() {
+        const esCompra = document.getElementById("ind-origen-comp")?.checked;
+        const wrap = document.getElementById("wrap-compra-ind");
+        if (wrap) wrap.classList.toggle("hidden", !esCompra);
+    }
+
+    function abrirModalLoteJaula(modo, jaulaId, jaulaCod) {
+        cambiarTabLoteJaula(modo || "varios");
+        if (jaulaId) {
+            const selV = document.getElementById("lj-jaula");
+            if (selV) selV.value = jaulaId;
+            const selM = document.getElementById("ml-jaula");
+            if (selM) selM.value = jaulaId;
+        }
+        actualizarPreviewVarios();
+        const modal = document.getElementById("modal-lote-jaula");
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+    }
+
+    function cerrarModalLoteJaula() {
+        const modal = document.getElementById("modal-lote-jaula");
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+    }
+
+    function cambiarTabLoteJaula(tab) {
+        const fv = document.getElementById("form-varios-cerdos");
+        const fm = document.getElementById("form-meter-lote");
+        const bv = document.getElementById("lj-tab-varios");
+        const bm = document.getElementById("lj-tab-lote");
+        const esVarios = tab !== "lote";
+        if (fv) fv.classList.toggle("hidden", !esVarios);
+        if (fm) fm.classList.toggle("hidden", esVarios);
+        if (bv) bv.className = esVarios
+            ? "px-4 py-2 rounded-t-xl border border-b-0 border-outline-variant bg-surface-container-lowest text-primary"
+            : "px-4 py-2 rounded-t-xl text-on-surface-variant hover:text-on-surface";
+        if (bm) bm.className = !esVarios
+            ? "px-4 py-2 rounded-t-xl border border-b-0 border-outline-variant bg-surface-container-lowest text-primary"
+            : "px-4 py-2 rounded-t-xl text-on-surface-variant hover:text-on-surface";
+    }
+
+    function toggleOrigenMeterLote() {
+        const esCompra = document.getElementById("ml-orig-comp")?.checked;
+        const wrap = document.getElementById("ml-wrap-compra");
+        if (wrap) wrap.classList.toggle("hidden", !esCompra);
+    }
+
+    function actualizarPreviewVarios() {
+        const cant = Math.max(1, parseInt(document.getElementById("lj-cantidad")?.value || "1", 10) || 1);
+        const pref = (document.getElementById("lj-prefijo")?.value || "CR-").trim().toUpperCase() || "CR-";
+        const ini = Math.max(1, parseInt(document.getElementById("lj-num-ini")?.value || "1", 10) || 1);
+        const pad = n => String(n).padStart(3, "0");
+        const previewEl = document.getElementById("lj-crotales-preview");
+        if (previewEl) {
+            const first = pref + pad(ini);
+            const last = pref + pad(ini + cant - 1);
+            previewEl.textContent = cant === 1
+                ? `Vista previa del crotal: ${first}`
+                : `Vista previa (${cant} cerdos): ${first} → ${last}`;
+        }
+
+        const selJ = document.getElementById("lj-jaula");
+        const banner = document.getElementById("lj-cupo-banner");
+        if (selJ && banner && selJ.selectedIndex >= 0) {
+            const opt = selJ.options[selJ.selectedIndex];
+            const cap = parseInt(opt.dataset.cap || "0", 10) || 0;
+            const ocup = parseInt(opt.dataset.ocup || "0", 10) || 0;
+            const nueva = ocup + cant;
+            if (cap > 0 && nueva > cap) {
+                banner.className = "mt-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900";
+                banner.textContent = `Aviso de capacidad: quedaría en ${nueva}/${cap} plazas (+${nueva - cap} sobre el cupo sugerido).`;
+            } else {
+                banner.className = "mt-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900";
+                banner.textContent = `Cupo disponible OK: ocupará ${nueva} de ${cap} plazas reglamentadas.`;
+            }
+        }
+
+        const esCompra = document.getElementById("lj-orig-comp")?.checked;
+        const wrapComp = document.getElementById("lj-wrap-compra");
+        if (wrapComp) wrapComp.classList.toggle("hidden", !esCompra);
+        if (esCompra) {
+            const unit = parseFloat(document.getElementById("lj-costo-unit")?.value || "0") || 0;
+            const mon = document.getElementById("lj-moneda")?.value || "NIO";
+            const totalUsd = mon === "USD" ? (unit * cant) : ((unit * cant) / 36.80);
+            const totalNio = totalUsd * 36.80;
+            const totEl = document.getElementById("lj-total-compra");
+            if (totEl) {
+                totEl.textContent = `Total estimado: C$ ${totalNio.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ($ ${totalUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD)`;
+            }
+        }
+    }
+
+    function toggleTodosCerdos(checked) {
+        document.querySelectorAll(".cerdo-row:not(.hidden) .chk-cerdo-row").forEach(chk => {
+            chk.checked = checked;
+        });
+        actualizarBarraSeleccionCerdos();
+    }
+
+    function obtenerCerdosSeleccionados() {
+        return Array.from(document.querySelectorAll(".chk-cerdo-row:checked")).map(x => x.value);
+    }
+
+    function actualizarBarraSeleccionCerdos() {
+        const sel = obtenerCerdosSeleccionados();
+        const bar = document.getElementById("barra-seleccion-cerdos");
+        const txt = document.getElementById("txt-seleccion-cerdos");
+        if (bar && txt) {
+            bar.classList.toggle("hidden", sel.length === 0);
+            txt.textContent = `${sel.length} cerdo(s) seleccionados`;
+        }
+    }
+
+    function limpiarSeleccionCerdos() {
+        document.querySelectorAll(".chk-cerdo-row").forEach(c => { c.checked = false; });
+        const all = document.getElementById("chk-todos-cerdos");
+        if (all) all.checked = false;
+        actualizarBarraSeleccionCerdos();
+    }
+
+    function abrirModalTrasladoSeleccionados() {
+        const ids = obtenerCerdosSeleccionados();
+        if (ids.length === 0) return;
+        document.getElementById("tm-jaula-origen-id").value = "";
+        document.getElementById("tm-titulo").textContent = `Trasladar ${ids.length} Cerdo(s)`;
+        document.getElementById("tm-subtitulo").textContent = "Selecciona la jaula o corral de destino.";
+        document.getElementById("tm-obs").value = "";
+        const m = document.getElementById("modal-traslado-masivo");
+        m.classList.remove("hidden");
+        m.classList.add("flex");
+    }
+
+    function abrirModalTrasladoJaulaCompleta(jaulaId, codigo, ocup) {
+        document.getElementById("tm-jaula-origen-id").value = jaulaId;
+        document.getElementById("tm-titulo").textContent = `Mover Jaula ${codigo} (${ocup} cab.)`;
+        document.getElementById("tm-subtitulo").textContent = "Trasladará todos los cerdos activos de esta jaula al corral destino.";
+        document.getElementById("tm-obs").value = "";
+        const m = document.getElementById("modal-traslado-masivo");
+        m.classList.remove("hidden");
+        m.classList.add("flex");
+    }
+
+    function cerrarModalTrasladoMasivo() {
+        const m = document.getElementById("modal-traslado-masivo");
+        m.classList.add("hidden");
+        m.classList.remove("flex");
+    }
+
+    async function enviarTrasladoMasivo(e) {
+        e.preventDefault();
+        const jaulaOrigenId = document.getElementById("tm-jaula-origen-id").value || null;
+        const jaulaDestinoId = document.getElementById("tm-jaula-destino-id").value;
+        const nuevaEtapa = document.getElementById("tm-nueva-etapa").value;
+        const observaciones = document.getElementById("tm-obs").value;
+        const cerdoIds = jaulaOrigenId ? null : obtenerCerdosSeleccionados();
+        try {
+            const res = await fetch("/api/v1/cerdos/trasladar", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ cerdoIds, jaulaOrigenId, jaulaDestinoId, nuevaEtapa, observaciones })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "No se pudo trasladar.");
+            cerrarModalTrasladoMasivo();
+            alert(data.message || "Traslado completado.");
+            window.location.reload();
+        } catch (err) {
+            alert(err.message || "Error al trasladar.");
+        }
+    }
+
+    function abrirModalPesajeCerdo(cerdoId, crotal, pesoActual) {
+        document.getElementById("pr-cerdo-id").value = cerdoId;
+        document.getElementById("pr-subtitulo").textContent = `Cerdo ${crotal} · Peso previo: ${Number(pesoActual).toFixed(2)} kg`;
+        document.getElementById("pr-peso").value = Number(pesoActual || 15).toFixed(2);
+        document.getElementById("pr-obs").value = "";
+        const m = document.getElementById("modal-pesaje-rapido");
+        m.classList.remove("hidden");
+        m.classList.add("flex");
+    }
+
+    function cerrarModalPesajeRapido() {
+        const m = document.getElementById("modal-pesaje-rapido");
+        m.classList.add("hidden");
+        m.classList.remove("flex");
+    }
+
+    async function enviarPesajeRapido(e) {
+        e.preventDefault();
+        const cerdoId = document.getElementById("pr-cerdo-id").value;
+        const pesoTotalKg = parseFloat(document.getElementById("pr-peso").value || "0") || 0;
+        const observaciones = document.getElementById("pr-obs").value;
+        if (!cerdoId || pesoTotalKg <= 0) return;
+        try {
+            const res = await fetch("/api/v1/pesajes", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ cerdoId, cabezasPesadas: 1, pesoTotalKg, pesoPromedioKg: pesoTotalKg, observaciones })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "Error guardando pesaje.");
+            cerrarModalPesajeRapido();
+            alert(data.message || "Peso actualizado.");
+            window.location.reload();
+        } catch (err) {
+            alert(err.message || "No se pudo guardar el peso.");
+        }
+    }
 </script>
 }

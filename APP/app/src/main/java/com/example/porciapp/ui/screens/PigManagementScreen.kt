@@ -33,7 +33,7 @@ import com.example.porciapp.data.local.entities.CerdoEntity
 import com.example.porciapp.data.model.UserProfile
 import com.example.porciapp.data.model.UserRole
 import com.example.porciapp.data.model.WorkspaceUiPreferences
-import com.example.porciapp.data.repository.CatalogStore
+import com.example.porciapp.data.repository.*
 import com.example.porciapp.ui.components.*
 import com.example.porciapp.ui.theme.*
 import java.text.SimpleDateFormat
@@ -128,7 +128,19 @@ data class CerdoZootecnicoItem(
         }
 }
 
-fun obtenerCalendarioVacunal(): List<VacunaZootecnica> = listOf(
+fun obtenerCalendarioVacunal(
+    protocolosDb: List<com.example.porciapp.data.repository.CatalogProtocoloVacunal> = emptyList()
+): List<VacunaZootecnica> = if (protocolosDb.isNotEmpty()) {
+    protocolosDb.sortedBy { it.diaVida }.map {
+        VacunaZootecnica(
+            diaVida = it.diaVida,
+            nombre = it.nombre,
+            enfermedad = it.tipoBiologico.ifBlank { it.etapaAplicacion },
+            dosis = it.dosisRecomendada.ifBlank { "Según ficha" },
+            via = it.viaAdministracion.ifBlank { "Intramuscular" }
+        )
+    }
+} else listOf(
     VacunaZootecnica(3, "Hierro Dextrano + Toltrazuril", "Anemia e Isosporosis Coccidiosis", "2.0 ml IM + 1.0 ml VO", "Intramuscular profunda / Oral"),
     VacunaZootecnica(7, "Mycoplasma hyopneumoniae Dosis 1", "Neumonía Enzoótica Porcina", "2.0 ml IM", "Intramuscular tabla del cuello"),
     VacunaZootecnica(21, "Circovirus PCV2 + Mycoplasma Refuerzo", "Desmedro multisistémico y Neumonía", "2.0 ml IM", "Intramuscular tabla del cuello"),
@@ -149,7 +161,10 @@ fun PigManagementScreen(
     jaulasCatalog: List<CatJaulaEntity> = emptyList(),
     clinicosCatalog: List<CatClinicoEntity> = emptyList(),
     uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol),
-    onSaveCerdo: (CerdoEntity) -> Unit = {}
+    onSaveCerdo: (CerdoEntity, Double, String, String, Double, String) -> Unit = { _, _, _, _, _, _ -> },
+    onSaveIngresoLoteJaula: (IngresoLoteJaulaPayload, List<CerdoEntity>) -> Unit = { _, _ -> },
+    onSaveTrasladoJaula: (TrasladoJaulaPayload, String?, String) -> Unit = { _, _, _ -> },
+    onSavePesaje: (PesajeMovilPayload) -> Unit = {}
 ) {
     val context = LocalContext.current
     val catalogState by CatalogStore.get(context).catalog.collectAsState()
@@ -258,6 +273,13 @@ fun PigManagementScreen(
     var showEditDialog by remember { mutableStateOf(false) }
     var editingCerdo by remember { mutableStateOf<CerdoZootecnicoItem?>(null) }
     var viewingFichaCerdo by remember { mutableStateOf<CerdoZootecnicoItem?>(null) }
+    var showLoteJaulaDialog by remember { mutableStateOf(false) }
+    var loteJaulaModoInicial by remember { mutableStateOf("REGISTRAR_VARIOS") }
+    var loteJaulaPreselectCodigo by remember { mutableStateOf("") }
+    var trasladoCerdoTarget by remember { mutableStateOf<CerdoZootecnicoItem?>(null) }
+    var trasladoJaulaOrigenTarget by remember { mutableStateOf<JaulaInfo?>(null) }
+    var pesajeCerdoTarget by remember { mutableStateOf<CerdoZootecnicoItem?>(null) }
+    var quickScanCode by remember { mutableStateOf("") }
 
     // Filtrar cerdos
     val cerdosFiltrados = remember(cerdosList.toList(), filtroEtapa, busquedaQuery) {
@@ -353,10 +375,47 @@ fun PigManagementScreen(
                     .widthIn(max = 640.dp)
                     .fillMaxSize()
             ) {
-            // Banner de Auditoría Operativa
+            // Banner de Auditoría Operativa y Acciones Rápidas en Lote
             AuditWarningBanner(
-                mensaje = "Edición zootécnica de piara. Cambiar la fecha de nacimiento recalcula automáticamente la edad, el plan de vacunas y las tomas de alimento."
+                mensaje = "Registra un cerdo, varios cerdos de golpe o mete un lote completo en una jaula (Nacimiento sin costo o Compra externa)."
             )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(FieldSurface)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        loteJaulaModoInicial = "REGISTRAR_VARIOS"
+                        loteJaulaPreselectCodigo = ""
+                        showLoteJaulaDialog = true
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(16.dp), tint = FieldPrimary)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Varios Cerdos", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FieldPrimary, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        loteJaulaModoInicial = "ASIGNAR_LOTE_EXISTENTE"
+                        loteJaulaPreselectCodigo = ""
+                        showLoteJaulaDialog = true
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Default.Fence, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF0F766E))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Lote en Jaula", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F766E), maxLines = 1)
+                }
+            }
 
             // Selector de Pestañas (Cerdos vs Jaulas)
             TabRow(
@@ -403,6 +462,35 @@ fun PigManagementScreen(
                         .background(FieldSurface)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
+                    OutlinedTextField(
+                        value = quickScanCode,
+                        onValueChange = { code ->
+                            quickScanCode = code
+                            val clean = code.trim()
+                            if (clean.length >= 3) {
+                                val exactPig = cerdosList.firstOrNull {
+                                    it.crotal.equals(clean, true) || it.rfid.equals(clean, true)
+                                }
+                                if (exactPig != null) {
+                                    viewingFichaCerdo = exactPig
+                                    quickScanCode = ""
+                                } else {
+                                    val exactJaula = jaulasList.firstOrNull { it.codigo.equals(clean, true) }
+                                    if (exactJaula != null) {
+                                        busquedaQuery = exactJaula.codigo
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Escáner rápido QR/RFID o código de jaula/crotal...", fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = FieldPrimary) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
                     OutlinedTextField(
                         value = busquedaQuery,
                         onValueChange = { busquedaQuery = it },
@@ -529,9 +617,17 @@ fun PigManagementScreen(
                             Box(modifier = Modifier.bounceClick { viewingFichaCerdo = cerdo }) {
                                 CerdoCardItem(
                                     cerdo = cerdo,
+                                    protocolosVacunales = catalogState.protocolosVacunales,
                                     onEditClick = {
                                         editingCerdo = cerdo
                                         showEditDialog = true
+                                    },
+                                    onMoveClick = {
+                                        trasladoCerdoTarget = cerdo
+                                        trasladoJaulaOrigenTarget = null
+                                    },
+                                    onWeighClick = {
+                                        pesajeCerdoTarget = cerdo
                                     },
                                     onViewDetail = {
                                         viewingFichaCerdo = cerdo
@@ -555,7 +651,18 @@ fun PigManagementScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(jaulasList) { jaula ->
-                        JaulaCapacidadCard(jaula = jaula)
+                        JaulaCapacidadCard(
+                            jaula = jaula,
+                            onIngresarEnJaula = {
+                                loteJaulaModoInicial = "REGISTRAR_VARIOS"
+                                loteJaulaPreselectCodigo = jaula.codigo
+                                showLoteJaulaDialog = true
+                            },
+                            onMoverJaulaCompleta = {
+                                trasladoCerdoTarget = null
+                                trasladoJaulaOrigenTarget = jaula
+                            }
+                        )
                     }
 
                     item {
@@ -582,7 +689,7 @@ fun PigManagementScreen(
             catalogLineas = catalogState.lineasGeneticas,
             uiPrefs = uiPrefs,
             onDismiss = { showEditDialog = false },
-            onConfirm = { nuevoCerdo, galponCodigoResuelto ->
+            onConfirm = { nuevoCerdo, galponCodigoResuelto, origenIngreso, proveedorCompra, costoCompra, monedaCosto ->
                 val index = cerdosList.indexOfFirst { it.id == nuevoCerdo.id }
                 if (index >= 0) {
                     cerdosList[index] = nuevoCerdo
@@ -608,8 +715,45 @@ fun PigManagementScreen(
                     fechaNacimiento = nuevoCerdo.fechaNacimientoLong,
                     sincronizado = false
                 )
-                onSaveCerdo(entity)
+                onSaveCerdo(entity, nuevoCerdo.pesoKg, origenIngreso, proveedorCompra, costoCompra, monedaCosto)
                 showEditDialog = false
+            }
+        )
+    }
+
+    if (showLoteJaulaDialog) {
+        LoteJaulaIngresoDialog(
+            modoInicial = loteJaulaModoInicial,
+            jaulaPreseleccionada = loteJaulaPreselectCodigo,
+            jaulasDisponibles = jaulasList,
+            jaulasCatalog = jaulasCatalog,
+            catalogJaulas = catalogState.jaulas,
+            catalogLotes = catalogState.lotes,
+            clinicosCatalog = clinicosCatalog,
+            catalogLineas = catalogState.lineasGeneticas,
+            proveedoresCatalog = catalogState.proveedores,
+            onDismiss = { showLoteJaulaDialog = false },
+            onConfirm = { payload, localCerdos ->
+                localCerdos.forEach { lc ->
+                    if (cerdosList.none { it.crotal.equals(lc.codigoCrotal, ignoreCase = true) }) {
+                        cerdosList.add(
+                            0,
+                            CerdoZootecnicoItem(
+                                id = lc.id,
+                                crotal = lc.codigoCrotal,
+                                rfid = "RFID-${lc.codigoCrotal}",
+                                sexo = lc.sexo,
+                                raza = lc.raza,
+                                jaula = lc.jaula,
+                                fechaNacimientoLong = lc.fechaNacimiento,
+                                pesoKg = payload.pesoPromedioKg,
+                                estatusSanitario = "Pendiente Sync (SQLite)"
+                            )
+                        )
+                    }
+                }
+                onSaveIngresoLoteJaula(payload, localCerdos)
+                showLoteJaulaDialog = false
             }
         )
     }
@@ -620,7 +764,137 @@ fun PigManagementScreen(
     viewingFichaCerdo?.let { cerdo ->
         FichaTecnicaModal(
             cerdo = cerdo,
+            protocolosVacunales = catalogState.protocolosVacunales,
             onDismiss = { viewingFichaCerdo = null }
+        )
+    }
+
+    // =========================================================================
+    // DIÁLOGOS: TRASLADO RÁPIDO ENTRE JAULAS Y PESAJE DE CAMPO
+    // =========================================================================
+    if (trasladoCerdoTarget != null || trasladoJaulaOrigenTarget != null) {
+        val cTarget = trasladoCerdoTarget
+        val jOrigen = trasladoJaulaOrigenTarget
+        val origenCodigo = cTarget?.jaula ?: jOrigen?.codigo.orEmpty()
+        var destCodigo by remember {
+            mutableStateOf(jaulasList.firstOrNull { !it.codigo.equals(origenCodigo, true) }?.codigo ?: jaulasList.firstOrNull()?.codigo.orEmpty())
+        }
+        var obsTraslado by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = {
+                trasladoCerdoTarget = null
+                trasladoJaulaOrigenTarget = null
+            },
+            title = {
+                Text(
+                    if (cTarget != null) "Mover Cerdo ${cTarget.crotal}" else "Mover Jaula ${jOrigen?.codigo.orEmpty()}",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (cTarget != null) "Origen actual: ${cTarget.jaula}" else "Trasladará todos los cerdos de ${jOrigen?.codigo.orEmpty()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FieldTextSecondary
+                    )
+                    Text("Selecciona jaula destino:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        jaulasList.filter { !it.codigo.equals(origenCodigo, true) }.forEach { j ->
+                            FilterChip(
+                                selected = destCodigo == j.codigo,
+                                onClick = { destCodigo = j.codigo },
+                                label = { Text("${j.codigo} (${j.ocupacionActual}/${j.capacidadMaxima})") }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = obsTraslado,
+                        onValueChange = { obsTraslado = it },
+                        label = { Text("Motivo / Observación (opcional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = destCodigo.isNotBlank(),
+                    onClick = {
+                        val destInfo = jaulasList.firstOrNull { it.codigo == destCodigo }
+                        val payload = TrasladoJaulaPayload(
+                            crotales = if (cTarget != null) listOf(cTarget.crotal) else emptyList(),
+                            jaulaOrigenCodigo = origenCodigo.ifBlank { null },
+                            jaulaDestinoCodigo = destCodigo,
+                            nuevaEtapa = "auto",
+                            observaciones = obsTraslado.trim().ifBlank { null }
+                        )
+                        onSaveTrasladoJaula(payload, cTarget?.id, destInfo?.nombre ?: destCodigo)
+                        trasladoCerdoTarget = null
+                        trasladoJaulaOrigenTarget = null
+                    }
+                ) { Text("Mover Ahora") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    trasladoCerdoTarget = null
+                    trasladoJaulaOrigenTarget = null
+                }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    pesajeCerdoTarget?.let { cTarget ->
+        var pesoTxt by remember(cTarget.id) { mutableStateOf(String.format(Locale.US, "%.2f", cTarget.pesoKg)) }
+        var obsPesaje by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pesajeCerdoTarget = null },
+            title = { Text("Pesar Cerdo ${cTarget.crotal}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pesoTxt,
+                        onValueChange = { pesoTxt = it },
+                        label = { Text("Peso actual en báscula (kg) *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = obsPesaje,
+                        onValueChange = { obsPesaje = it },
+                        label = { Text("Observaciones (opcional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                val pVal = pesoTxt.replace(',', '.').toDoubleOrNull() ?: 0.0
+                Button(
+                    enabled = pVal > 0.0,
+                    onClick = {
+                        onSavePesaje(
+                            PesajeMovilPayload(
+                                crotal = cTarget.crotal,
+                                jaulaCodigo = cTarget.jaula,
+                                cabezasPesadas = 1,
+                                pesoTotalKg = pVal,
+                                pesoPromedioKg = pVal,
+                                observaciones = obsPesaje.trim().ifBlank { null }
+                            )
+                        )
+                        pesajeCerdoTarget = null
+                    }
+                ) { Text("Guardar Peso") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pesajeCerdoTarget = null }) { Text("Cancelar") }
+            }
         )
     }
 }
@@ -629,9 +903,16 @@ fun PigManagementScreen(
 @Composable
 private fun CerdoCardItem(
     cerdo: CerdoZootecnicoItem,
+    protocolosVacunales: List<CatalogProtocoloVacunal> = emptyList(),
     onEditClick: () -> Unit,
+    onMoveClick: () -> Unit = {},
+    onWeighClick: () -> Unit = {},
     onViewDetail: () -> Unit
 ) {
+    val proxVacDynamic = remember(cerdo.diasVida, protocolosVacunales) {
+        val list = obtenerCalendarioVacunal(protocolosVacunales)
+        list.firstOrNull { it.diaVida >= cerdo.diasVida } ?: list.last()
+    }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -767,7 +1048,7 @@ private fun CerdoCardItem(
                 ) {
                     Icon(Icons.Default.Vaccines, contentDescription = null, tint = Color(0xFFE11D48), modifier = Modifier.size(16.dp))
                     Text(
-                        text = "Próx: ${cerdo.proximaVacuna.nombre} (Día ${cerdo.proximaVacuna.diaVida})",
+                        text = "Próx: ${proxVacDynamic.nombre} (Día ${proxVacDynamic.diaVida})",
                         fontSize = 11.sp,
                         color = FieldTextSecondary,
                         maxLines = 1,
@@ -775,6 +1056,12 @@ private fun CerdoCardItem(
                     )
                 }
 
+                IconButton(onClick = onWeighClick, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.MonitorWeight, contentDescription = "Pesar", tint = Color(0xFF4338CA), modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onMoveClick, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.DriveFileMove, contentDescription = "Mover de Jaula", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
+                }
                 IconButton(onClick = onEditClick, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Editar", tint = FieldPrimary, modifier = Modifier.size(18.dp))
                 }
@@ -785,7 +1072,11 @@ private fun CerdoCardItem(
 
 // Tarjeta de Capacidad de Jaula
 @Composable
-private fun JaulaCapacidadCard(jaula: JaulaInfo) {
+private fun JaulaCapacidadCard(
+    jaula: JaulaInfo,
+    onIngresarEnJaula: () -> Unit = {},
+    onMoverJaulaCompleta: () -> Unit = {}
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = FieldSurface),
@@ -877,11 +1168,40 @@ private fun JaulaCapacidadCard(jaula: JaulaInfo) {
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
-                text = "Instalación: ${jaula.tipoInstalacion}",
-                fontSize = 10.sp,
-                color = FieldTextSecondary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Instalación: ${jaula.tipoInstalacion}",
+                    fontSize = 10.sp,
+                    color = FieldTextSecondary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                if (jaula.ocupacionActual > 0) {
+                    TextButton(
+                        onClick = onMoverJaulaCompleta,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFB45309))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Mover", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB45309))
+                    }
+                }
+                TextButton(
+                    onClick = onIngresarEnJaula,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(14.dp), tint = FieldPrimary)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Meter Lote / Varios", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FieldPrimary)
+                }
+            }
         }
     }
 }
@@ -900,7 +1220,7 @@ private fun CerdoEditDialog(
     catalogLineas: List<String> = emptyList(),
     uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences(),
     onDismiss: () -> Unit,
-    onConfirm: (CerdoZootecnicoItem, String) -> Unit
+    onConfirm: (CerdoZootecnicoItem, String, String, String, Double, String) -> Unit
 ) {
     val galponesOpciones = remember(galponesCatalog, catalogGalpones) {
         when {
@@ -1036,6 +1356,10 @@ private fun CerdoEditDialog(
     var showGalponSheet by remember { mutableStateOf(false) }
     var showJaulaSheet by remember { mutableStateOf(false) }
     var showRazaSheet by remember { mutableStateOf(false) }
+    var origenIngreso by remember { mutableStateOf("nacimiento_granja") }
+    var proveedorCompra by remember { mutableStateOf("") }
+    var costoCompraStr by remember { mutableStateOf("0") }
+    var monedaCosto by remember { mutableStateOf("NIO") }
 
     val pesoDouble = pesoStr.toDoubleOrNull() ?: 10.0
     val fechaCalculadaLong = remember(diasVidaInput) {
@@ -1219,6 +1543,55 @@ private fun CerdoEditDialog(
                     )
                 }
 
+                item {
+                    Text("Origen del Animal:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FieldTextPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = origenIngreso == "nacimiento_granja",
+                            onClick = { origenIngreso = "nacimiento_granja" },
+                            label = { Text("Nacimiento (sin costo)", fontSize = 11.sp) }
+                        )
+                        FilterChip(
+                            selected = origenIngreso == "compra_externa",
+                            onClick = { origenIngreso = "compra_externa" },
+                            label = { Text("Compra externa", fontSize = 11.sp) }
+                        )
+                    }
+                }
+
+                if (origenIngreso == "compra_externa") {
+                    item {
+                        OutlinedTextField(
+                            value = proveedorCompra,
+                            onValueChange = { proveedorCompra = it },
+                            label = { Text("Proveedor") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = costoCompraStr,
+                                onValueChange = { costoCompraStr = it },
+                                label = { Text("Precio Compra") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            FilterChip(
+                                selected = monedaCosto == "NIO",
+                                onClick = { monedaCosto = "NIO" },
+                                label = { Text("C$") }
+                            )
+                            FilterChip(
+                                selected = monedaCosto == "USD",
+                                onClick = { monedaCosto = "USD" },
+                                label = { Text("USD") }
+                            )
+                        }
+                    }
+                }
+
                 // TARJETA DE CÁLCULO DINÁMICO EN EL MODAL
                 item {
                     Surface(
@@ -1255,7 +1628,9 @@ private fun CerdoEditDialog(
             Button(
                 onClick = {
                     if (crotal.isNotBlank()) {
-                        onConfirm(previewCerdo, galponSeleccionado)
+                        val costoVal = if (origenIngreso == "compra_externa") (costoCompraStr.toDoubleOrNull() ?: 0.0) else 0.0
+                        val provVal = if (origenIngreso == "compra_externa") proveedorCompra.trim() else ""
+                        onConfirm(previewCerdo, galponSeleccionado, origenIngreso, provVal, costoVal, monedaCosto)
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = FieldPrimary)
@@ -1325,9 +1700,10 @@ private fun CerdoEditDialog(
 @Composable
 private fun FichaTecnicaModal(
     cerdo: CerdoZootecnicoItem,
+    protocolosVacunales: List<CatalogProtocoloVacunal> = emptyList(),
     onDismiss: () -> Unit
 ) {
-    val vacunas = remember { obtenerCalendarioVacunal() }
+    val vacunas = remember(protocolosVacunales) { obtenerCalendarioVacunal(protocolosVacunales) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1434,4 +1810,464 @@ private fun FichaTecnicaModal(
             }
         }
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LoteJaulaIngresoDialog(
+    modoInicial: String,
+    jaulaPreseleccionada: String,
+    jaulasDisponibles: List<JaulaInfo>,
+    jaulasCatalog: List<CatJaulaEntity>,
+    catalogJaulas: List<CatalogJaula>,
+    catalogLotes: List<CatalogLote>,
+    clinicosCatalog: List<CatClinicoEntity>,
+    catalogLineas: List<String>,
+    proveedoresCatalog: List<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (IngresoLoteJaulaPayload, List<CerdoEntity>) -> Unit
+) {
+    val jaulaChoices = remember(jaulasCatalog, catalogJaulas, jaulasDisponibles) {
+        when {
+            jaulasCatalog.isNotEmpty() -> jaulasCatalog.map { j ->
+                Triple(j.galponCodigo, j.ocupacionActual to j.capacidadMaxima, CatalogChoiceItem(
+                    id = j.codigo,
+                    title = "${j.nombre} (${j.codigo})",
+                    subtitle = "${j.galponNombre.ifBlank { j.galponCodigo }} · ${j.etapaZootecnica}",
+                    badge = "${j.ocupacionActual}/${j.capacidadMaxima}",
+                    category = j.etapaZootecnica.ifBlank { "General" }
+                ))
+            }
+            catalogJaulas.isNotEmpty() -> catalogJaulas.map { j ->
+                Triple(j.galponCodigo, j.ocupacionActual to j.capacidadMaxima, CatalogChoiceItem(
+                    id = j.codigo,
+                    title = "${j.nombre} (${j.codigo})",
+                    subtitle = "${j.galponNombre.ifBlank { j.galponCodigo }} · ${j.etapaZootecnica}",
+                    badge = "${j.ocupacionActual}/${j.capacidadMaxima}",
+                    category = j.etapaZootecnica.ifBlank { "General" }
+                ))
+            }
+            else -> jaulasDisponibles.map { j ->
+                Triple("", j.ocupacionActual to j.capacidadMaxima, CatalogChoiceItem(
+                    id = j.codigo,
+                    title = j.codigo,
+                    subtitle = "${j.nombre} · ${j.etapa}",
+                    badge = "${j.ocupacionActual}/${j.capacidadMaxima}",
+                    category = j.etapa.ifBlank { "General" }
+                ))
+            }
+        }
+    }
+
+    val lotesChoices = remember(catalogLotes) {
+        catalogLotes.map { l ->
+            CatalogChoiceItem(
+                id = l.codigo,
+                title = "${l.codigo} (${l.animales} cab.)",
+                subtitle = "${l.galpon} · ${l.etapa}",
+                badge = l.etapa,
+                category = "Lotes"
+            )
+        }
+    }
+
+    val lineasList = remember(clinicosCatalog, catalogLineas) {
+        val fromRoom = clinicosCatalog.filter { it.tipoCatalogo == "LINEA_GENETICA" }.map { it.nombre }
+        fromRoom.ifEmpty { catalogLineas.ifEmpty { listOf("Topigs Norsvin 70", "PIC Camborough", "Landrace", "Duroc") } }
+    }
+
+    var modo by remember { mutableStateOf(modoInicial) } // REGISTRAR_VARIOS | ASIGNAR_LOTE_EXISTENTE
+    var jaulaCodigo by remember {
+        mutableStateOf(
+            jaulaPreseleccionada.ifBlank { jaulaChoices.firstOrNull()?.third?.id ?: "C-PREC-01" }
+        )
+    }
+    var loteCodigo by remember { mutableStateOf(catalogLotes.firstOrNull()?.codigo ?: "") }
+    var crearLoteNuevo by remember { mutableStateOf(false) }
+    var cantidadStr by remember { mutableStateOf("10") }
+    var prefijoCrotal by remember { mutableStateOf("CR-") }
+    var numeroInicialStr by remember { mutableStateOf("1") }
+    var sexo by remember { mutableStateOf("Mixto") }
+    var diasVida by remember { mutableStateOf(28) }
+    var pesoPromStr by remember { mutableStateOf("7.5") }
+    var lineaGenetica by remember { mutableStateOf(lineasList.firstOrNull() ?: "Topigs Norsvin 70") }
+    var origenIngreso by remember { mutableStateOf("nacimiento_granja") } // nacimiento_granja | compra_externa
+    var proveedorCompra by remember { mutableStateOf(proveedoresCatalog.firstOrNull() ?: "") }
+    var costoUnitStr by remember { mutableStateOf("0") }
+    var monedaCosto by remember { mutableStateOf("NIO") }
+    var numeroFactura by remember { mutableStateOf("") }
+    var registrarGasto by remember { mutableStateOf(true) }
+
+    var showJaulaSheet by remember { mutableStateOf(false) }
+    var showLoteSheet by remember { mutableStateOf(false) }
+
+    val selectedJaulaTriple = jaulaChoices.firstOrNull { it.third.id.equals(jaulaCodigo, ignoreCase = true) }
+    val selectedLoteObj = catalogLotes.firstOrNull { it.codigo.equals(loteCodigo, ignoreCase = true) }
+    val cantNum = if (modo == "ASIGNAR_LOTE_EXISTENTE") {
+        (selectedLoteObj?.animales ?: 1).coerceIn(1, 200)
+    } else {
+        (cantidadStr.toIntOrNull() ?: 10).coerceIn(1, 200)
+    }
+    val numIni = (numeroInicialStr.toIntOrNull() ?: 1).coerceAtLeast(1)
+    val prefClean = prefijoCrotal.trim().uppercase(Locale.getDefault()).ifBlank { "CR-" }
+    val previewRango = remember(cantNum, numIni, prefClean) {
+        val first = "$prefClean${numIni.toString().padStart(3, '0')}"
+        val last = "$prefClean${(numIni + cantNum - 1).toString().padStart(3, '0')}"
+        if (cantNum == 1) first else "$first → $last"
+    }
+
+    val capJaula = selectedJaulaTriple?.second?.second ?: 0
+    val ocupJaula = selectedJaulaTriple?.second?.first ?: 0
+    val nuevaOcup = ocupJaula + cantNum
+    val costoUnit = costoUnitStr.toDoubleOrNull() ?: 0.0
+    val totalCompraUsd = if (origenIngreso == "compra_externa" && costoUnit > 0) {
+        if (monedaCosto == "USD") costoUnit * cantNum else (costoUnit * cantNum) / 36.80
+    } else 0.0
+    val totalCompraNio = totalCompraUsd * 36.80
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.GroupAdd, contentDescription = null, tint = FieldPrimary)
+                Text("Ingreso Múltiple / Lote en Jaula", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = modo == "REGISTRAR_VARIOS",
+                            onClick = { modo = "REGISTRAR_VARIOS" },
+                            label = { Text("Varios Cerdos", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        )
+                        FilterChip(
+                            selected = modo == "ASIGNAR_LOTE_EXISTENTE",
+                            onClick = { modo = "ASIGNAR_LOTE_EXISTENTE" },
+                            label = { Text("Meter Lote Completo", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        )
+                    }
+                }
+
+                item {
+                    DatabaseSelectorField(
+                        label = "Jaula / Corral Destino *",
+                        selectedTitle = selectedJaulaTriple?.third?.title ?: jaulaCodigo,
+                        selectedSubtitle = selectedJaulaTriple?.third?.subtitle ?: "",
+                        selectedBadge = selectedJaulaTriple?.third?.badge ?: "",
+                        placeholder = "Seleccionar jaula...",
+                        leadingIcon = Icons.Default.Fence,
+                        compact = true,
+                        onClick = { showJaulaSheet = true }
+                    )
+                    if (capJaula > 0) {
+                        val exceso = nuevaOcup > capJaula
+                        Text(
+                            text = if (exceso)
+                                "Aviso cupo: $nuevaOcup/$capJaula (+${nuevaOcup - capJaula} sobre cupo)"
+                            else
+                                "Cupo disponible: quedará en $nuevaOcup/$capJaula cabezas",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (exceso) Color(0xFFB45309) else Color(0xFF047857),
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+
+                if (modo == "ASIGNAR_LOTE_EXISTENTE") {
+                    item {
+                        if (lotesChoices.isNotEmpty()) {
+                            DatabaseSelectorField(
+                                label = "Lote Completo a Meter *",
+                                selectedTitle = selectedLoteObj?.let { "${it.codigo} (${it.animales} cab.)" } ?: loteCodigo,
+                                selectedSubtitle = selectedLoteObj?.let { "${it.galpon} · ${it.etapa}" } ?: "",
+                                selectedBadge = selectedLoteObj?.etapa ?: "",
+                                placeholder = "Seleccionar lote activo...",
+                                leadingIcon = Icons.Default.GridView,
+                                compact = true,
+                                onClick = { showLoteSheet = true }
+                            )
+                        } else {
+                            OutlinedTextField(
+                                value = loteCodigo,
+                                onValueChange = { loteCodigo = it.uppercase() },
+                                label = { Text("Código de Lote *") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                        }
+                    }
+                } else {
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = cantidadStr,
+                                onValueChange = { cantidadStr = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("Cantidad (1-200) *") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = pesoPromStr,
+                                onValueChange = { pesoPromStr = it },
+                                label = { Text("Peso Prom (Kg) *") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                        }
+                    }
+
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = prefijoCrotal,
+                                onValueChange = { prefijoCrotal = it.uppercase() },
+                                label = { Text("Prefijo Crotal") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = numeroInicialStr,
+                                onValueChange = { numeroInicialStr = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("Nº Inicial") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                        }
+                        Text(
+                            text = "Crotales ($cantNum): $previewRango",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = FieldPrimary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+
+                    item {
+                        Text("Días de nacido promedio:", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            IconButton(onClick = { if (diasVida > 1) diasVida -= 1 }) {
+                                Icon(Icons.Default.Remove, contentDescription = "-1 día")
+                            }
+                            Text("$diasVida días", fontWeight = FontWeight.Bold, color = FieldPrimary)
+                            IconButton(onClick = { diasVida += 1 }) {
+                                Icon(Icons.Default.Add, contentDescription = "+1 día")
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Crear lote automático en BD", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Switch(checked = crearLoteNuevo, onCheckedChange = { crearLoteNuevo = it })
+                        }
+                    }
+                }
+
+                item {
+                    Text("Sexo:", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("Mixto", "Hembra", "Macho", "Castrado").forEach { s ->
+                            FilterChip(
+                                selected = sexo == s,
+                                onClick = { sexo = s },
+                                label = { Text(s, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Text("Origen de Ingreso:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FieldTextPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = origenIngreso == "nacimiento_granja",
+                            onClick = { origenIngreso = "nacimiento_granja" },
+                            label = { Text("Nacimiento (sin costo)", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        )
+                        FilterChip(
+                            selected = origenIngreso == "compra_externa",
+                            onClick = { origenIngreso = "compra_externa" },
+                            label = { Text("Compra externa", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        )
+                    }
+                }
+
+                if (origenIngreso == "compra_externa") {
+                    if (proveedoresCatalog.isNotEmpty()) {
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(proveedoresCatalog) { pv ->
+                                    FilterChip(
+                                        selected = proveedorCompra.equals(pv, ignoreCase = true),
+                                        onClick = { proveedorCompra = pv },
+                                        label = { Text(pv, fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        OutlinedTextField(
+                            value = proveedorCompra,
+                            onValueChange = { proveedorCompra = it },
+                            label = { Text("Proveedor de Compra") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = costoUnitStr,
+                                onValueChange = { costoUnitStr = it },
+                                label = { Text("Precio / Cerdo") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            FilterChip(selected = monedaCosto == "NIO", onClick = { monedaCosto = "NIO" }, label = { Text("C$") })
+                            FilterChip(selected = monedaCosto == "USD", onClick = { monedaCosto = "USD" }, label = { Text("USD") })
+                        }
+                        Text(
+                            text = String.format(Locale.US, "Total: C$ %.2f ($ %.2f USD)", totalCompraNio, totalCompraUsd),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFB45309),
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    item {
+                        OutlinedTextField(
+                            value = numeroFactura,
+                            onValueChange = { numeroFactura = it },
+                            label = { Text("Nº Factura / Recibo (opcional)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Registrar gasto en Finanzas", fontSize = 11.sp)
+                            Switch(checked = registrarGasto, onCheckedChange = { registrarGasto = it })
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val fNac = System.currentTimeMillis() - (diasVida * 24L * 60L * 60L * 1000L)
+                    val pesoVal = pesoPromStr.toDoubleOrNull()?.takeIf { it > 0 } ?: 12.0
+                    val galponCod = selectedJaulaTriple?.first?.ifBlank { "GALP-01" } ?: "GALP-01"
+                    val esComp = origenIngreso == "compra_externa"
+                    val localList = mutableListOf<CerdoEntity>()
+                    val localIds = mutableListOf<String>()
+
+                    if (modo == "REGISTRAR_VARIOS" || cantNum > 0) {
+                        val prefEff = if (modo == "ASIGNAR_LOTE_EXISTENTE" && prefijoCrotal == "CR-" && loteCodigo.isNotBlank()) {
+                            "${loteCodigo.trim().uppercase()}-"
+                        } else prefClean
+
+                        for (i in 0 until cantNum) {
+                            val cid = UUID.randomUUID().toString()
+                            val cr = "$prefEff${(numIni + i).toString().padStart(3, '0')}"
+                            val sx = if (sexo == "Mixto") (if (i % 2 == 0) "HEMBRA" else "MACHO") else sexo.uppercase()
+                            localIds.add(cid)
+                            localList.add(
+                                CerdoEntity(
+                                    id = cid,
+                                    codigoCrotal = cr,
+                                    sexo = sx,
+                                    raza = lineaGenetica,
+                                    idGalpon = galponCod,
+                                    jaula = jaulaCodigo,
+                                    estado = "ACTIVO",
+                                    fechaNacimiento = fNac,
+                                    sincronizado = false
+                                )
+                            )
+                        }
+                    }
+
+                    val payload = IngresoLoteJaulaPayload(
+                        modo = modo,
+                        jaulaCodigo = jaulaCodigo,
+                        loteCodigo = loteCodigo.ifBlank { null },
+                        crearLoteNuevo = crearLoteNuevo,
+                        cantidad = cantNum,
+                        prefijoCrotal = prefClean,
+                        numeroInicial = numIni,
+                        sexo = sexo,
+                        fechaNacimientoMs = fNac,
+                        pesoPromedioKg = pesoVal,
+                        lineaGenetica = lineaGenetica,
+                        origenIngreso = origenIngreso,
+                        proveedorCompra = if (esComp) proveedorCompra.trim().ifBlank { null } else null,
+                        costoUnitario = if (esComp) costoUnit else 0.0,
+                        monedaCosto = monedaCosto,
+                        numeroFactura = if (esComp) numeroFactura.trim().ifBlank { null } else null,
+                        registrarGastoFinanzas = esComp && registrarGasto,
+                        observaciones = if (esComp) "Compra externa (${proveedorCompra.trim()})" else "Nacimiento en granja",
+                        localCerdoIds = localIds
+                    )
+                    onConfirm(payload, if (modo == "REGISTRAR_VARIOS") localList else emptyList())
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = FieldPrimary)
+            ) {
+                Text("Guardar y Sincronizar", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar", color = FieldTextSecondary)
+            }
+        }
+    )
+
+    if (showJaulaSheet) {
+        SearchableCatalogBottomSheet(
+            title = "Seleccionar Jaula / Corral",
+            subtitle = "Corrales sincronizados con el servidor",
+            items = jaulaChoices.map { it.third },
+            selectedId = jaulaCodigo,
+            onSelect = { chosen ->
+                jaulaCodigo = chosen.id
+                showJaulaSheet = false
+            },
+            onDismiss = { showJaulaSheet = false }
+        )
+    }
+
+    if (showLoteSheet) {
+        SearchableCatalogBottomSheet(
+            title = "Seleccionar Lote Activo",
+            subtitle = "El lote completo se asignará a la jaula seleccionada",
+            items = lotesChoices,
+            selectedId = loteCodigo,
+            onSelect = { chosen ->
+                loteCodigo = chosen.id
+                showLoteSheet = false
+            },
+            onDismiss = { showLoteSheet = false }
+        )
+    }
 }

@@ -17,6 +17,7 @@ public class LotesModel : PageModel
     }
 
     public LotesPageViewModel Data { get; set; } = new();
+    public List<string> ProveedoresDisponibles { get; set; } = new();
 
     [TempData]
     public string? MensajeExito { get; set; }
@@ -27,6 +28,7 @@ public class LotesModel : PageModel
     public async Task OnGetAsync()
     {
         Data = await _dataService.GetLotesPlanningDataAsync(_roleService.CurrentRoleName);
+        ProveedoresDisponibles = await _dataService.GetProveedoresNombresActivosAsync();
     }
 
     [RequierePolitica(Policies.LotesGestionar)]
@@ -38,7 +40,15 @@ public class LotesModel : PageModel
         [FromForm] decimal pesoEntrada,
         [FromForm] DateTime fechaIngreso,
         [FromForm] Guid lineaGeneticaId,
-        [FromForm] string procedencia)
+        [FromForm] string procedencia,
+        [FromForm] string origenIngreso = "nacimiento_granja",
+        [FromForm] string? proveedorCompra = null,
+        [FromForm] decimal costoUnitario = 0m,
+        [FromForm] string monedaCosto = "NIO",
+        [FromForm] string? numeroFactura = null,
+        [FromForm] bool registrarGastoFinanzas = true,
+        [FromForm] Guid? jaulaDestinoId = null,
+        [FromForm] string? prefijoCrotal = null)
     {
         if (cantidad <= 0 || pesoEntrada <= 0)
         {
@@ -51,12 +61,52 @@ public class LotesModel : PageModel
             var codigo = await _dataService.CrearLoteProduccionAsync(
                 etapa, galponId, cantidad, pesoEntrada, fechaIngreso, lineaGeneticaId, procedencia, codigoLote);
 
-            MensajeExito = $"¡Lote {codigo} aperturado y persistido en PostgreSQL exitosamente con matriz presupuestaria automática!";
+            var esCompra = string.Equals(origenIngreso, "compra_externa", StringComparison.OrdinalIgnoreCase);
+            if (esCompra)
+            {
+                await _dataService.ActualizarOrigenLoteYRegistrarCompraAsync(
+                    codigo, origenIngreso, proveedorCompra, costoUnitario, monedaCosto, numeroFactura, registrarGastoFinanzas);
+            }
+
+            if (jaulaDestinoId.HasValue && jaulaDestinoId.Value != Guid.Empty)
+            {
+                var resJ = await _dataService.MeterLoteCompletoEnJaulaAsync(
+                    null, codigo, jaulaDestinoId.Value, null, prefijoCrotal, "Mixto",
+                    origenIngreso, proveedorCompra, costoUnitario, monedaCosto, numeroFactura, registrarGasto: false);
+                MensajeExito = resJ.Ok
+                    ? $"¡Lote {codigo} aperturado y alojado en jaula! {resJ.Message}"
+                    : $"Lote {codigo} aperturado, pero aviso al asignar jaula: {resJ.Message}";
+            }
+            else
+            {
+                MensajeExito = $"¡Lote {codigo} aperturado y persistido en PostgreSQL exitosamente con matriz presupuestaria automática!";
+            }
         }
         catch (InvalidOperationException ex)
         {
             MensajeError = ex.Message;
         }
+        return RedirectToPage();
+    }
+
+    [RequierePolitica(Policies.LotesGestionar)]
+    public async Task<IActionResult> OnPostMeterLoteEnJaulaAsync(
+        [FromForm] Guid loteId,
+        [FromForm] Guid jaulaId,
+        [FromForm] string? prefijoCrotal,
+        [FromForm] string sexo = "Mixto",
+        [FromForm] string origenIngreso = "nacimiento_granja",
+        [FromForm] string? proveedorCompra = null,
+        [FromForm] decimal costoUnitario = 0m,
+        [FromForm] string monedaCosto = "NIO",
+        [FromForm] string? numeroFactura = null,
+        [FromForm] bool registrarGastoFinanzas = true)
+    {
+        var res = await _dataService.MeterLoteCompletoEnJaulaAsync(
+            loteId, null, jaulaId, null, prefijoCrotal, sexo,
+            origenIngreso, proveedorCompra, costoUnitario, monedaCosto, numeroFactura, registrarGastoFinanzas);
+        if (res.Ok) MensajeExito = res.Message;
+        else MensajeError = res.Message;
         return RedirectToPage();
     }
 

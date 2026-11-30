@@ -69,6 +69,12 @@
                     <span class="material-symbols-outlined text-[16px]">sensors</span>
                     <span>+ Sensor</span>
                 </button>
+                <button type="button" onclick="sincronizarCapacidadesInfra(this)"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-low text-on-surface text-xs font-bold hover:bg-surface-container transition"
+                        title="Recalcula la capacidad de cada galpón como la suma real de sus jaulas activas">
+                    <span class="material-symbols-outlined text-[16px]">sync</span>
+                    <span>Sincronizar Cap.</span>
+                </button>
             }
             else
             {
@@ -1353,6 +1359,24 @@
             document.getElementById('sn-max').value = d.max || '';
             document.getElementById('sn-ult').value = d.ult || '';
             abrirModalInf('modal-sensor');
+        }
+
+        async function sincronizarCapacidadesInfra(btn) {
+            if (!btn || btn.disabled) return;
+            const prev = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">sync</span><span>Sincronizando...</span>';
+            try {
+                const res = await fetch('/api/v1/instalaciones/sincronizar-capacidades', { method: 'POST' });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Error al sincronizar capacidades.');
+                alert(data.message || 'Capacidades sincronizadas.');
+                window.location.reload();
+            } catch (err) {
+                alert(err.message || 'No se pudieron sincronizar las capacidades.');
+                btn.disabled = false;
+                btn.innerHTML = prev;
+            }
         }
     </script>
 }

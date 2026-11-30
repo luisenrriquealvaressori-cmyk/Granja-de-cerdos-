@@ -25,6 +25,9 @@ public class PresupuestosModel : PageModel
     [BindProperty(SupportsGet = true)]
     public string? RubroDefault { get; set; }
 
+    [BindProperty(SupportsGet = true)]
+    public string? Tab { get; set; }
+
     [TempData]
     public string? MensajeExito { get; set; }
 
@@ -125,42 +128,125 @@ public class PresupuestosModel : PageModel
         return RedirectToPage(new { LoteFiltro });
     }
 
-    // CRUD: Registrar Gasto Operativo Real (Mano de Obra, Servicios, Alimentación, etc.)
+    // CRUD: Registrar Gasto Operativo Real (Fijo/Estático o Variable/No Planificado, Lote opcional)
     [RequierePolitica(Policies.PresupuestosGestionar)]
     public async Task<IActionResult> OnPostRegistrarGastoAsync(
-        [FromForm] Guid loteId,
+        [FromForm] Guid? loteId,
         [FromForm] Guid centroCostoId,
         [FromForm] string tipoMovimiento,
         [FromForm] decimal monto,
+        [FromForm] string moneda,
         [FromForm] string concepto,
-        [FromForm] string proveedor,
-        [FromForm] DateTime fecha)
+        [FromForm] string? proveedor,
+        [FromForm] DateTime fecha,
+        [FromForm] string naturalezaGasto = "variable",
+        [FromForm] string categoriaContable = "Operativo General",
+        [FromForm] bool esPlanificado = true,
+        [FromForm] string? numeroFactura = null,
+        [FromForm] bool guardarComoPlantillaFija = false,
+        [FromForm] string frecuenciaFija = "mensual",
+        [FromForm] int diaPagoFijo = 1)
     {
         if (monto <= 0)
         {
             MensajeError = "El monto del gasto debe ser superior a cero.";
-            return RedirectToPage(new { LoteFiltro });
+            return RedirectToPage(new { LoteFiltro, Tab = "libro" });
         }
 
-        if (loteId == Guid.Empty || centroCostoId == Guid.Empty)
+        if (centroCostoId == Guid.Empty)
         {
-            MensajeError = "Debes seleccionar un lote y un centro de costo para imputar el gasto.";
-            return RedirectToPage(new { LoteFiltro });
+            MensajeError = "Debes seleccionar un centro de costo contable.";
+            return RedirectToPage(new { LoteFiltro, Tab = "libro" });
         }
+
+        var esUsd = string.Equals(moneda, "USD", StringComparison.OrdinalIgnoreCase);
+        var montoUsd = esUsd ? Math.Round(monto, 2) : Math.Round(monto / 36.80m, 2);
+        var esFijo = string.Equals(naturalezaGasto, "fijo", StringComparison.OrdinalIgnoreCase);
 
         var success = await _dataService.RegistrarGastoOperativoAsync(
-            loteId, centroCostoId, tipoMovimiento, monto, concepto, proveedor, fecha);
+            loteId, centroCostoId, tipoMovimiento, montoUsd, concepto, proveedor ?? "Granja Principal", fecha,
+            naturalezaGasto: esFijo ? "fijo" : "variable",
+            categoriaContable: categoriaContable,
+            esPlanificado: esFijo ? true : esPlanificado,
+            numeroFactura: numeroFactura);
 
         if (success)
         {
-            MensajeExito = $"Gasto de ${monto:N2} USD registrado en PostgreSQL. Desviaciones y costos recalculados automáticamente.";
+            if (esFijo && guardarComoPlantillaFija)
+            {
+                await _dataService.GuardarPlantillaGastoFijoAsync(new GastoFijoPlantillaInput
+                {
+                    CentroCostoId = centroCostoId,
+                    LoteId = loteId,
+                    Nombre = concepto,
+                    CategoriaContable = categoriaContable,
+                    TipoMovimiento = tipoMovimiento,
+                    Frecuencia = frecuenciaFija,
+                    DiaPago = diaPagoFijo,
+                    MonedaOriginal = esUsd ? "USD" : "NIO",
+                    MontoOriginal = monto,
+                    Proveedor = proveedor,
+                    Activo = true
+                });
+                MensajeExito = $"Gasto FIJO de {(esUsd ? $"${monto:N2} USD" : $"C$ {monto:N2}")} (${montoUsd:N2} USD) asentado y guardado como plantilla recurrente.";
+            }
+            else
+            {
+                var tipoEtiqueta = esFijo ? "Fijo / Estático" : (esPlanificado ? "Variable Planificado" : "Variable No Planificado");
+                MensajeExito = $"Gasto [{tipoEtiqueta}] de {(esUsd ? $"${monto:N2} USD" : $"C$ {monto:N2}")} (${montoUsd:N2} USD) asentado en Contabilidad.";
+            }
         }
         else
         {
             MensajeError = "Error al asentar la transacción en PostgreSQL.";
         }
 
-        return RedirectToPage(new { LoteFiltro });
+        return RedirectToPage(new { LoteFiltro, Tab = "libro" });
+    }
+
+    [RequierePolitica(Policies.PresupuestosGestionar)]
+    public async Task<IActionResult> OnPostGuardarPlantillaFijaAsync([FromForm] GastoFijoPlantillaInput input)
+    {
+        var (ok, msg) = await _dataService.GuardarPlantillaGastoFijoAsync(input);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
+        return RedirectToPage(new { LoteFiltro, Tab = "fijos" });
+    }
+
+    [RequierePolitica(Policies.PresupuestosGestionar)]
+    public async Task<IActionResult> OnPostTogglePlantillaFijaAsync([FromForm] Guid id, [FromForm] bool activo)
+    {
+        var (ok, msg) = await _dataService.TogglePlantillaGastoFijoAsync(id, activo);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
+        return RedirectToPage(new { LoteFiltro, Tab = "fijos" });
+    }
+
+    [RequierePolitica(Policies.PresupuestosGestionar)]
+    public async Task<IActionResult> OnPostEliminarPlantillaFijaAsync([FromForm] Guid id)
+    {
+        var (ok, msg) = await _dataService.EliminarPlantillaGastoFijoAsync(id);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
+        return RedirectToPage(new { LoteFiltro, Tab = "fijos" });
+    }
+
+    [RequierePolitica(Policies.PresupuestosGestionar)]
+    public async Task<IActionResult> OnPostAplicarPlantillaFijaAsync([FromForm] Guid id, [FromForm] DateTime? fecha)
+    {
+        var (ok, msg) = await _dataService.AplicarPlantillaGastoFijoAsync(id, fecha ?? DateTime.Today);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
+        return RedirectToPage(new { LoteFiltro, Tab = "fijos" });
+    }
+
+    [RequierePolitica(Policies.PresupuestosGestionar)]
+    public async Task<IActionResult> OnPostAplicarFijosMesAsync([FromForm] DateTime? fecha)
+    {
+        var (ok, msg) = await _dataService.AplicarTodosGastosFijosDelMesAsync(fecha ?? DateTime.Today);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
+        return RedirectToPage(new { LoteFiltro, Tab = "fijos" });
     }
 
     // CRUD: Eliminar o Anular Gasto Operativo Real

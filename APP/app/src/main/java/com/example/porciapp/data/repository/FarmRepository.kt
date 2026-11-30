@@ -61,6 +61,7 @@ class FarmRepository(private val context: Context) {
     // Flujos observables para la UI
     val pendingSyncCount: Flow<Int> = syncQueueDao.getPendingCountFlow()
     val failedSyncItems: Flow<List<SyncQueueEntity>> = syncQueueDao.getFailedFlow()
+    val allSyncQueueItems: Flow<List<SyncQueueEntity>> = syncQueueDao.getAllFlow()
     val tareasFlow: Flow<List<TareaEntity>> = tareaDao.getAllFlow()
     val cerdosFlow: Flow<List<CerdoEntity>> = cerdoDao.getAllFlow()
     val tratamientosFlow: Flow<List<TratamientoEntity>> = tratamientoDao.getAllFlow()
@@ -201,14 +202,65 @@ class FarmRepository(private val context: Context) {
 
     suspend fun getCerdoByCrotal(crotal: String): CerdoEntity? = cerdoDao.getByCrotal(crotal)
 
-    suspend fun saveCerdo(cerdo: CerdoEntity) {
+    suspend fun saveCerdo(
+        cerdo: CerdoEntity,
+        pesoKg: Double = 15.0,
+        origenIngreso: String = "nacimiento_granja",
+        proveedorCompra: String = "",
+        costoCompra: Double = 0.0,
+        monedaCosto: String = "NIO",
+        numeroFactura: String = "",
+        loteCodigo: String = "",
+        registrarGastoFinanzas: Boolean = true
+    ) {
         cerdoDao.insert(cerdo)
+        if (cerdo.jaula.isNotBlank()) {
+            masterCatalogDao.adjustJaulaOcupacion(cerdo.jaula, 1)
+        }
+        val payload = JsonObject().apply {
+            addProperty("id", cerdo.id)
+            addProperty("codigoCrotal", cerdo.codigoCrotal)
+            addProperty("sexo", cerdo.sexo)
+            addProperty("raza", cerdo.raza)
+            addProperty("idGalpon", cerdo.idGalpon)
+            addProperty("jaula", cerdo.jaula)
+            addProperty("fechaNacimiento", cerdo.fechaNacimiento)
+            addProperty("pesoKg", pesoKg)
+            addProperty("origenIngreso", origenIngreso)
+            addProperty("proveedorCompra", proveedorCompra)
+            addProperty("costoCompra", costoCompra)
+            addProperty("monedaCosto", monedaCosto)
+            addProperty("numeroFactura", numeroFactura)
+            addProperty("loteCodigo", loteCodigo)
+            addProperty("registrarGastoFinanzas", registrarGastoFinanzas)
+        }
         val queueItem = SyncQueueEntity(
             id = UUID.randomUUID().toString(),
             recordId = cerdo.id,
             entityType = "CERDO",
             operation = SyncOperation.CREATE,
-            payloadJson = gson.toJson(cerdo),
+            payloadJson = gson.toJson(payload),
+            timestamp = System.currentTimeMillis(),
+            status = SyncStatus.PENDING
+        )
+        syncQueueDao.insert(queueItem)
+    }
+
+    suspend fun saveIngresoLoteJaula(payload: IngresoLoteJaulaPayload, localCerdos: List<CerdoEntity>) {
+        if (localCerdos.isNotEmpty()) {
+            cerdoDao.insertAll(localCerdos)
+            if (payload.jaulaCodigo.isNotBlank()) {
+                masterCatalogDao.adjustJaulaOcupacion(payload.jaulaCodigo, localCerdos.size)
+            }
+        } else if (payload.jaulaCodigo.isNotBlank() && payload.cantidad > 0) {
+            masterCatalogDao.adjustJaulaOcupacion(payload.jaulaCodigo, payload.cantidad)
+        }
+        val queueItem = SyncQueueEntity(
+            id = UUID.randomUUID().toString(),
+            recordId = payload.id,
+            entityType = "INGRESO_LOTE_JAULA",
+            operation = SyncOperation.CREATE,
+            payloadJson = gson.toJson(payload),
             timestamp = System.currentTimeMillis(),
             status = SyncStatus.PENDING
         )
@@ -271,6 +323,89 @@ class FarmRepository(private val context: Context) {
 
     suspend fun discardFailedSync() {
         syncQueueDao.deleteFailed()
+    }
+
+    suspend fun retrySyncItem(id: String) {
+        syncQueueDao.retryItem(id)
+    }
+
+    suspend fun deleteSyncItem(id: String) {
+        syncQueueDao.deleteById(id)
+    }
+
+    suspend fun saveTrasladoJaula(
+        payload: TrasladoJaulaPayload,
+        cerdoLocalId: String? = null,
+        galponDestinoNombre: String = ""
+    ): String {
+        val movedCount = payload.crotales.size.coerceAtLeast(1)
+        if (!cerdoLocalId.isNullOrBlank()) {
+            cerdoDao.updateJaula(cerdoLocalId, payload.jaulaDestinoCodigo, galponDestinoNombre)
+        } else if (!payload.jaulaOrigenCodigo.isNullOrBlank()) {
+            cerdoDao.moveAllFromJaula(payload.jaulaOrigenCodigo, payload.jaulaDestinoCodigo, galponDestinoNombre)
+        }
+        if (!payload.jaulaOrigenCodigo.isNullOrBlank()) {
+            masterCatalogDao.adjustJaulaOcupacion(payload.jaulaOrigenCodigo, -movedCount)
+        }
+        masterCatalogDao.adjustJaulaOcupacion(payload.jaulaDestinoCodigo, movedCount)
+
+        syncQueueDao.insert(
+            SyncQueueEntity(
+                id = UUID.randomUUID().toString(),
+                recordId = payload.id,
+                entityType = "TRASLADO_JAULA",
+                operation = SyncOperation.UPDATE,
+                payloadJson = gson.toJson(payload),
+                timestamp = System.currentTimeMillis(),
+                status = SyncStatus.PENDING
+            )
+        )
+        return payload.id
+    }
+
+    suspend fun savePesaje(payload: PesajeMovilPayload): String {
+        syncQueueDao.insert(
+            SyncQueueEntity(
+                id = UUID.randomUUID().toString(),
+                recordId = payload.id,
+                entityType = "PESAJE",
+                operation = SyncOperation.CREATE,
+                payloadJson = gson.toJson(payload),
+                timestamp = System.currentTimeMillis(),
+                status = SyncStatus.PENDING
+            )
+        )
+        return payload.id
+    }
+
+    suspend fun saveRecargaSilo(payload: RecargaSiloPayload): String {
+        syncQueueDao.insert(
+            SyncQueueEntity(
+                id = UUID.randomUUID().toString(),
+                recordId = payload.id,
+                entityType = "RECARGA_SILO",
+                operation = SyncOperation.CREATE,
+                payloadJson = gson.toJson(payload),
+                timestamp = System.currentTimeMillis(),
+                status = SyncStatus.PENDING
+            )
+        )
+        return payload.id
+    }
+
+    suspend fun saveVentaCampo(payload: VentaCampoPayload): String {
+        syncQueueDao.insert(
+            SyncQueueEntity(
+                id = UUID.randomUUID().toString(),
+                recordId = payload.id,
+                entityType = "VENTA_CAMPO",
+                operation = SyncOperation.CREATE,
+                payloadJson = gson.toJson(payload),
+                timestamp = System.currentTimeMillis(),
+                status = SyncStatus.PENDING
+            )
+        )
+        return payload.id
     }
 
     // 1. Guardar Tratamiento Médico con Patrón Outbox y Auditoría Clínica Completa
@@ -473,6 +608,17 @@ class FarmRepository(private val context: Context) {
                 if (queued.entityType == "TAREA_ESTADO") tareaDao.markSynced(queued.recordId)
                 syncQueueDao.deleteById(id)
             }
+            val qItem = syncQueueDao.getByRecordId(id)
+            if (qItem != null && qItem.entityType == "INGRESO_LOTE_JAULA") {
+                try {
+                    val obj = JsonParser.parseString(qItem.payloadJson).asJsonObject
+                    if (obj.has("localCerdoIds") && obj.get("localCerdoIds").isJsonArray) {
+                        for (el in obj.getAsJsonArray("localCerdoIds")) {
+                            cerdoDao.markSynced(el.asString)
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
             tratamientoDao.markSynced(id)
             eventoReproductivoDao.markSynced(id)
             consumoAlimentoDao.markSynced(id)
@@ -533,13 +679,17 @@ class FarmRepository(private val context: Context) {
                             completada = t.estado.equals("completada", ignoreCase = true),
                             horaProgramada = t.horaProgramada.ifBlank { "08:00" },
                             asignadoA = t.asignadoA.ifBlank { "Operario" },
-                            sincronizado = true
+                            sincronizado = true,
+                            esRecurrente = t.esRecurrente
                         )
                     }
                 if (tareas.isNotEmpty()) {
                     tareaDao.insertAll(tareas)
                 }
             }
+            com.example.porciapp.data.sync.LocalNotificationHelper.notifyUrgentItemsIfNeeded(
+                context, cat.tareas, cat.notificaciones
+            )
 
             // Persistir los 7 catálogos maestros reales en Room SQLite
             val galponEntities = cat.galpones.map {
@@ -844,6 +994,11 @@ class FarmRepository(private val context: Context) {
         val tareasList = mutableListOf<JsonObject>()
         val tareasNuevasList = mutableListOf<JsonObject>()
         val cerdosList = mutableListOf<JsonObject>()
+        val ingresosLoteJaulaList = mutableListOf<JsonObject>()
+        val trasladosJaulaList = mutableListOf<JsonObject>()
+        val pesajesList = mutableListOf<JsonObject>()
+        val recargasSiloList = mutableListOf<JsonObject>()
+        val ventasCampoList = mutableListOf<JsonObject>()
         val inProgressIds = mutableListOf<String>()
 
         for (item in pendingItems) {
@@ -862,6 +1017,11 @@ class FarmRepository(private val context: Context) {
                 "TAREA_ESTADO" -> tareasList.add(jsonElement)
                 "TAREA" -> tareasNuevasList.add(jsonElement)
                 "CERDO" -> cerdosList.add(jsonElement)
+                "INGRESO_LOTE_JAULA" -> ingresosLoteJaulaList.add(jsonElement)
+                "TRASLADO_JAULA" -> trasladosJaulaList.add(jsonElement)
+                "PESAJE" -> pesajesList.add(jsonElement)
+                "RECARGA_SILO" -> recargasSiloList.add(jsonElement)
+                "VENTA_CAMPO" -> ventasCampoList.add(jsonElement)
                 else -> {
                     supported = false
                     syncQueueDao.markUnsupported(item.id, "Tipo '${item.entityType}' aún no soportado por el servidor")
@@ -888,6 +1048,11 @@ class FarmRepository(private val context: Context) {
             add("tareasEstado", gson.toJsonTree(tareasList))
             add("tareasNuevas", gson.toJsonTree(tareasNuevasList))
             add("cerdos", gson.toJsonTree(cerdosList))
+            add("ingresosLoteJaula", gson.toJsonTree(ingresosLoteJaulaList))
+            add("trasladosJaula", gson.toJsonTree(trasladosJaulaList))
+            add("pesajes", gson.toJsonTree(pesajesList))
+            add("recargasSilo", gson.toJsonTree(recargasSiloList))
+            add("ventasCampo", gson.toJsonTree(ventasCampoList))
         }
 
         return when (val result = apiClient.postSyncBatch(requestBatch)) {
@@ -949,4 +1114,73 @@ data class FieldMetrics(
     val partosHoy: Int,
     val lechonesVivosHoy: Int,
     val alimentoKgHoy: Double
+)
+
+data class IngresoLoteJaulaPayload(
+    val id: String = UUID.randomUUID().toString(),
+    val modo: String = "REGISTRAR_VARIOS",
+    val jaulaCodigo: String,
+    val loteCodigo: String? = null,
+    val crearLoteNuevo: Boolean = false,
+    val cantidad: Int = 1,
+    val prefijoCrotal: String = "CR-",
+    val numeroInicial: Int = 1,
+    val sexo: String = "Mixto",
+    val fechaNacimientoMs: Long = System.currentTimeMillis(),
+    val pesoPromedioKg: Double = 12.0,
+    val lineaGenetica: String = "Topigs Norsvin 70",
+    val origenIngreso: String = "nacimiento_granja",
+    val proveedorCompra: String? = null,
+    val costoUnitario: Double = 0.0,
+    val monedaCosto: String = "NIO",
+    val numeroFactura: String? = null,
+    val registrarGastoFinanzas: Boolean = true,
+    val observaciones: String? = null,
+    val localCerdoIds: List<String> = emptyList()
+)
+
+data class TrasladoJaulaPayload(
+    val id: String = UUID.randomUUID().toString(),
+    val crotales: List<String> = emptyList(),
+    val jaulaOrigenCodigo: String? = null,
+    val jaulaDestinoCodigo: String,
+    val nuevaEtapa: String? = "auto",
+    val observaciones: String? = null
+)
+
+data class PesajeMovilPayload(
+    val id: String = UUID.randomUUID().toString(),
+    val crotal: String? = null,
+    val loteCodigo: String? = null,
+    val jaulaCodigo: String? = null,
+    val cabezasPesadas: Int = 1,
+    val pesoTotalKg: Double = 0.0,
+    val pesoPromedioKg: Double = 0.0,
+    val fechaRegistroMs: Long = System.currentTimeMillis(),
+    val observaciones: String? = null
+)
+
+data class RecargaSiloPayload(
+    val id: String = UUID.randomUUID().toString(),
+    val siloCodigo: String,
+    val cantidadKg: Double,
+    val costoTotalUsd: Double? = null,
+    val proveedor: String? = null,
+    val documentoRef: String? = null,
+    val observaciones: String? = null
+)
+
+data class VentaCampoPayload(
+    val id: String = UUID.randomUUID().toString(),
+    val loteCodigo: String,
+    val clienteComprador: String,
+    val cabezasVendidas: Int,
+    val pesoTotal: Double,
+    val unidadPeso: String = "kg",
+    val precioUnitario: Double,
+    val moneda: String = "NIO",
+    val descuentosTransporte: Double = 0.0,
+    val cerrarLote: Boolean = true,
+    val fechaRegistroMs: Long = System.currentTimeMillis(),
+    val observaciones: String? = null
 )

@@ -39,6 +39,8 @@ import com.example.porciapp.data.local.entities.CatInsumoEntity
 import com.example.porciapp.data.local.entities.CerdoEntity
 import com.example.porciapp.data.local.entities.NotificacionEntity
 import com.example.porciapp.data.local.entities.OperacionGastoEntity
+import com.example.porciapp.data.local.entities.SyncQueueEntity
+import com.example.porciapp.data.local.entities.SyncStatus
 import com.example.porciapp.data.local.entities.TareaEntity
 import com.example.porciapp.data.model.UserProfile
 import com.example.porciapp.data.model.UserRole
@@ -107,6 +109,9 @@ fun DashboardScreen(
     onSyncNow: () -> Unit = {},
     onRetryFailed: () -> Unit = {},
     onDiscardFailed: () -> Unit = {},
+    syncQueueItems: List<SyncQueueEntity> = emptyList(),
+    onRetrySyncItem: (String) -> Unit = {},
+    onDeleteSyncItem: (String) -> Unit = {},
     onLogout: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -116,6 +121,7 @@ fun DashboardScreen(
     var showProfileDialog by remember { mutableStateOf(false) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showSyncQueueDialog by remember { mutableStateOf(false) }
     var showExtraTools by remember(activeRole) { mutableStateOf(activeRole == UserRole.ADMINISTRADOR) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryFilter by remember(activeRole) { mutableStateOf("Todas") }
@@ -417,7 +423,8 @@ fun DashboardScreen(
                     onCustomizeClick = { showCustomizeDialog = true },
                     onSyncNow = onSyncNow,
                     onRetryFailed = onRetryFailed,
-                    onDiscardFailed = onDiscardFailed
+                    onDiscardFailed = onDiscardFailed,
+                    onOpenSyncQueue = { showSyncQueueDialog = true }
                 )
             }
 
@@ -1379,6 +1386,111 @@ fun DashboardScreen(
             onDismissRequest = { showCustomizeDialog = false }
         )
     }
+
+    if (showSyncQueueDialog) {
+        val sdfQ = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
+        AlertDialog(
+            onDismissRequest = { showSyncQueueDialog = false },
+            title = {
+                Text(
+                    "Cola de Sincronización (${syncQueueItems.size})",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                if (syncQueueItems.isEmpty()) {
+                    Text(
+                        "No hay registros pendientes ni con error en la cola local Outbox.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FieldOnSurfaceVariant
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(syncQueueItems.size) { idx ->
+                            val q = syncQueueItems[idx]
+                            val isFail = q.status == SyncStatus.FAILED
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isFail) FieldErrorContainer.copy(alpha = 0.45f) else FieldSurfaceContainerLow
+                                ),
+                                border = BorderStroke(1.dp, if (isFail) FieldError else FieldOutlineVariant)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = q.entityType,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isFail) FieldError else FieldPrimary
+                                        )
+                                        Text(
+                                            text = "${q.status.name} · ${sdfQ.format(Date(q.timestamp))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = FieldOnSurfaceVariant
+                                        )
+                                    }
+                                    if (!q.lastError.isNullOrBlank()) {
+                                        Text(
+                                            text = q.lastError,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontSize = 11.sp,
+                                            color = FieldError
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        if (isFail) {
+                                            TextButton(
+                                                onClick = { onRetrySyncItem(q.id) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text("Reintentar", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { onDeleteSyncItem(q.id) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Descartar", fontSize = 11.sp, color = FieldError)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isSyncing && syncQueueItems.isNotEmpty(),
+                    onClick = {
+                        onRetryFailed()
+                        onSyncNow()
+                        showSyncQueueDialog = false
+                    }
+                ) { Text("Sincronizar Todo") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSyncQueueDialog = false }) { Text("Cerrar") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1569,7 +1681,8 @@ private fun RoleShiftHeaderCard(
     onCustomizeClick: () -> Unit,
     onSyncNow: () -> Unit,
     onRetryFailed: () -> Unit,
-    onDiscardFailed: () -> Unit
+    onDiscardFailed: () -> Unit,
+    onOpenSyncQueue: () -> Unit = {}
 ) {
     val roleAccent = when (profile.rol) {
         UserRole.OPERARIO -> RoleOperarioAccent
@@ -1819,6 +1932,17 @@ private fun RoleShiftHeaderCard(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    TactileButton(
+                        onClick = onOpenSyncQueue,
+                        text = "Ver Cola",
+                        icon = Icons.Default.FormatListBulleted,
+                        backgroundColor = FieldSurfaceContainer,
+                        contentColor = FieldOnSurface,
+                        minHeight = 38.dp,
+                        shadowOffset = 1.dp,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }

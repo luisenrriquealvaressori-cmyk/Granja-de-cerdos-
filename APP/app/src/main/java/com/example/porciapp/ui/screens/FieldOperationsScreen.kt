@@ -62,7 +62,8 @@ fun FieldOperationsScreen(
     horariosCatalog: List<CatHorarioEntity> = emptyList(),
     operariosCatalog: List<CatOperarioEntity> = emptyList(),
     insumosCatalog: List<CatInsumoEntity> = emptyList(),
-    uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol)
+    uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol),
+    onSaveVentaCampo: (com.example.porciapp.data.repository.VentaCampoPayload) -> Unit = {}
 ) {
     val context = LocalContext.current
     val catalogState by CatalogStore.get(context).catalog.collectAsState()
@@ -311,8 +312,14 @@ fun FieldOperationsScreen(
         mutableStateOf(matched ?: ubicacionesItems.firstOrNull()?.id ?: "Administración General")
     }
     var montoCordobasGasto by remember { mutableStateOf("") }
+    var monedaGasto by remember { mutableStateOf("NIO") }
+    var naturalezaGasto by remember { mutableStateOf("variable") } // "fijo" | "variable"
+    var categoriaContable by remember { mutableStateOf("Compra No Planificada") }
+    var esPlanificado by remember { mutableStateOf(false) }
+    var aplicarGranjaGeneral by remember { mutableStateOf(false) }
     var numeroComprobante by remember { mutableStateOf("") }
     var notasGasto by remember { mutableStateOf("") }
+    var showVentaCampoDialog by remember { mutableStateOf(false) }
 
     // Hojas modales desde BD
     var showLaborSheet by remember { mutableStateOf(false) }
@@ -640,15 +647,108 @@ fun FieldOperationsScreen(
                     val ubiGastoItem = ubicacionesItems.firstOrNull { it.id == galponLoteGasto }
                     TactileCard(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, tint = FieldSecondary)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Registrar Gasto Operativo Menor",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = FieldDarkBorder
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, tint = FieldSecondary)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Contabilidad & Gasto Operativo",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = FieldDarkBorder
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { showVentaCampoDialog = true },
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp), tint = FieldPrimary)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Venta Lote", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FieldPrimary)
+                                }
+                            }
+
+                            // Selector visual: Fijo / Estático vs Variable / No Planificado
+                            Text(
+                                text = "NATURALEZA CONTABLE DEL GASTO *",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = FieldOnSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val esFijo = naturalezaGasto == "fijo"
+                                listOf(
+                                    Triple("fijo", "Fijo / Estático", "Servicios, planilla, alquiler"),
+                                    Triple("variable", "Variable / Imprevisto", "Compras no planificadas, extras")
+                                ).forEach { (clave, tit, sub) ->
+                                    val selected = naturalezaGasto == clave
+                                    val accent = if (clave == "fijo") Color(0xFF3730A3) else Color(0xFFB45309)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (selected) accent.copy(alpha = 0.12f) else FieldSurfaceContainerLow)
+                                            .border(
+                                                BorderStroke(if (selected) 2.dp else 1.dp, if (selected) accent else FieldOutlineVariant),
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable {
+                                                naturalezaGasto = clave
+                                                if (clave == "fijo") {
+                                                    esPlanificado = true
+                                                    categoriaContable = "Servicios Básicos"
+                                                    categoriaGasto = "Servicios"
+                                                } else {
+                                                    esPlanificado = false
+                                                    categoriaContable = "Compra No Planificada"
+                                                    categoriaGasto = "Mantenimiento"
+                                                }
+                                            }
+                                            .padding(10.dp)
+                                    ) {
+                                        Text(
+                                            text = tit,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (selected) accent else FieldOnSurface
+                                        )
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 10.sp,
+                                            color = FieldOnSurfaceVariant,
+                                            maxLines = 2
+                                        )
+                                    }
+                                }
+                            }
+
+                            val catsContables = if (naturalezaGasto == "fijo") {
+                                listOf("Servicios Básicos", "Mano de Obra Fija", "Alquiler / Arriendo", "Internet / Comms", "Mantenimiento Preventivo")
+                            } else {
+                                listOf("Compra No Planificada", "Repuesto Emergencia", "Insumo Puntual", "Flete / Transporte", "Gasto Veterinario Extra")
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                catsContables.forEach { cat ->
+                                    FilterChip(
+                                        selected = categoriaContable == cat,
+                                        onClick = { categoriaContable = cat },
+                                        label = { Text(cat, fontSize = 11.sp) }
+                                    )
+                                }
                             }
 
                             DatabaseSelectorField(
@@ -712,18 +812,81 @@ fun FieldOperationsScreen(
                             )
 
                             val gastoNum = montoCordobasGasto.toDecimalOrNull() ?: 0.0
+                            val montoNioCalc = if (monedaGasto == "USD") gastoNum * tipoCambio else gastoNum
+                            val montoUsdCalc = if (monedaGasto == "USD") gastoNum else (gastoNum / tipoCambio)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf("NIO" to "C$ Córdobas", "USD" to "$ USD").forEach { (cod, lbl) ->
+                                    FilterChip(
+                                        selected = monedaGasto == cod,
+                                        onClick = { monedaGasto = cod },
+                                        label = { Text(lbl, fontWeight = FontWeight.Bold) }
+                                    )
+                                }
+                            }
+
                             OutlinedTextField(
                                 value = montoCordobasGasto,
                                 onValueChange = { montoCordobasGasto = it },
-                                label = { Text("Monto en Córdobas (C$) *") },
+                                label = { Text(if (monedaGasto == "USD") "Monto en Dólares ($ USD) *" else "Monto en Córdobas (C$) *") },
                                 placeholder = { Text("0.00") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 supportingText = {
-                                    Text("Equivalente: $${String.format(Locale.US, "%.2f", gastoNum / tipoCambio)} USD (TC 36.80)")
+                                    Text(
+                                        if (monedaGasto == "USD")
+                                            "Equivalente: C$ ${String.format(Locale.US, "%.2f", montoNioCalc)} (TC 36.80)"
+                                        else
+                                            "Equivalente: $${String.format(Locale.US, "%.2f", montoUsdCalc)} USD (TC 36.80)"
+                                    )
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(FieldSurfaceContainerHigh)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "¿Estaba planificado en presupuesto?",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = FieldOnSurface
+                                )
+                                Switch(
+                                    checked = esPlanificado,
+                                    onCheckedChange = { esPlanificado = it },
+                                    enabled = naturalezaGasto != "fijo"
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(FieldSurfaceContainerHigh)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Aplicar a Granja General (sin lote)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = FieldOnSurface
+                                )
+                                Switch(
+                                    checked = aplicarGranjaGeneral,
+                                    onCheckedChange = { aplicarGranjaGeneral = it }
+                                )
+                            }
 
                             OutlinedTextField(
                                 value = numeroComprobante,
@@ -758,20 +921,26 @@ fun FieldOperationsScreen(
                                 icon = Icons.Default.Payments,
                                 enabled = valido,
                                 onClick = {
-                                    val montoC = montoCordobasGasto.toDecimalOrNull() ?: 0.0
+                                    val montoRaw = montoCordobasGasto.toDecimalOrNull() ?: 0.0
+                                    val montoNioFinal = if (monedaGasto == "USD") montoRaw * tipoCambio else montoRaw
+                                    val montoUsdFinal = if (monedaGasto == "USD") montoRaw else (montoRaw / tipoCambio)
                                     val entity = OperacionGastoEntity(
                                         tipoRegistro = "GASTO_OPERATIVO",
                                         concepto = conceptoFinal,
                                         categoria = categoriaFinal,
                                         responsableNombre = activeProfile.nombreCompleto,
-                                        galponLote = galponLoteGasto.ifBlank { "Administración General" },
-                                        montoCordobas = montoC,
-                                        montoDolares = montoC / tipoCambio,
+                                        galponLote = if (aplicarGranjaGeneral) "General Granja" else galponLoteGasto.ifBlank { "Administración General" },
+                                        montoCordobas = montoNioFinal,
+                                        montoDolares = montoUsdFinal,
                                         horasOJornal = 0.0,
                                         fechaDisplay = sdfDisplay.format(Date()),
                                         numeroComprobante = numeroComprobante.trim(),
                                         observaciones = notasGasto.trim(),
-                                        sincronizado = false
+                                        sincronizado = false,
+                                        naturalezaGasto = naturalezaGasto,
+                                        categoriaContable = categoriaContable,
+                                        esPlanificado = if (naturalezaGasto == "fijo") true else esPlanificado,
+                                        aplicarGranjaGeneral = aplicarGranjaGeneral
                                     )
                                     onSaveRecord(entity)
                                     if (usarConceptoPersonalizado) conceptoGasto = ""
@@ -869,11 +1038,29 @@ fun FieldOperationsScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = reg.fechaDisplay,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = FieldOutline
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = reg.fechaDisplay,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = FieldOutline
+                                        )
+                                        if (puedeVerCostos && !esLabor) {
+                                            val esF = reg.naturalezaGasto.equals("fijo", true)
+                                            val tagTxt = if (esF) "FIJO" else if (reg.esPlanificado) "VAR" else "IMPREVISTO"
+                                            val tagCol = if (esF) Color(0xFF3730A3) else if (reg.esPlanificado) FieldPrimary else Color(0xFFB45309)
+                                            Text(
+                                                text = tagTxt,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = tagCol,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(tagCol.copy(alpha = 0.12f))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -1077,6 +1264,151 @@ fun FieldOperationsScreen(
                 showUbicacionGastoSheet = false
             },
             onDismiss = { showUbicacionGastoSheet = false }
+        )
+    }
+
+    if (showVentaCampoDialog && puedeVerCostos) {
+        val lotesDisp = catalogState.lotes
+        var loteSel by remember { mutableStateOf(lotesDisp.firstOrNull()?.codigo.orEmpty()) }
+        var comprador by remember { mutableStateOf("") }
+        var cabezasTxt by remember { mutableStateOf(lotesDisp.firstOrNull()?.animales?.toString() ?: "") }
+        var pesoTxt by remember { mutableStateOf("") }
+        var unidadPeso by remember { mutableStateOf("kg") }
+        var monedaV by remember { mutableStateOf("NIO") }
+        var precioTxt by remember { mutableStateOf("") }
+        var descTxt by remember { mutableStateOf("0") }
+        var cerrarLote by remember { mutableStateOf(true) }
+        var obsVenta by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showVentaCampoDialog = false },
+            title = { Text("Registrar Venta / Despacho", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (lotesDisp.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            lotesDisp.forEach { l ->
+                                FilterChip(
+                                    selected = loteSel == l.codigo,
+                                    onClick = {
+                                        loteSel = l.codigo
+                                        if (l.animales > 0) cabezasTxt = l.animales.toString()
+                                    },
+                                    label = { Text("${l.codigo} (${l.animales})") }
+                                )
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = loteSel,
+                            onValueChange = { loteSel = it },
+                            label = { Text("Código Lote *") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    OutlinedTextField(
+                        value = comprador,
+                        onValueChange = { comprador = it },
+                        label = { Text("Comprador / Matadero *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = cabezasTxt,
+                            onValueChange = { cabezasTxt = it },
+                            label = { Text("Cabezas *") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = pesoTxt,
+                            onValueChange = { pesoTxt = it },
+                            label = { Text("Peso ($unidadPeso) *") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("kg" to "Kg", "lb" to "Lb").forEach { (u, lbl) ->
+                            FilterChip(selected = unidadPeso == u, onClick = { unidadPeso = u }, label = { Text(lbl) })
+                        }
+                        listOf("NIO" to "C$", "USD" to "$").forEach { (m, lbl) ->
+                            FilterChip(selected = monedaV == m, onClick = { monedaV = m }, label = { Text(lbl) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = precioTxt,
+                            onValueChange = { precioTxt = it },
+                            label = { Text("Precio/$unidadPeso ($monedaV) *") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = descTxt,
+                            onValueChange = { descTxt = it },
+                            label = { Text("Desc. Flete") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Cerrar lote y dar de baja cerdos", style = MaterialTheme.typography.labelSmall)
+                        Switch(checked = cerrarLote, onCheckedChange = { cerrarLote = it })
+                    }
+                    OutlinedTextField(
+                        value = obsVenta,
+                        onValueChange = { obsVenta = it },
+                        label = { Text("N° Boleta / Observaciones") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                val cab = cabezasTxt.toIntOrNull() ?: 0
+                val pes = pesoTxt.toDecimalOrNull() ?: 0.0
+                val pre = precioTxt.toDecimalOrNull() ?: 0.0
+                val ok = loteSel.isNotBlank() && comprador.isNotBlank() && cab > 0 && pes > 0.0 && pre > 0.0
+                Button(
+                    enabled = ok,
+                    onClick = {
+                        onSaveVentaCampo(
+                            com.example.porciapp.data.repository.VentaCampoPayload(
+                                loteCodigo = loteSel.trim(),
+                                clienteComprador = comprador.trim(),
+                                cabezasVendidas = cab,
+                                pesoTotal = pes,
+                                unidadPeso = unidadPeso,
+                                precioUnitario = pre,
+                                moneda = monedaV,
+                                descuentosTransporte = descTxt.toDecimalOrNull() ?: 0.0,
+                                cerrarLote = cerrarLote,
+                                observaciones = obsVenta.trim().ifBlank { null }
+                            )
+                        )
+                        showVentaCampoDialog = false
+                    }
+                ) { Text("Guardar Venta") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showVentaCampoDialog = false }) { Text("Cancelar") }
+            }
         )
     }
 }

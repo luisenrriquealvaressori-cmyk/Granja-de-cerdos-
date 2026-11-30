@@ -67,6 +67,7 @@ fun TasksScheduleScreen(
     val catalogState by CatalogStore.get(context).catalog.collectAsState()
 
     var selectedCategory by remember { mutableStateOf("Todas") }
+    var selectedTimeFilter by remember { mutableStateOf("Todas") } // Todas, Hoy, Mañana, 7 días
     var showCompletedOnly by remember { mutableStateOf(false) }
     var showNewTaskDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -89,7 +90,7 @@ fun TasksScheduleScreen(
         else -> listOf("Todas", "Sanidad", "Reproducción", "Nutrición", "Manejo", "Bioseguridad", "Mantenimiento")
     }
 
-    val filteredTareas = remember(tareas, selectedCategory, showCompletedOnly, searchQuery, onlyMyTasks, selectedGalpon, selectedGalponNombre, activeProfile.nombre, activeProfile.rol) {
+    val filteredTareas = remember(tareas, selectedCategory, selectedTimeFilter, showCompletedOnly, searchQuery, onlyMyTasks, selectedGalpon, selectedGalponNombre, activeProfile.nombre, activeProfile.rol) {
         fun matchCat(cat: String, tipo: String): Boolean {
             if (cat == "Todas") return true
             val t = tipo.trim().lowercase()
@@ -99,8 +100,22 @@ fun TasksScheduleScreen(
                 else -> tipo.equals(cat, ignoreCase = true)
             }
         }
+        val calHoy = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        val startHoy = calHoy.timeInMillis
+        val endHoy = startHoy + 86_400_000L - 1L
+        val endManana = startHoy + 2L * 86_400_000L - 1L
+        val end7d = startHoy + 7L * 86_400_000L - 1L
+
         val firstWord = activeProfile.nombre.substringBefore(" ").trim()
         tareas.filter { tarea ->
+            val matchTime = when (selectedTimeFilter) {
+                "Hoy" -> tarea.fechaProgramada in startHoy..endHoy
+                "Mañana" -> tarea.fechaProgramada in (endHoy + 1L)..endManana
+                "7 días" -> tarea.fechaProgramada in startHoy..end7d
+                else -> true
+            }
             val matchCategory = matchCat(selectedCategory, tarea.tipoActividad)
             val matchStatus = if (showCompletedOnly) tarea.completada else !tarea.completada
             val matchScope = if (!onlyMyTasks) true else {
@@ -121,7 +136,7 @@ fun TasksScheduleScreen(
                     tarea.galponEtapa.contains(searchQuery, ignoreCase = true) ||
                     (tarea.loteCodigo?.contains(searchQuery, ignoreCase = true) == true) ||
                     tarea.asignadoA.contains(searchQuery, ignoreCase = true)
-            matchCategory && matchStatus && matchScope && matchGalpon && matchSearch
+            matchTime && matchCategory && matchStatus && matchScope && matchGalpon && matchSearch
         }.sortedBy { it.horaProgramada }
     }
 
@@ -295,6 +310,22 @@ fun TasksScheduleScreen(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("Todas", "Hoy", "Mañana", "7 días").forEach { tf ->
+                            val isSelT = selectedTimeFilter == tf
+                            FilterChip(
+                                selected = isSelT,
+                                onClick = { selectedTimeFilter = tf },
+                                label = { Text(tf, fontSize = 11.sp, fontWeight = if (isSelT) FontWeight.Bold else FontWeight.Normal) }
+                            )
+                        }
+                    }
 
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -573,6 +604,27 @@ private fun TactileTaskItemCard(
                     }
 
                     Spacer(modifier = Modifier.width(6.dp))
+
+                    if (tarea.esRecurrente) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xFF4338CA).copy(alpha = 0.12f))
+                                .border(BorderStroke(1.dp, Color(0xFF4338CA).copy(alpha = 0.45f)), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "RECURRENTE",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF3730A3),
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
 
                     // Badge de prioridad
                     Box(

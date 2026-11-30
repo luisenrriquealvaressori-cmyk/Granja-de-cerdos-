@@ -22,6 +22,8 @@ public class CerdosModel : PageModel
     public CerdosPageViewModel Data { get; set; } = new();
     public CatalogosFormularioWebViewModel Catalogos { get; set; } = new();
     public List<GalponTecnicoItem> GalponesInfra { get; set; } = new();
+    public List<string> ProveedoresDisponibles { get; set; } = new();
+    public List<ProtocoloSanitarioCrudItem> Protocolos { get; set; } = new();
 
     [BindProperty(SupportsGet = true)]
     public string? EtapaFiltro { get; set; }
@@ -43,6 +45,8 @@ public class CerdosModel : PageModel
         Data = await _dataService.GetCerdosPageDataAsync(EtapaFiltro, Busqueda);
         Catalogos = await _dataService.GetCatalogosFormularioWebAsync();
         GalponesInfra = await _dataService.GetGalponesConJaulasAsync();
+        ProveedoresDisponibles = await _dataService.GetProveedoresNombresActivosAsync();
+        Protocolos = await _dataService.GetProtocolosSanitariosCacheadosAsync();
     }
 
     [RequierePolitica(Policies.CerdosEditar)]
@@ -138,6 +142,54 @@ public class CerdosModel : PageModel
             id, galponId, codigo, nombre, etapaZootecnica,
             largoMetros, anchoMetros, capacidadLechones, capacidadAdultos,
             capacidadMaxima, tipoInstalacion ?? "", observaciones, numeroJaula);
+        if (res.Ok)
+            MensajeExito = res.Message;
+        else
+            MensajeError = res.Message;
+
+        return RedirectToPage(new { tab = "jaulas", etapa = EtapaFiltro, busqueda = Busqueda });
+    }
+
+    [RequierePolitica(Policies.CerdosEditar)]
+    public async Task<IActionResult> OnPostGuardarVariosCerdosAsync([FromForm] RegistroLoteCerdosJaulaInput input)
+    {
+        if (input == null || !input.JaulaCorralId.HasValue || input.JaulaCorralId == Guid.Empty)
+        {
+            MensajeError = "Debes seleccionar la jaula o corral destino.";
+            return RedirectToPage(new { etapa = EtapaFiltro, busqueda = Busqueda });
+        }
+
+        var res = await _dataService.RegistrarVariosCerdosEnJaulaAsync(input);
+        if (res.Ok)
+            MensajeExito = res.Message;
+        else
+            MensajeError = res.Message;
+
+        return RedirectToPage(new { etapa = EtapaFiltro, busqueda = Busqueda });
+    }
+
+    [RequierePolitica(Policies.CerdosEditar)]
+    public async Task<IActionResult> OnPostMeterLoteEnJaulaAsync(
+        [FromForm] string loteCodigo,
+        [FromForm] Guid jaulaCorralId,
+        [FromForm] string? prefijoCrotal,
+        [FromForm] string sexo = "Mixto",
+        [FromForm] string origenIngreso = "nacimiento_granja",
+        [FromForm] string? proveedorCompra = null,
+        [FromForm] decimal costoUnitario = 0m,
+        [FromForm] string monedaCosto = "NIO",
+        [FromForm] string? numeroFactura = null,
+        [FromForm] bool registrarGastoFinanzas = true)
+    {
+        if (string.IsNullOrWhiteSpace(loteCodigo) || jaulaCorralId == Guid.Empty)
+        {
+            MensajeError = "Debes seleccionar tanto el lote como la jaula destino.";
+            return RedirectToPage(new { etapa = EtapaFiltro, busqueda = Busqueda });
+        }
+
+        var res = await _dataService.MeterLoteCompletoEnJaulaAsync(
+            null, loteCodigo, jaulaCorralId, null, prefijoCrotal, sexo,
+            origenIngreso, proveedorCompra, costoUnitario, monedaCosto, numeroFactura, registrarGastoFinanzas);
         if (res.Ok)
             MensajeExito = res.Message;
         else

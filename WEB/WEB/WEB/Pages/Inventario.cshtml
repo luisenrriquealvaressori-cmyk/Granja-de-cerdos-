@@ -25,6 +25,11 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+            <a href="/api/v1/export/inventario.csv"
+               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-low text-on-surface text-xs font-bold hover:bg-surface-container transition">
+                <span class="material-symbols-outlined text-[16px]">download</span>
+                <span>Exportar CSV</span>
+            </a>
             @if (RoleService.EsAdmin)
             {
                 <div class="inline-flex items-center rounded-xl border border-outline-variant bg-surface-container-low p-1 text-xs font-bold">
@@ -132,6 +137,14 @@
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+                @if (RoleService.PuedeRegistrarKardex && Model.Catalogos.Silos.Count > 0)
+                {
+                    <button type="button" onclick="abrirModalRecargaSiloInv()"
+                            class="h-9 px-3 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 text-xs font-bold hover:bg-emerald-100 inline-flex items-center gap-1 whitespace-nowrap transition">
+                        <span class="material-symbols-outlined text-[15px]">local_shipping</span>
+                        <span>+ Recargar Silo</span>
+                    </button>
+                }
                 @if (RoleService.EsAdmin)
                 {
                     <a href="/Instalaciones?tab=silos"
@@ -648,6 +661,58 @@
     </div>
 </div>
 
+<!-- MODAL RECARGA RÁPIDA DE SILO -->
+<div id="modal-recarga-silo-inv" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-2">
+            <h3 class="font-headline font-bold text-sm text-on-surface flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-primary">local_shipping</span>
+                <span>Recarga Rápida de Silo</span>
+            </h3>
+            <button type="button" onclick="cerrarModalRecargaSiloInv()" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form onsubmit="enviarRecargaSiloInv(event)" class="space-y-3">
+            <div>
+                <label class="block font-bold mb-1">Silo Destino *</label>
+                <select id="rsi-silo" required class="w-full h-9 px-3 rounded-xl border border-outline-variant font-semibold">
+                    @foreach (var s in Model.Catalogos.Silos)
+                    {
+                        <option value="@s.Codigo">@s.Codigo — @s.Nombre (@s.NivelActualKg.ToString("N0") / @s.CapacidadKg.ToString("N0") kg)</option>
+                    }
+                </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Cantidad Recibida (kg) *</label>
+                    <input type="number" id="rsi-kg" min="1" step="0.1" required placeholder="Ej. 2500" class="w-full h-9 px-3 rounded-xl border border-outline-variant font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Costo Total (USD, opc.)</label>
+                    <input type="number" id="rsi-costo" min="0" step="0.01" placeholder="Opcional" class="w-full h-9 px-3 rounded-xl border border-outline-variant" />
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Proveedor</label>
+                    <input type="text" id="rsi-prov" placeholder="Ej. Molinos de Nicaragua" class="w-full h-9 px-3 rounded-xl border border-outline-variant" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">N° Factura / Remisión</label>
+                    <input type="text" id="rsi-doc" placeholder="FAC-..." class="w-full h-9 px-3 rounded-xl border border-outline-variant" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Observaciones</label>
+                <input type="text" id="rsi-obs" placeholder="Notas de recepción en silo..." class="w-full h-9 px-3 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalRecargaSiloInv()" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold">Registrar Recarga</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 @section Scripts {
     <script>
         const TC_INV = 36.80;
@@ -817,6 +882,38 @@
         function cerrarModalEditarInsumo() {
             const m = document.getElementById('modal-editar-insumo');
             if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+        }
+        function abrirModalRecargaSiloInv() {
+            const m = document.getElementById('modal-recarga-silo-inv');
+            if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+        }
+        function cerrarModalRecargaSiloInv() {
+            const m = document.getElementById('modal-recarga-silo-inv');
+            if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+        }
+        async function enviarRecargaSiloInv(e) {
+            e.preventDefault();
+            const siloCodigo = document.getElementById('rsi-silo').value;
+            const cantidadKg = parseFloat(document.getElementById('rsi-kg').value || '0');
+            const costoTotalUsd = parseFloat(document.getElementById('rsi-costo').value || '0') || null;
+            const proveedor = document.getElementById('rsi-prov').value;
+            const documentoRef = document.getElementById('rsi-doc').value;
+            const observaciones = document.getElementById('rsi-obs').value;
+            if (!siloCodigo || cantidadKg <= 0) return;
+            try {
+                const res = await fetch('/api/v1/silos/recargar', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ siloCodigo, cantidadKg, costoTotalUsd, proveedor, documentoRef, observaciones })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Error recargando silo.');
+                cerrarModalRecargaSiloInv();
+                alert(data.message || 'Silo recargado.');
+                window.location.reload();
+            } catch (err) {
+                alert(err.message || 'No se pudo recargar el silo.');
+            }
         }
     </script>
 }

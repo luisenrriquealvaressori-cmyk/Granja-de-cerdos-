@@ -116,8 +116,30 @@
                                     <button type="button" onclick="cargarLoteEnSimulador('@lc.Codigo')" class="px-2.5 py-1 rounded-lg border border-primary/40 text-primary font-bold hover:bg-primary-fixed/40 text-[11px]">
                                         Simular &rarr;
                                     </button>
+                                    <button type="button" onclick="abrirModalPesajeLote('@lc.Id', '@lc.Codigo', @lc.Cabezas, @lc.PesoPromedioKg.ToString(System.Globalization.CultureInfo.InvariantCulture))"
+                                            class="px-2.5 py-1 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-800 font-bold hover:bg-indigo-100 text-[11px] inline-flex items-center gap-1">
+                                        <span class="material-symbols-outlined text-[13px]">monitor_weight</span>
+                                        <span>Pesar</span>
+                                    </button>
+                                    @if (RoleService.EsAdmin)
+                                    {
+                                        <a href="/Ventas?loteId=@lc.Id"
+                                           class="px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 font-bold hover:bg-emerald-100 text-[11px] inline-flex items-center gap-1">
+                                            <span class="material-symbols-outlined text-[13px]">point_of_sale</span>
+                                            <span>Vender</span>
+                                        </a>
+                                    }
                                     @if (RoleService.EsAdmin || RoleService.EsVeterinario)
                                     {
+                                        <button type="button"
+                                                onclick="abrirModalMeterLoteEnJaula(this)"
+                                                data-id="@lc.Id"
+                                                data-codigo="@lc.Codigo"
+                                                data-cabezas="@lc.Cabezas"
+                                                class="px-2.5 py-1 rounded-lg border border-teal-300 bg-teal-50 text-teal-800 font-bold hover:bg-teal-100 text-[11px] inline-flex items-center gap-1">
+                                            <span class="material-symbols-outlined text-[13px]">fence</span>
+                                            <span>Meter en Jaula</span>
+                                        </button>
                                         <button type="button"
                                                 onclick="abrirModalEditarLote(this)"
                                                 data-id="@lc.Id"
@@ -489,8 +511,71 @@
             </div>
             <div>
                 <label class="block font-bold mb-1">Procedencia *</label>
-                <input type="text" name="procedencia" value="Destete Interno Granja San José" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                <input type="text" name="procedencia" value="Destete Interno Granja" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
             </div>
+
+            <!-- Origen: Nacimiento vs Compra -->
+            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold">Origen del Lote:</span>
+                    <div class="flex items-center gap-3">
+                        <label class="inline-flex items-center gap-1 cursor-pointer font-semibold">
+                            <input type="radio" name="origenIngreso" id="nl-orig-nac" value="nacimiento_granja" checked onchange="toggleOrigenNuevoLote()" />
+                            <span>Nacimiento / Destete interno</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1 cursor-pointer font-semibold">
+                            <input type="radio" name="origenIngreso" id="nl-orig-comp" value="compra_externa" onchange="toggleOrigenNuevoLote()" />
+                            <span>Compra externa</span>
+                        </label>
+                    </div>
+                </div>
+                <div id="nl-wrap-compra" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                        <label class="block text-[11px] font-bold mb-1">Proveedor</label>
+                        <input type="text" name="proveedorCompra" list="datalist-proveedores-lotes" placeholder="Proveedor..." class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5" />
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold mb-1">Precio / Cerdo</label>
+                        <div class="flex gap-1">
+                            <input type="number" step="0.01" min="0" name="costoUnitario" value="0" class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5" />
+                            <select name="monedaCosto" class="rounded-lg border border-outline-variant bg-surface px-2 py-1.5 font-bold">
+                                <option value="NIO">C$</option>
+                                <option value="USD">$</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold mb-1">Nº Factura</label>
+                        <input type="text" name="numeroFactura" placeholder="FAC-..." class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5" />
+                    </div>
+                    <label class="sm:col-span-3 inline-flex items-center gap-2 text-[11px] font-semibold cursor-pointer">
+                        <input type="checkbox" name="registrarGastoFinanzas" value="true" checked class="rounded text-primary" />
+                        <span>Registrar automáticamente en Finanzas</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Jaula opcional directa al crear lote -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Meter directo en Jaula (opcional)</label>
+                    <select name="jaulaDestinoId" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                        <option value="">-- Solo aperturar lote sin fichas individuales --</option>
+                        @foreach (var g in Model.Data.GalponesTecnicos)
+                        {
+                            @foreach (var j in g.Jaulas)
+                            {
+                                <option value="@j.Id">@g.Codigo · @j.Codigo — @j.Nombre (Ocup: @j.OcupacionActual/@j.CapacidadMaxima)</option>
+                            }
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Prefijo Crotales (si ingresa a jaula)</label>
+                    <input type="text" name="prefijoCrotal" placeholder="Ej. L26- (vacío = código lote)" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 uppercase" />
+                </div>
+            </div>
+
             <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
                 <button type="button" onclick="document.getElementById('modal-nuevo-lote').style.display='none'" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
                 <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Crear Lote</button>
@@ -712,6 +797,124 @@
     </div>
 </div>
 
+<datalist id="datalist-proveedores-lotes">
+    @foreach (var pv in Model.ProveedoresDisponibles)
+    {
+        <option value="@pv"></option>
+    }
+</datalist>
+
+<!-- Modal Meter Lote Completo en Jaula -->
+<div id="modal-meter-lote-jaula" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3 mb-3">
+            <div>
+                <h2 class="font-headline text-base font-extrabold" id="mlj-titulo">Meter Lote Completo en Jaula</h2>
+                <p class="text-[11px] text-on-surface-variant" id="mlj-subtitulo">Traslada sus cerdos o genera las fichas individuales directamente en el corral.</p>
+            </div>
+            <button type="button" onclick="cerrarModal('modal-meter-lote-jaula')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="MeterLoteEnJaula" class="flex flex-col gap-3 text-xs">
+            <input type="hidden" name="loteId" id="mlj-lote-id" />
+            <div>
+                <label class="block font-bold mb-1">Jaula / Corral Destino *</label>
+                <select name="jaulaId" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                    @foreach (var g in Model.Data.GalponesTecnicos)
+                    {
+                        @foreach (var j in g.Jaulas)
+                        {
+                            <option value="@j.Id">@g.Codigo · @j.Codigo — @j.Nombre (Ocup: @j.OcupacionActual/@j.CapacidadMaxima)</option>
+                        }
+                    }
+                </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Prefijo Crotales</label>
+                    <input type="text" name="prefijoCrotal" id="mlj-prefijo" placeholder="Ej. CR- (opcional)" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Sexo (si genera fichas)</label>
+                    <select name="sexo" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                        <option value="Mixto">Mixto</option>
+                        <option value="Hembra">Hembras</option>
+                        <option value="Macho">Machos</option>
+                    </select>
+                </div>
+            </div>
+            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold">Origen (si aún no tiene fichas):</span>
+                    <div class="flex items-center gap-3">
+                        <label class="inline-flex items-center gap-1 cursor-pointer font-semibold">
+                            <input type="radio" name="origenIngreso" id="mlj-orig-nac" value="nacimiento_granja" checked onchange="toggleOrigenMlj()" />
+                            <span>Nacimiento</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1 cursor-pointer font-semibold">
+                            <input type="radio" name="origenIngreso" id="mlj-orig-comp" value="compra_externa" onchange="toggleOrigenMlj()" />
+                            <span>Compra externa</span>
+                        </label>
+                    </div>
+                </div>
+                <div id="mlj-wrap-compra" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[11px] font-bold mb-1">Proveedor</label>
+                        <input type="text" name="proveedorCompra" list="datalist-proveedores-lotes" class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5" />
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold mb-1">Precio / Cerdo</label>
+                        <div class="flex gap-1">
+                            <input type="number" step="0.01" min="0" name="costoUnitario" value="0" class="w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5" />
+                            <select name="monedaCosto" class="rounded-lg border border-outline-variant bg-surface px-2 py-1.5 font-bold">
+                                <option value="NIO">C$</option>
+                                <option value="USD">$</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModal('modal-meter-lote-jaula')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Meter en Jaula</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Pesaje de Monitoreo del Lote -->
+<div id="modal-pesaje-lote" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl text-xs space-y-3">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3">
+            <div>
+                <h2 class="font-headline text-base font-extrabold">Registrar Pesaje de Lote</h2>
+                <p id="pl-subtitulo" class="text-[11px] text-on-surface-variant">Recalcula peso promedio, GMD e ICA reales en PostgreSQL.</p>
+            </div>
+            <button type="button" onclick="cerrarModal('modal-pesaje-lote')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form onsubmit="guardarPesajeLote(event)" class="space-y-3">
+            <input type="hidden" id="pl-lote-id" />
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Muestra (Cabezas pesadas)</label>
+                    <input type="number" id="pl-cab" min="1" required class="w-full h-9 px-3 rounded-xl border border-outline-variant font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Peso Promedio (kg) *</label>
+                    <input type="number" id="pl-peso-prom" step="0.01" min="0.5" required class="w-full h-9 px-3 rounded-xl border border-outline-variant font-bold" />
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Observaciones</label>
+                <input type="text" id="pl-obs" placeholder="Pesaje semanal de control..." class="w-full h-9 px-3 rounded-xl border border-outline-variant" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModal('modal-pesaje-lote')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Guardar Pesaje</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 @section Scripts {
     <script>
         function activarTabL(tab) {
@@ -894,8 +1097,59 @@
 
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
-                ['modal-nuevo-lote', 'modal-editar-lote', 'modal-galpon', 'modal-jaula'].forEach(cerrarModal);
+                ['modal-nuevo-lote', 'modal-editar-lote', 'modal-galpon', 'modal-jaula', 'modal-meter-lote-jaula'].forEach(cerrarModal);
             }
         });
+
+        function toggleOrigenNuevoLote() {
+            const esComp = document.getElementById('nl-orig-comp')?.checked;
+            document.getElementById('nl-wrap-compra')?.classList.toggle('hidden', !esComp);
+        }
+
+        function toggleOrigenMlj() {
+            const esComp = document.getElementById('mlj-orig-comp')?.checked;
+            document.getElementById('mlj-wrap-compra')?.classList.toggle('hidden', !esComp);
+        }
+
+        function abrirModalMeterLoteEnJaula(btn) {
+            const d = btn.dataset;
+            document.getElementById('mlj-lote-id').value = d.id || '';
+            document.getElementById('mlj-titulo').textContent = `Meter Lote ${d.codigo || ''} en Jaula`;
+            document.getElementById('mlj-subtitulo').textContent = `Lote con ${d.cabezas || '0'} cabezas activas.`;
+            document.getElementById('mlj-prefijo').value = d.codigo ? `${d.codigo}-` : '';
+            document.getElementById('modal-meter-lote-jaula').style.display = 'flex';
+        }
+
+        function abrirModalPesajeLote(loteId, codigo, cabezas, pesoProm) {
+            document.getElementById('pl-lote-id').value = loteId;
+            document.getElementById('pl-subtitulo').textContent = `Lote ${codigo} (${cabezas} cab. activas)`;
+            document.getElementById('pl-cab').value = Math.min(Math.max(1, cabezas || 10), 10);
+            document.getElementById('pl-peso-prom').value = pesoProm > 0 ? Number(pesoProm).toFixed(2) : '';
+            document.getElementById('pl-obs').value = '';
+            document.getElementById('modal-pesaje-lote').style.display = 'flex';
+        }
+
+        async function guardarPesajeLote(e) {
+            e.preventDefault();
+            const loteId = document.getElementById('pl-lote-id').value;
+            const cabezasPesadas = parseInt(document.getElementById('pl-cab').value || '1', 10) || 1;
+            const pesoPromedioKg = parseFloat(document.getElementById('pl-peso-prom').value || '0') || 0;
+            const observaciones = document.getElementById('pl-obs').value;
+            if (!loteId || pesoPromedioKg <= 0) return;
+            try {
+                const res = await fetch('/api/v1/pesajes', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ loteId, cabezasPesadas, pesoPromedioKg, observaciones })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Error registrando pesaje.');
+                cerrarModal('modal-pesaje-lote');
+                alert(data.message || 'Pesaje registrado.');
+                window.location.reload();
+            } catch (err) {
+                alert(err.message || 'No se pudo registrar el pesaje.');
+            }
+        }
     </script>
 }

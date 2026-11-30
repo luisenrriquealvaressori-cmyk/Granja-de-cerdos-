@@ -376,6 +376,13 @@ app.MapPost("/api/v1/cerdos", async (WEB.Services.CerdoInputModel input, WEB.Ser
               : Results.BadRequest(new { error = "Datos del cerdo inválidos" });
 }).RequireAuthorization(Policies.CerdosEditar);
 
+app.MapPost("/api/v1/cerdos/lote-jaula", async (WEB.Services.RegistroLoteCerdosJaulaInput input, WEB.Services.AgroPigDataService dataService) =>
+{
+    var res = await dataService.RegistrarVariosCerdosEnJaulaAsync(input);
+    return res.Ok ? Results.Ok(new { status = "success", message = res.Message, creados = res.Creados, rango = res.RangoCrotales })
+                  : Results.BadRequest(new { error = res.Message });
+}).RequireAuthorization(Policies.CerdosEditar);
+
 app.MapPut("/api/v1/cerdos/{id:guid}", async (Guid id, WEB.Services.CerdoInputModel input, WEB.Services.AgroPigDataService dataService) =>
 {
     input.Id = id;
@@ -397,11 +404,12 @@ app.MapGet("/api/v1/jaulas", async (string? etapa, WEB.Services.AgroPigDataServi
     return Results.Ok(jaulas);
 });
 
-app.MapGet("/api/v1/calculadora-zootecnica", (DateTime? fechaNacimiento, decimal? peso) =>
+app.MapGet("/api/v1/calculadora-zootecnica", async (DateTime? fechaNacimiento, decimal? peso, WEB.Services.AgroPigDataService dataService) =>
 {
     var fecha = fechaNacimiento ?? DateTime.Today.AddDays(-30);
     var p = peso ?? 12.0m;
-    var result = WEB.Services.AgroPigDataService.CalcularPlanZootecnico(fecha, p);
+    var protocolosDb = await dataService.GetProtocolosSanitariosCacheadosAsync();
+    var result = WEB.Services.AgroPigDataService.CalcularPlanZootecnico(fecha, p, protocolosDb);
     return Results.Ok(result);
 });
 
@@ -535,6 +543,79 @@ app.MapPost("/api/v1/bajas-mortalidad", async (
     return ok ? Results.Ok(new { status = "success", message = "Baja porcina registrada exitosamente" })
               : Results.BadRequest(new { error = "No se pudo asentar la baja" });
 }).RequireAuthorization(WEB.Security.Policies.CerdosBaja);
+
+// Traslado masivo entre jaulas
+app.MapPost("/api/v1/cerdos/trasladar", async (WEB.Services.TrasladoJaulaRequest req, WEB.Services.AgroPigDataService dataService) =>
+{
+    var res = await dataService.TrasladarCerdosJaulaAsync(req.CerdoIds, req.JaulaOrigenId, req.JaulaDestinoId, req.NuevaEtapa, req.Observaciones);
+    return res.Ok ? Results.Ok(new { status = "success", message = res.Message, movidos = res.Movidos })
+                  : Results.BadRequest(new { error = res.Message });
+}).RequireAuthorization(WEB.Security.Policies.CerdosEditar);
+
+// Pesajes de monitoreo en vivo
+app.MapPost("/api/v1/pesajes", async (WEB.Services.PesajeInputModel input, WEB.Services.AgroPigDataService dataService) =>
+{
+    var res = await dataService.RegistrarPesajeMonitoreoAsync(input);
+    return res.Ok ? Results.Ok(new { status = "success", message = res.Message, pesoPromedioKg = res.PesoPromedioKg, gmd = res.GmdCalculado })
+                  : Results.BadRequest(new { error = res.Message });
+}).RequireAuthorization(WEB.Security.Policies.CerdosEditar);
+
+// Recarga rápida de silos
+app.MapPost("/api/v1/silos/recargar", async (WEB.Services.RecargaSiloRequest req, WEB.Services.AgroPigDataService dataService) =>
+{
+    var res = await dataService.RegistrarRecargaSiloRapidaAsync(req.SiloId, req.SiloCodigo, req.CantidadKg, req.CostoTotalUsd, req.Proveedor, req.DocumentoRef, req.Observaciones);
+    return res.Ok ? Results.Ok(new { status = "success", message = res.Message, nuevoNivelKg = res.NuevoNivelKg })
+                  : Results.BadRequest(new { error = res.Message });
+}).RequireAuthorization(WEB.Security.Policies.KardexRegistrar);
+
+// Liquidaciones / Ventas de ganado porcino
+app.MapPost("/api/v1/ventas", async (WEB.Services.LiquidacionVentaInput input, WEB.Services.AgroPigDataService dataService) =>
+{
+    var res = await dataService.RegistrarLiquidacionVentaAsync(input);
+    return res.Ok ? Results.Ok(new { status = "success", message = res.Message })
+                  : Results.BadRequest(new { error = res.Message });
+}).RequireAuthorization(WEB.Security.Policies.PresupuestosGestionar);
+
+// Generación automática de tareas vacunales desde protocolos sanitarios
+app.MapPost("/api/v1/protocolos/generar-tareas", async (WEB.Services.AgroPigDataService dataService) =>
+{
+    var res = await dataService.SincronizarTareasVacunalesLotesAsync();
+    return res.Ok ? Results.Ok(new { status = "success", message = res.Message, creadas = res.Creadas })
+                  : Results.BadRequest(new { error = res.Message });
+}).RequireAuthorization(WEB.Security.Policies.TareasGestionar);
+
+// Sincronizar capacidad total de cada galpón con la suma real de sus jaulas
+app.MapPost("/api/v1/instalaciones/sincronizar-capacidades", async (WEB.Services.AgroPigDataService dataService) =>
+{
+    var res = await dataService.SincronizarCapacidadesGalponesDesdeJaulasAsync();
+    return res.Ok ? Results.Ok(new { status = "success", message = res.Message })
+                  : Results.BadRequest(new { error = res.Message });
+}).RequireAuthorization(WEB.Security.Policies.LotesGestionar);
+
+// Exportaciones CSV (compatibles con Excel)
+app.MapGet("/api/v1/export/gastos.csv", async (string? lote, WEB.Services.AgroPigDataService dataService) =>
+{
+    var bytes = await dataService.GenerarCsvGastosAsync(lote);
+    return Results.File(bytes, "text/csv; charset=utf-8", $"agropig_gastos_{DateTime.Today:yyyyMMdd}.csv");
+}).RequireAuthorization(WEB.Security.Policies.PresupuestosGestionar);
+
+app.MapGet("/api/v1/export/ventas.csv", async (string? lote, WEB.Services.AgroPigDataService dataService) =>
+{
+    var bytes = await dataService.GenerarCsvVentasAsync(lote);
+    return Results.File(bytes, "text/csv; charset=utf-8", $"agropig_ventas_{DateTime.Today:yyyyMMdd}.csv");
+}).RequireAuthorization(WEB.Security.Policies.PresupuestosGestionar);
+
+app.MapGet("/api/v1/export/cerdos.csv", async (string? etapa, WEB.Services.AgroPigDataService dataService) =>
+{
+    var bytes = await dataService.GenerarCsvCerdosAsync(etapa);
+    return Results.File(bytes, "text/csv; charset=utf-8", $"agropig_padron_cerdos_{DateTime.Today:yyyyMMdd}.csv");
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/export/inventario.csv", async (WEB.Services.AgroPigDataService dataService) =>
+{
+    var bytes = await dataService.GenerarCsvInventarioAsync();
+    return Results.File(bytes, "text/csv; charset=utf-8", $"agropig_inventario_{DateTime.Today:yyyyMMdd}.csv");
+}).RequireAuthorization();
 
 // ---------------------------------------------------------------------------
 // Inicialización de esquema (una sola vez al arrancar)
