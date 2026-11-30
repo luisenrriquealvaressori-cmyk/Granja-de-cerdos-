@@ -4690,7 +4690,7 @@ public partial class AgroPigDataService
             }
         }
 
-        // 8. Nuevas tareas programadas desde la app móvil
+        // 8. Nuevas tareas programadas desde la app móvil (únicas con fecha o repetitivas en rutinas_recurrentes_granja)
         if (batch.TareasNuevas != null)
         {
             foreach (var tn in batch.TareasNuevas)
@@ -4702,13 +4702,71 @@ public partial class AgroPigDataService
                     var granjaTarea = Guid.Parse("a0000000-0000-0000-0000-000000000001");
                     var tareaGuid = Guid.TryParse(tn.Id, out var parsedGuid) ? parsedGuid : Guid.NewGuid();
 
+                    DateTime fechaProg = DateTime.Today;
+                    if (!string.IsNullOrWhiteSpace(tn.FechaProgramadaIso) &&
+                        DateTime.TryParse(tn.FechaProgramadaIso.Trim(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal, out var parsedIso))
+                    {
+                        fechaProg = parsedIso.Date;
+                    }
+                    else if (tn.FechaProgramada.HasValue && tn.FechaProgramada.Value > 0)
+                    {
+                        fechaProg = FechaDeCliente(tn.FechaProgramada.Value).Date;
+                    }
+
+                    DateTime? fechaFin = null;
+                    if (tn.FechaFinMs.HasValue && tn.FechaFinMs.Value > 0)
+                    {
+                        fechaFin = FechaDeCliente(tn.FechaFinMs.Value).Date;
+                    }
+
+                    var asigNombre = string.IsNullOrWhiteSpace(tn.AsignadoA) ? (usuarioNombre ?? "Operario") : tn.AsignadoA.Trim();
+                    var asigRol = (tn.AsignadoARol ?? "").Trim();
+                    if (string.IsNullOrWhiteSpace(asigRol))
+                    {
+                        try
+                        {
+                            await using var cmdRol = new NpgsqlCommand(@"
+                                SELECT rol FROM usuarios_operadores
+                                WHERE activo = TRUE AND lower(nombre) = lower(@nom)
+                                LIMIT 1;", conn);
+                            cmdRol.Parameters.AddWithValue("nom", asigNombre);
+                            var resRol = (await cmdRol.ExecuteScalarAsync())?.ToString();
+                            asigRol = AppRoles.Normalizar(resRol) ?? (asigNombre.Equals("Ambos", StringComparison.OrdinalIgnoreCase) ? "Ambos" : "Operario");
+                        }
+                        catch { asigRol = "Operario"; }
+                    }
+
+                    if (tn.EsRecurrente)
+                    {
+                        var (okRut, msgRut) = await GuardarRutinaRecurrenteAsync(new RutinaRecurrenteInputModel
+                        {
+                            Titulo = tn.Titulo.Trim(),
+                            Descripcion = tn.Descripcion?.Trim(),
+                            TipoActividad = string.IsNullOrWhiteSpace(tn.TipoActividad) ? "Manejo" : tn.TipoActividad.Trim(),
+                            Prioridad = string.IsNullOrWhiteSpace(tn.Prioridad) ? "media" : tn.Prioridad.Trim().ToLowerInvariant(),
+                            Frecuencia = string.IsNullOrWhiteSpace(tn.Frecuencia) ? "diaria" : tn.Frecuencia.Trim().ToLowerInvariant(),
+                            DiasSemanaCsv = tn.DiasSemanaCsv,
+                            IntervaloDias = tn.IntervaloDias > 0 ? tn.IntervaloDias : 1,
+                            DiaMes = tn.DiaMes > 0 ? tn.DiaMes : fechaProg.Day,
+                            HoraProgramada = string.IsNullOrWhiteSpace(tn.HoraProgramada) ? "08:00" : tn.HoraProgramada.Trim(),
+                            GalponNombre = tn.GalponEtapa?.Trim(),
+                            LoteCodigo = tn.LoteCodigo?.Trim(),
+                            AsignadoANombre = asigNombre,
+                            AsignadoARol = asigRol,
+                            FechaInicio = fechaProg,
+                            FechaFin = fechaFin,
+                            Activa = true
+                        });
+                        return okRut ? null : msgRut;
+                    }
+
                     await using var cmdTn = new NpgsqlCommand(@"
                         INSERT INTO tareas_actividades_granja (
                             id, granja_id, titulo, descripcion, tipo_actividad, prioridad, estado,
-                            fecha_programada, hora_programada, galpon_nombre, lote_codigo, asignado_a_nombre, observaciones
+                            fecha_programada, hora_programada, galpon_nombre, lote_codigo, asignado_a_nombre, asignado_a_rol, observaciones
                         ) VALUES (
                             @id, @granja, @titulo, @desc, @tipo, @prio, @estado,
-                            CURRENT_DATE, @hora, @galpon, @lote, @asig, @obs
+                            @fecha, @hora, @galpon, @lote, @asig, @asigRol, @obs
                         ) ON CONFLICT (id) DO NOTHING;", conn);
                     cmdTn.Parameters.AddWithValue("id", tareaGuid);
                     cmdTn.Parameters.AddWithValue("granja", granjaTarea);
@@ -4717,10 +4775,12 @@ public partial class AgroPigDataService
                     cmdTn.Parameters.AddWithValue("tipo", string.IsNullOrWhiteSpace(tn.TipoActividad) ? "Manejo" : tn.TipoActividad.Trim());
                     cmdTn.Parameters.AddWithValue("prio", string.IsNullOrWhiteSpace(tn.Prioridad) ? "Media" : tn.Prioridad.Trim());
                     cmdTn.Parameters.AddWithValue("estado", tn.Completada ? "completada" : "pendiente");
+                    cmdTn.Parameters.AddWithValue("fecha", fechaProg);
                     cmdTn.Parameters.AddWithValue("hora", string.IsNullOrWhiteSpace(tn.HoraProgramada) ? "08:00" : tn.HoraProgramada.Trim());
                     cmdTn.Parameters.AddWithValue("galpon", string.IsNullOrWhiteSpace(tn.GalponEtapa) ? (object)DBNull.Value : tn.GalponEtapa.Trim());
                     cmdTn.Parameters.AddWithValue("lote", string.IsNullOrWhiteSpace(tn.LoteCodigo) ? (object)DBNull.Value : tn.LoteCodigo.Trim());
-                    cmdTn.Parameters.AddWithValue("asig", string.IsNullOrWhiteSpace(tn.AsignadoA) ? (object?)usuarioNombre ?? DBNull.Value : tn.AsignadoA.Trim());
+                    cmdTn.Parameters.AddWithValue("asig", asigNombre);
+                    cmdTn.Parameters.AddWithValue("asigRol", asigRol);
                     cmdTn.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(tn.Observaciones) ? (object)DBNull.Value : tn.Observaciones.Trim());
                     await cmdTn.ExecuteNonQueryAsync();
                     return null;
@@ -4853,6 +4913,22 @@ public partial class AgroPigDataService
             }
         }
 
+        // 14. Pausar o reactivar rutinas repetitivas desde la app móvil (Solo Admin / Veterinario)
+        if (batch.RutinasEstado != null)
+        {
+            foreach (var re in batch.RutinasEstado)
+            {
+                var syncId = string.IsNullOrWhiteSpace(re.SyncId) ? re.Id : re.SyncId;
+                await ProcesarAsync(syncId, "RUTINA_ESTADO", re, async () =>
+                {
+                    if (!puedeVet) return "Acceso denegado: solo el Veterinario o Administrador puede pausar o reactivar rutinas repetitivas.";
+                    if (!Guid.TryParse(re.Id, out var rid)) return "Identificador de rutina repetitiva no válido.";
+                    var (ok, msg) = await ToggleRutinaRecurrenteAsync(rid, re.Activa);
+                    return ok ? null : msg;
+                });
+            }
+        }
+
         if (savedIds.Count > 0)
             InvalidarCachesOperativos();
 
@@ -4904,30 +4980,38 @@ public partial class AgroPigDataService
                 cat.Cerdas.Add(new MovilCerda(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4)));
         }
 
-        async Task LeerInsumosAsync(string[] categorias, List<MovilInsumo> destino)
+        async Task LeerInsumosFiltroAsync(string filtroSql, List<MovilInsumo> destino)
         {
-            await using var cmd = new NpgsqlCommand(@"
+            await using var cmd = new NpgsqlCommand($@"
                 SELECT i.nombre, i.unidad_medida, i.stock_actual
                 FROM insumos_catalogo i
                 JOIN categorias_insumos c ON c.id = i.categoria_id
-                WHERE i.activo = TRUE AND c.codigo = ANY(@cats)
+                WHERE i.activo = TRUE AND ({filtroSql})
                 ORDER BY i.nombre;", conn);
-            cmd.Parameters.AddWithValue("cats", categorias);
             await using var r = await cmd.ExecuteReaderAsync();
             while (await r.ReadAsync())
                 destino.Add(new MovilInsumo(r.GetString(0), r.GetString(1), r.GetDecimal(2)));
         }
         if (esAdmin || esVet)
-            await LeerInsumosAsync(new[] { "MED" }, cat.Medicamentos);
-        await LeerInsumosAsync(new[] { "ALIM", "PRE" }, cat.Alimentos);
+        {
+            await LeerInsumosFiltroAsync(
+                "c.codigo IN ('MED', 'VAC', 'BIOL', 'FARM', 'VITA') OR c.nombre ILIKE '%medic%' OR c.nombre ILIKE '%vacun%' OR c.nombre ILIKE '%antibiot%' OR c.nombre ILIKE '%vitamin%' OR c.nombre ILIKE '%biolog%'",
+                cat.Medicamentos);
+        }
+        await LeerInsumosFiltroAsync(
+            "c.codigo IN ('ALIM', 'PRE', 'CONC', 'SUPL') OR c.nombre ILIKE '%alimento%' OR c.nombre ILIKE '%concentrado%' OR c.nombre ILIKE '%premezcla%' OR c.nombre ILIKE '%suplement%'",
+            cat.Alimentos);
 
-        // Detalle de insumos filtrado por rol (Operario: sin MED ni costos; Vet: con MED sin costos; Admin: completo)
+        // Detalle de insumos dinámico por rol (incluye cualquier categoría creada en Web; Operario excluye fármacos/vacunas y todos salvo Admin con costo=0)
         try
         {
-            var catSqlFilter = esOp ? " AND c.codigo IN ('ALIM', 'PRE', 'BIO') " : "";
+            var catSqlFilter = esOp
+                ? " AND c.codigo NOT IN ('MED', 'VAC', 'BIOL', 'FARM') AND c.nombre NOT ILIKE '%medic%' AND c.nombre NOT ILIKE '%vacun%' AND c.nombre NOT ILIKE '%antibiot%' AND c.nombre NOT ILIKE '%farmac%' "
+                : "";
             await using var cmdInsDet = new NpgsqlCommand($@"
                 SELECT i.id::text, i.codigo_sku, i.nombre, c.codigo, i.unidad_medida,
-                       i.stock_actual, i.stock_minimo_seguridad, i.costo_unitario_promedio_usd, COALESCE(s.codigo, '')
+                       i.stock_actual, i.stock_minimo_seguridad, i.costo_unitario_promedio_usd, COALESCE(s.codigo, ''),
+                       c.nombre, COALESCE(i.descripcion, '')
                 FROM insumos_catalogo i
                 JOIN categorias_insumos c ON c.id = i.categoria_id
                 LEFT JOIN silos_depositos s ON s.id = i.silo_deposito_id
@@ -4938,8 +5022,26 @@ public partial class AgroPigDataService
             {
                 cat.InsumosDetalle.Add(new CatalogoInsumoDetalleDto(
                     rDet.GetString(0), rDet.GetString(1), rDet.GetString(2), rDet.GetString(3), rDet.GetString(4),
-                    rDet.GetDecimal(5), rDet.GetDecimal(6), esAdmin ? rDet.GetDecimal(7) : 0m, rDet.GetString(8)));
+                    rDet.GetDecimal(5), rDet.GetDecimal(6), esAdmin ? rDet.GetDecimal(7) : 0m, rDet.GetString(8),
+                    rDet.GetString(9), rDet.GetString(10)));
             }
+        }
+        catch { /* Resiliente */ }
+
+        // Categorías de insumos activas filtradas según rol (para agrupar dinámicamente lo creado por Admin en Web)
+        try
+        {
+            var catMasterFilter = esOp
+                ? " WHERE codigo NOT IN ('MED', 'VAC', 'BIOL', 'FARM') AND nombre NOT ILIKE '%medic%' AND nombre NOT ILIKE '%vacun%' AND nombre NOT ILIKE '%antibiot%' AND nombre NOT ILIKE '%farmac%' "
+                : "";
+            await using var cmdCat = new NpgsqlCommand($@"
+                SELECT codigo, nombre, COALESCE(descripcion, '')
+                FROM categorias_insumos
+                {catMasterFilter}
+                ORDER BY nombre;", conn);
+            await using var rCat = await cmdCat.ExecuteReaderAsync();
+            while (await rCat.ReadAsync())
+                cat.CategoriasInsumo.Add(new CatalogoCategoriaInsumoMovilDto(rCat.GetString(0), rCat.GetString(1), rCat.GetString(2)));
         }
         catch { /* Resiliente */ }
 
@@ -5028,23 +5130,27 @@ public partial class AgroPigDataService
         }
         catch { /* Resiliente */ }
 
-        // 5. Tareas y Actividades Programadas filtradas por rol (de hoy y próximos 5 días)
+        // 5. Tareas y Actividades Programadas filtradas por rol (ventana móvil de 30 días + frecuencia)
         try
         {
-            await MaterializarRutinasEnRangoAsync(conn, DateTime.Today.AddDays(-1), DateTime.Today.AddDays(5));
+            await MaterializarRutinasEnRangoAsync(conn, DateTime.Today.AddDays(-3), DateTime.Today.AddDays(30));
             var tareaRoleSql = esOp
-                ? " AND (COALESCE(asignado_a_rol, '') IN ('Operario', 'operario_galpon', 'Ambos', '') OR (@uPat <> '' AND asignado_a_nombre ILIKE @uPat)) "
+                ? " AND (COALESCE(t.asignado_a_rol, '') IN ('Operario', 'operario_galpon', 'Ambos', '') OR (@uPat <> '' AND t.asignado_a_nombre ILIKE @uPat)) "
                 : (esVet
-                    ? " AND (COALESCE(asignado_a_rol, '') IN ('Veterinario', 'director_veterinario', 'Ambos', '') OR (@uPat <> '' AND asignado_a_nombre ILIKE @uPat)) "
+                    ? " AND (COALESCE(t.asignado_a_rol, '') IN ('Veterinario', 'director_veterinario', 'Ambos', '') OR (@uPat <> '' AND t.asignado_a_nombre ILIKE @uPat)) "
                     : "");
             await using var cmdTareas = new NpgsqlCommand($@"
-                SELECT id::text, titulo, COALESCE(descripcion, ''), prioridad, tipo_actividad, estado, 
-                       fecha_programada::text, hora_programada, COALESCE(galpon_nombre, ''), COALESCE(lote_codigo, ''), COALESCE(asignado_a_nombre, ''),
-                       (rutina_id IS NOT NULL) AS es_recurrente
-                FROM tareas_actividades_granja
-                WHERE fecha_programada BETWEEN CURRENT_DATE - INTERVAL '1 day' AND CURRENT_DATE + INTERVAL '5 days'
+                SELECT t.id::text, t.titulo, COALESCE(t.descripcion, ''), t.prioridad, t.tipo_actividad, t.estado,
+                       t.fecha_programada::text, t.hora_programada, COALESCE(t.galpon_nombre, ''), COALESCE(t.lote_codigo, ''), COALESCE(t.asignado_a_nombre, ''),
+                       (t.rutina_id IS NOT NULL) AS es_recurrente,
+                       COALESCE(rr.frecuencia, CASE WHEN t.rutina_id IS NOT NULL THEN 'diaria' ELSE 'unica' END),
+                       COALESCE(t.rutina_id::text, ''),
+                       COALESCE(t.asignado_a_rol, '')
+                FROM tareas_actividades_granja t
+                LEFT JOIN rutinas_recurrentes_granja rr ON rr.id = t.rutina_id
+                WHERE t.fecha_programada BETWEEN CURRENT_DATE - INTERVAL '3 days' AND CURRENT_DATE + INTERVAL '30 days'
                 {tareaRoleSql}
-                ORDER BY fecha_programada ASC, hora_programada ASC;", conn);
+                ORDER BY t.fecha_programada ASC, t.hora_programada ASC;", conn);
             if (esOp || esVet)
                 cmdTareas.Parameters.AddWithValue("uPat", string.IsNullOrWhiteSpace(usuarioNom) ? "" : $"%{usuarioNom}%");
             await using var rTareas = await cmdTareas.ExecuteReaderAsync();
@@ -5053,7 +5159,38 @@ public partial class AgroPigDataService
                 cat.Tareas.Add(new MovilTarea(
                     rTareas.GetString(0), rTareas.GetString(1), rTareas.GetString(2), rTareas.GetString(3), rTareas.GetString(4),
                     rTareas.GetString(5), rTareas.GetString(6), rTareas.GetString(7), rTareas.GetString(8), rTareas.GetString(9), rTareas.GetString(10),
-                    rTareas.GetBoolean(11)
+                    rTareas.GetBoolean(11), rTareas.GetString(12), rTareas.GetString(13), rTareas.GetString(14)
+                ));
+            }
+        }
+        catch { /* Resiliente */ }
+
+        // 5b. Rutinas Repetitivas configuradas por el Administrador (visibles por rol)
+        try
+        {
+            var rutRoleSql = esOp
+                ? " WHERE activa = TRUE AND (COALESCE(asignado_a_rol, '') IN ('Operario', 'operario_galpon', 'Ambos', '') OR (@uPat <> '' AND asignado_a_nombre ILIKE @uPat)) "
+                : (esVet
+                    ? " WHERE COALESCE(asignado_a_rol, '') IN ('Veterinario', 'director_veterinario', 'Ambos', '') OR (@uPat <> '' AND asignado_a_nombre ILIKE @uPat) "
+                    : "");
+            await using var cmdRut = new NpgsqlCommand($@"
+                SELECT id::text, titulo, COALESCE(descripcion, ''), tipo_actividad, prioridad,
+                       frecuencia, COALESCE(dias_semana_csv, ''), intervalo_dias, dia_mes, hora_programada,
+                       COALESCE(galpon_nombre, ''), COALESCE(lote_codigo, ''), COALESCE(asignado_a_nombre, ''),
+                       COALESCE(asignado_a_rol, ''), fecha_inicio::text, COALESCE(fecha_fin::text, ''), activa
+                FROM rutinas_recurrentes_granja
+                {rutRoleSql}
+                ORDER BY activa DESC, hora_programada ASC, titulo ASC;", conn);
+            if (esOp || esVet)
+                cmdRut.Parameters.AddWithValue("uPat", string.IsNullOrWhiteSpace(usuarioNom) ? "" : $"%{usuarioNom}%");
+            await using var rRut = await cmdRut.ExecuteReaderAsync();
+            while (await rRut.ReadAsync())
+            {
+                cat.RutinasRecurrentes.Add(new MovilRutinaRecurrenteDto(
+                    rRut.GetString(0), rRut.GetString(1), rRut.GetString(2), rRut.GetString(3), rRut.GetString(4),
+                    rRut.GetString(5), rRut.GetString(6), rRut.GetInt32(7), rRut.GetInt32(8), rRut.GetString(9),
+                    rRut.GetString(10), rRut.GetString(11), rRut.GetString(12), rRut.GetString(13),
+                    rRut.GetString(14), rRut.GetString(15), rRut.GetBoolean(16)
                 ));
             }
         }
@@ -5206,9 +5343,9 @@ public partial class AgroPigDataService
             AppRoles.Administrador => new PreferenciasUiUsuarioDto
             {
                 RolBase = AppRoles.Administrador,
-                ModulosVisibles = new() { "ACCIONES_RAPIDAS", "TAREAS_HOY", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO", "RESUMEN_FINANCIERO" },
-                AccionesRapidas = new() { "FEED_SUPPLY", "REPRODUCTIVE_EVENT", "TREATMENT", "FIELD_OPERATIONS" },
-                NavInferior = new() { "DASHBOARD", "FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE" },
+                ModulosVisibles = new() { "ACCIONES_RAPIDAS", "BODEGA_INSUMOS", "TAREAS_HOY", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO", "RESUMEN_FINANCIERO" },
+                AccionesRapidas = new() { "FIELD_OPERATIONS", "INVENTORY", "FEED_SUPPLY", "TASKS_SCHEDULE" },
+                NavInferior = new() { "DASHBOARD", "INVENTORY", "FIELD_OPERATIONS", "TASKS_SCHEDULE" },
                 GalponPredeterminado = "",
                 TurnoPredeterminado = "TUR-COMP",
                 MonedaPreferida = "NIO",
@@ -5217,8 +5354,8 @@ public partial class AgroPigDataService
             AppRoles.Veterinario => new PreferenciasUiUsuarioDto
             {
                 RolBase = AppRoles.Veterinario,
-                ModulosVisibles = new() { "ACCIONES_RAPIDAS", "TAREAS_HOY", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO" },
-                AccionesRapidas = new() { "TREATMENT", "REPRODUCTIVE_EVENT", "MORTALITY", "TASKS_SCHEDULE" },
+                ModulosVisibles = new() { "ACCIONES_RAPIDAS", "TAREAS_HOY", "BODEGA_INSUMOS", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO" },
+                AccionesRapidas = new() { "TREATMENT", "REPRODUCTIVE_EVENT", "INVENTORY", "MORTALITY" },
                 NavInferior = new() { "DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE" },
                 GalponPredeterminado = "GALP-01",
                 TurnoPredeterminado = "TUR-COMP",
@@ -5228,9 +5365,9 @@ public partial class AgroPigDataService
             _ => new PreferenciasUiUsuarioDto
             {
                 RolBase = AppRoles.Operario,
-                ModulosVisibles = new() { "ACCIONES_RAPIDAS", "TAREAS_HOY", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO" },
-                AccionesRapidas = new() { "FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "ANIMALS" },
-                NavInferior = new() { "DASHBOARD", "FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE" },
+                ModulosVisibles = new() { "ACCIONES_RAPIDAS", "TAREAS_HOY", "SILOS_NIVEL", "BODEGA_INSUMOS", "METRICAS_VIVO", "BUSCADOR_CAMPO" },
+                AccionesRapidas = new() { "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "FIELD_OPERATIONS" },
+                NavInferior = new() { "DASHBOARD", "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY" },
                 GalponPredeterminado = "",
                 TurnoPredeterminado = "TUR-MAN",
                 MonedaPreferida = "NIO",
@@ -5245,21 +5382,21 @@ public partial class AgroPigDataService
         var def = BuildDefaultUiPreferences(rol);
 
         var allowedModulos = rol == AppRoles.Administrador
-            ? new HashSet<string> { "ACCIONES_RAPIDAS", "TAREAS_HOY", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO", "RESUMEN_FINANCIERO" }
-            : new HashSet<string> { "ACCIONES_RAPIDAS", "TAREAS_HOY", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO" };
+            ? new HashSet<string> { "ACCIONES_RAPIDAS", "BODEGA_INSUMOS", "TAREAS_HOY", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO", "RESUMEN_FINANCIERO" }
+            : new HashSet<string> { "ACCIONES_RAPIDAS", "BODEGA_INSUMOS", "TAREAS_HOY", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO" };
 
         var allowedActions = rol switch
         {
-            AppRoles.Administrador => new HashSet<string> { "FEED_SUPPLY", "REPRODUCTIVE_EVENT", "TREATMENT", "FIELD_OPERATIONS", "ANIMALS", "TASKS_SCHEDULE", "MORTALITY" },
-            AppRoles.Veterinario => new HashSet<string> { "TREATMENT", "REPRODUCTIVE_EVENT", "MORTALITY", "TASKS_SCHEDULE", "ANIMALS", "FIELD_OPERATIONS" },
-            _ => new HashSet<string> { "FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "ANIMALS" }
+            AppRoles.Administrador => new HashSet<string> { "FEED_SUPPLY", "REPRODUCTIVE_EVENT", "TREATMENT", "FIELD_OPERATIONS", "INVENTORY", "ANIMALS", "TASKS_SCHEDULE", "MORTALITY" },
+            AppRoles.Veterinario => new HashSet<string> { "TREATMENT", "REPRODUCTIVE_EVENT", "INVENTORY", "MORTALITY", "TASKS_SCHEDULE", "ANIMALS", "FIELD_OPERATIONS" },
+            _ => new HashSet<string> { "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "FIELD_OPERATIONS", "ANIMALS" }
         };
 
         var allowedNav = rol switch
         {
-            AppRoles.Administrador => new HashSet<string> { "DASHBOARD", "FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "REPRODUCTIVE_EVENT" },
-            AppRoles.Veterinario => new HashSet<string> { "DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE", "ANIMALS", "MORTALITY" },
-            _ => new HashSet<string> { "DASHBOARD", "FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "ANIMALS" }
+            AppRoles.Administrador => new HashSet<string> { "DASHBOARD", "INVENTORY", "FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "REPRODUCTIVE_EVENT" },
+            AppRoles.Veterinario => new HashSet<string> { "DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE", "INVENTORY", "ANIMALS", "MORTALITY" },
+            _ => new HashSet<string> { "DASHBOARD", "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "FIELD_OPERATIONS", "ANIMALS" }
         };
 
         var modulos = (input.ModulosVisibles ?? new()).Where(allowedModulos.Contains).Distinct().ToList();
@@ -8161,6 +8298,21 @@ public class SyncBatchRequest
 
     [System.Text.Json.Serialization.JsonPropertyName("ventasCampo")]
     public List<SyncVentaCampoDto> VentasCampo { get; set; } = new();
+
+    [System.Text.Json.Serialization.JsonPropertyName("rutinasEstado")]
+    public List<SyncRutinaEstadoDto> RutinasEstado { get; set; } = new();
+}
+
+public class SyncRutinaEstadoDto
+{
+    [System.Text.Json.Serialization.JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [System.Text.Json.Serialization.JsonPropertyName("activa")]
+    public bool Activa { get; set; } = true;
+
+    [System.Text.Json.Serialization.JsonPropertyName("syncId")]
+    public string SyncId { get; set; } = "";
 }
 
 public class SyncTareaNuevaDto
@@ -8189,14 +8341,41 @@ public class SyncTareaNuevaDto
     [System.Text.Json.Serialization.JsonPropertyName("completada")]
     public bool Completada { get; set; }
 
+    [System.Text.Json.Serialization.JsonPropertyName("fechaProgramada")]
+    public long? FechaProgramada { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("fechaProgramadaIso")]
+    public string? FechaProgramadaIso { get; set; }
+
     [System.Text.Json.Serialization.JsonPropertyName("horaProgramada")]
     public string HoraProgramada { get; set; } = "08:00";
 
     [System.Text.Json.Serialization.JsonPropertyName("asignadoA")]
     public string AsignadoA { get; set; } = "";
 
+    [System.Text.Json.Serialization.JsonPropertyName("asignadoARol")]
+    public string? AsignadoARol { get; set; }
+
     [System.Text.Json.Serialization.JsonPropertyName("observaciones")]
     public string Observaciones { get; set; } = "";
+
+    [System.Text.Json.Serialization.JsonPropertyName("esRecurrente")]
+    public bool EsRecurrente { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("frecuencia")]
+    public string? Frecuencia { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("diasSemanaCsv")]
+    public string? DiasSemanaCsv { get; set; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("intervaloDias")]
+    public int IntervaloDias { get; set; } = 1;
+
+    [System.Text.Json.Serialization.JsonPropertyName("diaMes")]
+    public int DiaMes { get; set; } = 0;
+
+    [System.Text.Json.Serialization.JsonPropertyName("fechaFinMs")]
+    public long? FechaFinMs { get; set; }
 }
 
 public class SyncCerdoDto
@@ -8526,14 +8705,16 @@ public record MovilCerda(string Caravana, string Estado, string Jaula, string Ga
 public record MovilVerraco(string Codigo, string Nombre);
 public record MovilInsumo(string Nombre, string Unidad, decimal Stock);
 public record MovilLote(string Codigo, string Galpon, string Etapa, int Animales);
-public record MovilTarea(string Id, string Titulo, string Descripcion, string Prioridad, string TipoActividad, string Estado, string FechaProgramada, string HoraProgramada, string Galpon, string Lote, string AsignadoA, bool EsRecurrente = false);
+public record MovilTarea(string Id, string Titulo, string Descripcion, string Prioridad, string TipoActividad, string Estado, string FechaProgramada, string HoraProgramada, string Galpon, string Lote, string AsignadoA, bool EsRecurrente = false, string Frecuencia = "unica", string RutinaId = "", string AsignadoARol = "");
 public record MovilNotificacion(string Id, string Titulo, string Mensaje, string Tipo, string Severidad, long FechaHora, bool Leida);
 public record MovilSilo(string Codigo, string Nombre, decimal CapacidadKg, decimal NivelActualKg, decimal PctOcupacion, string Insumo, int DiasAutonomia);
 
 public record CatalogoGalponMovilDto(string Codigo, string Nombre, string TipoSistema, int Capacidad, decimal TemperaturaC, decimal HumedadPct);
 public record CatalogoJaulaMovilDto(string Codigo, string Nombre, string GalponCodigo, string GalponNombre, string EtapaZootecnica, int CapacidadMaxima, int OcupacionActual);
 public record CatalogoCerdoMovilDto(string Id, string Crotal, string Rfid, string Sexo, long FechaNacimientoMs, decimal PesoKg, string Etapa, string Jaula, string Galpon, string Raza, string EstatusSanitario, string Observaciones);
-public record CatalogoInsumoDetalleDto(string Id, string Sku, string Nombre, string CategoriaCodigo, string UnidadMedida, decimal StockActual, decimal StockMinimo, decimal CostoUnitarioUsd, string SiloCodigo);
+public record CatalogoInsumoDetalleDto(string Id, string Sku, string Nombre, string CategoriaCodigo, string UnidadMedida, decimal StockActual, decimal StockMinimo, decimal CostoUnitarioUsd, string SiloCodigo, string CategoriaNombre = "", string Descripcion = "");
+public record CatalogoCategoriaInsumoMovilDto(string Codigo, string Nombre, string Descripcion);
+public record MovilRutinaRecurrenteDto(string Id, string Titulo, string Descripcion, string TipoActividad, string Prioridad, string Frecuencia, string DiasSemanaCsv, int IntervaloDias, int DiaMes, string HoraProgramada, string Galpon, string Lote, string AsignadoA, string AsignadoARol, string FechaInicio, string FechaFin, bool Activa);
 public record CatalogoLaborMovilDto(string Codigo, string Nombre, string TipoRegistro, string Categoria, string EtapaSugerida, string GalponSugerido, string DuracionSugerida, decimal TarifaReferenciaNio, string CentroCostoCodigo, string RolSugerido, bool RequiereInsumo);
 public record CatalogoHorarioMovilDto(string Codigo, string Nombre, string TipoHorario, string HoraInicio, string HoraFin, string CategoriaActividad, string EtapaAplicable, string RolResponsable, string PrioridadDefault, string Descripcion);
 public record CatalogoOperarioMovilDto(string Id, string NombreUsuario, string Nombre, string Rol, string Matricula);
@@ -8591,6 +8772,8 @@ public class MovilCatalogo
     public List<CatalogoJaulaMovilDto> Jaulas { get; set; } = new();
     public List<CatalogoCerdoMovilDto> CerdosIndividuales { get; set; } = new();
     public List<CatalogoInsumoDetalleDto> InsumosDetalle { get; set; } = new();
+    public List<CatalogoCategoriaInsumoMovilDto> CategoriasInsumo { get; set; } = new();
+    public List<MovilRutinaRecurrenteDto> RutinasRecurrentes { get; set; } = new();
     public List<CatalogoLaborMovilDto> Labores { get; set; } = new();
     public List<CatalogoHorarioMovilDto> Horarios { get; set; } = new();
     public List<CatalogoOperarioMovilDto> Operarios { get; set; } = new();

@@ -865,6 +865,15 @@ fun FieldBottomNavBar(
         "REPRODUCTIVE_EVENT", "partos" -> FieldNavTab("partos", "Partos", Icons.Default.ChildCare)
         "ANIMALS", "animales" -> FieldNavTab("animales", "Cerdos", Icons.Default.Pets)
         "MORTALITY", "bajas" -> FieldNavTab("bajas", "Bajas", Icons.Default.ReportProblem)
+        "INVENTORY", "inventario" -> FieldNavTab(
+            id = "inventario",
+            label = when (role) {
+                UserRole.OPERARIO -> "Bodega"
+                UserRole.VETERINARIO -> "Vademécum"
+                UserRole.ADMINISTRADOR -> "Inventario"
+            },
+            icon = Icons.Default.Inventory2
+        )
         else -> FieldNavTab("inicio", "Inicio", Icons.Default.Dashboard)
     }
 

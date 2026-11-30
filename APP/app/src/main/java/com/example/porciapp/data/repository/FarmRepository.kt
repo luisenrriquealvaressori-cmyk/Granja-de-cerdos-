@@ -58,6 +58,27 @@ class FarmRepository(private val context: Context) {
         return cal.timeInMillis
     }
 
+    private fun parseServerDateToLocalMidnight(raw: String?): Long {
+        val clean = raw?.trim().orEmpty().take(10)
+        if (clean.length == 10) {
+            try {
+                val parts = clean.split("-")
+                if (parts.size == 3) {
+                    val cal = Calendar.getInstance()
+                    cal.set(Calendar.YEAR, parts[0].toInt())
+                    cal.set(Calendar.MONTH, parts[1].toInt() - 1)
+                    cal.set(Calendar.DAY_OF_MONTH, parts[2].toInt())
+                    cal.set(Calendar.HOUR_OF_DAY, 0)
+                    cal.set(Calendar.MINUTE, 0)
+                    cal.set(Calendar.SECOND, 0)
+                    cal.set(Calendar.MILLISECOND, 0)
+                    return cal.timeInMillis
+                }
+            } catch (_: Exception) {}
+        }
+        return getStartOfDayMillis()
+    }
+
     // Flujos observables para la UI
     val pendingSyncCount: Flow<Int> = syncQueueDao.getPendingCountFlow()
     val failedSyncItems: Flow<List<SyncQueueEntity>> = syncQueueDao.getFailedFlow()
@@ -298,17 +319,69 @@ class FarmRepository(private val context: Context) {
 
     suspend fun scheduleTask(tarea: TareaEntity): String {
         tareaDao.insert(tarea)
+        val cal = Calendar.getInstance().apply { timeInMillis = tarea.fechaProgramada }
+        val isoDate = String.format(
+            java.util.Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+        val payload = JsonObject().apply {
+            addProperty("id", tarea.id)
+            addProperty("titulo", tarea.titulo)
+            addProperty("descripcion", tarea.descripcion)
+            addProperty("prioridad", tarea.prioridad)
+            addProperty("tipoActividad", tarea.tipoActividad)
+            addProperty("galponEtapa", tarea.galponEtapa)
+            if (!tarea.loteCodigo.isNullOrBlank()) addProperty("loteCodigo", tarea.loteCodigo)
+            addProperty("completada", tarea.completada)
+            addProperty("fechaProgramada", tarea.fechaProgramada)
+            addProperty("fechaProgramadaIso", isoDate)
+            addProperty("horaProgramada", tarea.horaProgramada)
+            addProperty("asignadoA", tarea.asignadoA)
+            if (tarea.asignadoARol.isNotBlank()) addProperty("asignadoARol", tarea.asignadoARol)
+            addProperty("observaciones", tarea.observaciones)
+            addProperty("esRecurrente", tarea.esRecurrente)
+            addProperty("frecuencia", tarea.frecuencia)
+            if (tarea.diasSemanaCsv.isNotBlank()) addProperty("diasSemanaCsv", tarea.diasSemanaCsv)
+            addProperty("intervaloDias", tarea.intervaloDias.coerceAtLeast(1))
+            addProperty("diaMes", cal.get(Calendar.DAY_OF_MONTH))
+            if (tarea.fechaFinMs > 0L) addProperty("fechaFinMs", tarea.fechaFinMs)
+        }
         val queueItem = SyncQueueEntity(
             id = UUID.randomUUID().toString(),
             recordId = tarea.id,
             entityType = "TAREA",
             operation = SyncOperation.CREATE,
-            payloadJson = gson.toJson(tarea),
+            payloadJson = gson.toJson(payload),
             timestamp = System.currentTimeMillis(),
             status = SyncStatus.PENDING
         )
         syncQueueDao.insert(queueItem)
         return tarea.id
+    }
+
+    suspend fun toggleRutinaRecurrente(rutinaId: String, activa: Boolean) {
+        if (rutinaId.isBlank()) return
+        catalogStore.updateRutinaActivaLocal(rutinaId, activa)
+        val queueId = UUID.randomUUID().toString()
+        val payload = JsonObject().apply {
+            addProperty("id", rutinaId)
+            addProperty("activa", activa)
+            addProperty("syncId", queueId)
+        }
+        syncQueueDao.insert(
+            SyncQueueEntity(
+                id = queueId,
+                recordId = rutinaId,
+                entityType = "RUTINA_ESTADO",
+                operation = SyncOperation.UPDATE,
+                payloadJson = gson.toJson(payload),
+                timestamp = System.currentTimeMillis(),
+                status = SyncStatus.PENDING
+            )
+        )
     }
 
     suspend fun marcarNotificacionLeida(id: String) {
@@ -681,10 +754,14 @@ class FarmRepository(private val context: Context) {
                             galponEtapa = t.galpon,
                             loteCodigo = t.lote.ifBlank { null },
                             completada = t.estado.equals("completada", ignoreCase = true),
+                            fechaProgramada = parseServerDateToLocalMidnight(t.fechaProgramada),
                             horaProgramada = t.horaProgramada.ifBlank { "08:00" },
                             asignadoA = t.asignadoA.ifBlank { "Operario" },
                             sincronizado = true,
-                            esRecurrente = t.esRecurrente
+                            esRecurrente = t.esRecurrente,
+                            frecuencia = t.frecuencia.ifBlank { if (t.esRecurrente) "diaria" else "unica" },
+                            rutinaId = t.rutinaId,
+                            asignadoARol = t.asignadoARol
                         )
                     }
                 if (tareas.isNotEmpty()) {
@@ -703,7 +780,7 @@ class FarmRepository(private val context: Context) {
                 CatJaulaEntity(it.codigo, it.nombre, it.galponCodigo, it.galponNombre, it.etapaZootecnica, it.capacidadMaxima, it.ocupacionActual)
             }
             val insumoEntities = cat.insumosDetalle.map {
-                CatInsumoEntity(it.sku, it.id, it.nombre, it.categoriaCodigo, it.unidadMedida, it.stockActual, it.stockMinimo, it.costoUnitarioUsd, it.siloCodigo)
+                CatInsumoEntity(it.sku, it.id, it.nombre, it.categoriaCodigo, it.unidadMedida, it.stockActual, it.stockMinimo, it.costoUnitarioUsd, it.siloCodigo, it.categoriaNombre, it.descripcion)
             }
             val laborEntities = cat.labores.map {
                 CatLaborEntity(it.codigo, it.nombre, it.tipoRegistro, it.categoria, it.etapaSugerida, it.galponSugerido, it.duracionSugerida, it.tarifaReferenciaNio, it.centroCostoCodigo, it.rolSugerido, it.requiereInsumo)
@@ -1003,6 +1080,7 @@ class FarmRepository(private val context: Context) {
         val pesajesList = mutableListOf<JsonObject>()
         val recargasSiloList = mutableListOf<JsonObject>()
         val ventasCampoList = mutableListOf<JsonObject>()
+        val rutinasEstadoList = mutableListOf<JsonObject>()
         val inProgressIds = mutableListOf<String>()
 
         for (item in pendingItems) {
@@ -1026,6 +1104,7 @@ class FarmRepository(private val context: Context) {
                 "PESAJE" -> pesajesList.add(jsonElement)
                 "RECARGA_SILO" -> recargasSiloList.add(jsonElement)
                 "VENTA_CAMPO" -> ventasCampoList.add(jsonElement)
+                "RUTINA_ESTADO" -> rutinasEstadoList.add(jsonElement)
                 else -> {
                     supported = false
                     syncQueueDao.markUnsupported(item.id, "Tipo '${item.entityType}' aún no soportado por el servidor")
@@ -1057,6 +1136,7 @@ class FarmRepository(private val context: Context) {
             add("pesajes", gson.toJsonTree(pesajesList))
             add("recargasSilo", gson.toJsonTree(recargasSiloList))
             add("ventasCampo", gson.toJsonTree(ventasCampoList))
+            add("rutinasEstado", gson.toJsonTree(rutinasEstadoList))
         }
 
         return when (val result = apiClient.postSyncBatch(requestBatch)) {

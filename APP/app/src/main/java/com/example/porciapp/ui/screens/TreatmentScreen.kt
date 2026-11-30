@@ -163,15 +163,23 @@ fun TreatmentScreen(
         mutableStateOf(firstLoc)
     }
 
-    // Vademécum 100% desde PostgreSQL / SQLite (categorías MED y BIO)
+    // Vademécum dinámico desde PostgreSQL / SQLite (incluye categorías médicas/vacunales nuevas creadas en Web)
     val vademecum = remember(insumosCatalog, catalogState.insumosDetalle, catalogState.medicamentos) {
-        val fromRoom = insumosCatalog.filter { it.categoriaCodigo in listOf("MED", "BIO") }
+        fun isMedCategory(code: String, catName: String): Boolean {
+            val c = code.uppercase()
+            val n = catName.lowercase()
+            return c in listOf("MED", "BIO", "VAC", "BIOL", "FARM", "VITA") ||
+                n.contains("medic") || n.contains("vacun") ||
+                n.contains("antibiot") || n.contains("vitamin") || n.contains("biolog")
+        }
+        val fromRoom = insumosCatalog.filter { isMedCategory(it.categoriaCodigo, it.categoriaNombre) }
+        val fromCatDet = catalogState.insumosDetalle.filter { isMedCategory(it.categoriaCodigo, it.categoriaNombre) }
         val list = when {
             fromRoom.isNotEmpty() -> fromRoom.map { med ->
                 MedicamentoStockItem(
                     sku = med.sku,
                     nombre = med.nombre,
-                    especificacion = "${med.categoriaCodigo} • ${med.stockActual.toInt()} ${med.unidadMedida.ifBlank { "ml" }} disp.",
+                    especificacion = "${med.categoriaNombre.ifBlank { med.categoriaCodigo }} • ${med.stockActual.toInt()} ${med.unidadMedida.ifBlank { "ml" }} disp.",
                     volumenFrascoMl = if (med.nombre.contains("Amoxicilina", true)) 250.0 else if (med.nombre.contains("Oxitocina", true)) 50.0 else 100.0,
                     stockFrascos = med.stockActual.toInt().coerceAtLeast(0),
                     costoMlUsd = med.costoUnitarioUsd.takeIf { it > 0.0 } ?: 0.08,
@@ -185,12 +193,12 @@ fun TreatmentScreen(
                     }
                 )
             }
-            catalogState.insumosDetalle.any { it.categoriaCodigo in listOf("MED", "BIO") } -> {
-                catalogState.insumosDetalle.filter { it.categoriaCodigo in listOf("MED", "BIO") }.map { med ->
+            fromCatDet.isNotEmpty() -> {
+                fromCatDet.map { med ->
                     MedicamentoStockItem(
                         sku = med.sku,
                         nombre = med.nombre,
-                        especificacion = "${med.categoriaCodigo} • ${med.stockActual.toInt()} ${med.unidadMedida.ifBlank { "ml" }} disp.",
+                        especificacion = "${med.categoriaNombre.ifBlank { med.categoriaCodigo }} • ${med.stockActual.toInt()} ${med.unidadMedida.ifBlank { "ml" }} disp.",
                         volumenFrascoMl = 100.0,
                         stockFrascos = med.stockActual.toInt().coerceAtLeast(0),
                         costoMlUsd = med.costoUnitarioUsd.takeIf { it > 0.0 } ?: 0.08,

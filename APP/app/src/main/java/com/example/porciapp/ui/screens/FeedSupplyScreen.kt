@@ -138,7 +138,16 @@ fun FeedSupplyScreen(
     val currentLot = availableLots.firstOrNull { it.loteNombre == selectedLotCode } ?: availableLots.firstOrNull()
 
     val availableFeeds = remember(insumosCatalog, catalogState.insumosDetalle, catalogState.alimentos) {
-        val fromRoom = insumosCatalog.filter { it.categoriaCodigo in listOf("ALIM", "PRE") }
+        fun isFeedCategory(code: String, catName: String, silo: String): Boolean {
+            val c = code.uppercase()
+            val n = catName.lowercase()
+            return c in listOf("ALIM", "PRE", "CONC", "SUPL") ||
+                n.contains("alimento") || n.contains("concentrado") ||
+                n.contains("premezcla") || n.contains("suplement") ||
+                silo.isNotBlank()
+        }
+        val fromRoom = insumosCatalog.filter { isFeedCategory(it.categoriaCodigo, it.categoriaNombre, it.siloCodigo) }
+        val fromCatDet = catalogState.insumosDetalle.filter { isFeedCategory(it.categoriaCodigo, it.categoriaNombre, it.siloCodigo) }
         when {
             fromRoom.isNotEmpty() -> fromRoom.map {
                 FeedOptionItem(
@@ -146,21 +155,19 @@ fun FeedSupplyScreen(
                     nombre = it.nombre,
                     meta = "${it.stockActual.roundToInt()} ${it.unidadMedida.ifBlank { "Kg" }} disp.",
                     siloCodigo = it.siloCodigo,
-                    categoria = it.categoriaCodigo,
+                    categoria = it.categoriaNombre.ifBlank { it.categoriaCodigo },
                     costoUsd = it.costoUnitarioUsd
                 )
             }
-            catalogState.insumosDetalle.any { it.categoriaCodigo in listOf("ALIM", "PRE") } -> {
-                catalogState.insumosDetalle.filter { it.categoriaCodigo in listOf("ALIM", "PRE") }.map {
-                    FeedOptionItem(
-                        sku = it.sku,
-                        nombre = it.nombre,
-                        meta = "${it.stockActual.roundToInt()} ${it.unidadMedida.ifBlank { "Kg" }} disp.",
-                        siloCodigo = it.siloCodigo,
-                        categoria = it.categoriaCodigo,
-                        costoUsd = it.costoUnitarioUsd
-                    )
-                }
+            fromCatDet.isNotEmpty() -> fromCatDet.map {
+                FeedOptionItem(
+                    sku = it.sku,
+                    nombre = it.nombre,
+                    meta = "${it.stockActual.roundToInt()} ${it.unidadMedida.ifBlank { "Kg" }} disp.",
+                    siloCodigo = it.siloCodigo,
+                    categoria = it.categoriaNombre.ifBlank { it.categoriaCodigo },
+                    costoUsd = it.costoUnitarioUsd
+                )
             }
             else -> catalogState.alimentos.map {
                 FeedOptionItem(

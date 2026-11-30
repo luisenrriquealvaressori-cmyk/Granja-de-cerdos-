@@ -14,14 +14,34 @@ data class CatalogVerraco(val codigo: String = "", val nombre: String = "")
 data class CatalogInsumo(val nombre: String = "", val unidad: String = "", val stock: Double = 0.0)
 data class CatalogLote(val codigo: String = "", val galpon: String = "", val etapa: String = "", val animales: Int = 0)
 data class CatalogSilo(val codigo: String = "", val nombre: String = "", val capacidadKg: Double = 0.0, val nivelActualKg: Double = 0.0, val pctOcupacion: Double = 0.0, val insumo: String = "", val diasAutonomia: Int = 0)
-data class CatalogTarea(val id: String = "", val titulo: String = "", val descripcion: String = "", val prioridad: String = "Media", val tipoActividad: String = "Manejo", val estado: String = "pendiente", val fechaProgramada: String = "", val horaProgramada: String = "", val galpon: String = "", val lote: String = "", val asignadoA: String = "", val esRecurrente: Boolean = false)
+data class CatalogTarea(val id: String = "", val titulo: String = "", val descripcion: String = "", val prioridad: String = "Media", val tipoActividad: String = "Manejo", val estado: String = "pendiente", val fechaProgramada: String = "", val horaProgramada: String = "", val galpon: String = "", val lote: String = "", val asignadoA: String = "", val esRecurrente: Boolean = false, val frecuencia: String = "unica", val rutinaId: String = "", val asignadoARol: String = "")
 data class CatalogProtocoloVacunal(val codigoPlan: String = "", val nombre: String = "", val etapaAplicacion: String = "", val diaVida: Int = 0, val tipoBiologico: String = "", val dosisRecomendada: String = "", val viaAdministracion: String = "")
 data class CatalogNotificacion(val id: String = "", val titulo: String = "", val mensaje: String = "", val tipo: String = "alerta", val severidad: String = "media", val fechaHora: Long = 0L, val leida: Boolean = false)
 
 data class CatalogGalpon(val codigo: String = "", val nombre: String = "", val tipoSistema: String = "", val capacidad: Int = 0, val temperaturaC: Double = 0.0, val humedadPct: Double = 0.0)
 data class CatalogJaula(val codigo: String = "", val nombre: String = "", val galponCodigo: String = "", val galponNombre: String = "", val etapaZootecnica: String = "", val capacidadMaxima: Int = 1, val ocupacionActual: Int = 0)
 data class CatalogCerdoIndiv(val id: String = "", val crotal: String = "", val rfid: String = "", val sexo: String = "Hembra", val fechaNacimientoMs: Long = 0L, val pesoKg: Double = 0.0, val etapa: String = "", val jaula: String = "", val galpon: String = "", val raza: String = "", val estatusSanitario: String = "Saludable", val observaciones: String = "")
-data class CatalogInsumoDetalle(val id: String = "", val sku: String = "", val nombre: String = "", val categoriaCodigo: String = "", val unidadMedida: String = "", val stockActual: Double = 0.0, val stockMinimo: Double = 0.0, val costoUnitarioUsd: Double = 0.0, val siloCodigo: String = "")
+data class CatalogInsumoDetalle(val id: String = "", val sku: String = "", val nombre: String = "", val categoriaCodigo: String = "", val unidadMedida: String = "", val stockActual: Double = 0.0, val stockMinimo: Double = 0.0, val costoUnitarioUsd: Double = 0.0, val siloCodigo: String = "", val categoriaNombre: String = "", val descripcion: String = "")
+data class CatalogCategoriaInsumo(val codigo: String = "", val nombre: String = "", val descripcion: String = "")
+data class CatalogRutinaRecurrente(
+    val id: String = "",
+    val titulo: String = "",
+    val descripcion: String = "",
+    val tipoActividad: String = "Manejo",
+    val prioridad: String = "media",
+    val frecuencia: String = "diaria",
+    val diasSemanaCsv: String = "",
+    val intervaloDias: Int = 1,
+    val diaMes: Int = 1,
+    val horaProgramada: String = "08:00",
+    val galpon: String = "",
+    val lote: String = "",
+    val asignadoA: String = "",
+    val asignadoARol: String = "",
+    val fechaInicio: String = "",
+    val fechaFin: String = "",
+    val activa: Boolean = true
+)
 data class CatalogLabor(val codigo: String = "", val nombre: String = "", val tipoRegistro: String = "", val categoria: String = "", val etapaSugerida: String = "", val galponSugerido: String = "", val duracionSugerida: String = "", val tarifaReferenciaNio: Double = 0.0, val centroCostoCodigo: String = "", val rolSugerido: String = "", val requiereInsumo: Boolean = false)
 data class CatalogHorario(val codigo: String = "", val nombre: String = "", val tipoHorario: String = "", val horaInicio: String = "", val horaFin: String = "", val categoriaActividad: String = "", val etapaAplicable: String = "", val rolResponsable: String = "", val prioridadDefault: String = "Media", val descripcion: String = "")
 data class CatalogOperario(val id: String = "", val nombreUsuario: String = "", val nombre: String = "", val rol: String = "Operario", val matricula: String = "")
@@ -53,6 +73,8 @@ data class Catalog(
     val jaulas: List<CatalogJaula> = emptyList(),
     val cerdosIndividuales: List<CatalogCerdoIndiv> = emptyList(),
     val insumosDetalle: List<CatalogInsumoDetalle> = emptyList(),
+    val categoriasInsumo: List<CatalogCategoriaInsumo> = emptyList(),
+    val rutinasRecurrentes: List<CatalogRutinaRecurrente> = emptyList(),
     val labores: List<CatalogLabor> = emptyList(),
     val horarios: List<CatalogHorario> = emptyList(),
     val operarios: List<CatalogOperario> = emptyList(),
@@ -78,6 +100,8 @@ data class Catalog(
         jaulas = jaulas.orEmpty(),
         cerdosIndividuales = cerdosIndividuales.orEmpty(),
         insumosDetalle = insumosDetalle.orEmpty(),
+        categoriasInsumo = categoriasInsumo.orEmpty(),
+        rutinasRecurrentes = rutinasRecurrentes.orEmpty(),
         labores = labores.orEmpty(),
         horarios = horarios.orEmpty(),
         operarios = operarios.orEmpty(),
@@ -147,6 +171,18 @@ class CatalogStore private constructor(context: Context) {
     suspend fun refresh(api: ApiClient): ApiResult<Catalog> = when (val r = refreshWithStatus(api)) {
         is ApiResult.Fail -> r
         is ApiResult.Ok -> ApiResult.Ok(r.value.first)
+    }
+
+    fun updateRutinaActivaLocal(rutinaId: String, activa: Boolean) {
+        val cur = _catalog.value
+        if (cur.rutinasRecurrentes.isEmpty()) return
+        val updated = cur.copy(
+            rutinasRecurrentes = cur.rutinasRecurrentes.map { r ->
+                if (r.id == rutinaId) r.copy(activa = activa) else r
+            }
+        )
+        _catalog.value = updated
+        prefs.edit().putString("json", gson.toJson(updated)).apply()
     }
 
     fun clear() {

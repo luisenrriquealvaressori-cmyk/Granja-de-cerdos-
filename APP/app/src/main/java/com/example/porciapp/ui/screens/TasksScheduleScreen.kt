@@ -1,5 +1,7 @@
 package com.example.porciapp.ui.screens
 
+import android.app.DatePickerDialog
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,13 +66,28 @@ fun TasksScheduleScreen(
     laboresCatalog: List<CatLaborEntity> = emptyList(),
     horariosCatalog: List<CatHorarioEntity> = emptyList(),
     operariosCatalog: List<CatOperarioEntity> = emptyList(),
-    uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol)
+    uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol),
+    isSyncing: Boolean = false,
+    onRefreshCatalog: () -> Unit = {},
+    onToggleRutina: (rutinaId: String, activa: Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val catalogState by CatalogStore.get(context).catalog.collectAsState()
+    val roleAccent = when (activeProfile.rol) {
+        UserRole.OPERARIO -> RoleOperarioAccent
+        UserRole.VETERINARIO -> RoleVeterinarioAccent
+        UserRole.ADMINISTRADOR -> RoleAdminAccent
+    }
+
+    val todayMidnight = remember { localMidnight(System.currentTimeMillis()) }
+    var selectedDateMillis by remember { mutableLongStateOf(todayMidnight) }
+    var calendarMonthOffset by remember { mutableIntStateOf(0) }
+    var showFullMonthCalendar by remember { mutableStateOf(false) }
+    var showRutinasPanel by remember { mutableStateOf(false) }
 
     var selectedCategory by remember { mutableStateOf("Todas") }
-    var selectedTimeFilter by remember { mutableStateOf("Todas") } // Todas, Hoy, Mañana, 7 días
+    var selectedTimeFilter by remember { mutableStateOf("Todas") } // Todas, Día elegido, Hoy, 7 días
+    var selectedRecurrenceFilter by remember { mutableStateOf("Todas") } // Todas, Repetitivas, Únicas
     var showCompletedOnly by remember { mutableStateOf(false) }
     var showNewTaskDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -93,7 +110,31 @@ fun TasksScheduleScreen(
         else -> listOf("Todas", "Sanidad", "Reproducción", "Nutrición", "Manejo", "Bioseguridad", "Mantenimiento")
     }
 
-    val filteredTareas = remember(tareas, selectedCategory, selectedTimeFilter, showCompletedOnly, searchQuery, onlyMyTasks, selectedGalpon, selectedGalponNombre, activeProfile.nombre, activeProfile.rol) {
+    val dayStatsByMidnight = remember(tareas) {
+        tareas.groupBy { localMidnight(it.fechaProgramada) }.mapValues { (_, list) ->
+            DayAgendaSummary(
+                total = list.size,
+                hasRecurring = list.any { it.esRecurrente },
+                hasUnique = list.any { !it.esRecurrente },
+                hasUrgentPending = list.any { !it.completada && (it.prioridad.equals("urgente", true) || it.prioridad.equals("alta", true)) }
+            )
+        }
+    }
+
+    val filteredTareas = remember(
+        tareas,
+        selectedCategory,
+        selectedTimeFilter,
+        selectedDateMillis,
+        selectedRecurrenceFilter,
+        showCompletedOnly,
+        searchQuery,
+        onlyMyTasks,
+        selectedGalpon,
+        selectedGalponNombre,
+        activeProfile.nombre,
+        activeProfile.rol
+    ) {
         fun matchCat(cat: String, tipo: String): Boolean {
             if (cat == "Todas") return true
             val t = tipo.trim().lowercase()
@@ -103,20 +144,23 @@ fun TasksScheduleScreen(
                 else -> tipo.equals(cat, ignoreCase = true)
             }
         }
-        val calHoy = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }
-        val startHoy = calHoy.timeInMillis
+        val startHoy = todayMidnight
         val endHoy = startHoy + 86_400_000L - 1L
-        val endManana = startHoy + 2L * 86_400_000L - 1L
         val end7d = startHoy + 7L * 86_400_000L - 1L
+        val selStart = localMidnight(selectedDateMillis)
+        val selEnd = selStart + 86_400_000L - 1L
 
         val firstWord = activeProfile.nombre.substringBefore(" ").trim()
         tareas.filter { tarea ->
             val matchTime = when (selectedTimeFilter) {
+                "Día elegido" -> tarea.fechaProgramada in selStart..selEnd
                 "Hoy" -> tarea.fechaProgramada in startHoy..endHoy
-                "Mañana" -> tarea.fechaProgramada in (endHoy + 1L)..endManana
                 "7 días" -> tarea.fechaProgramada in startHoy..end7d
+                else -> true
+            }
+            val matchRecurrence = when (selectedRecurrenceFilter) {
+                "Repetitivas" -> tarea.esRecurrente
+                "Únicas" -> !tarea.esRecurrente
                 else -> true
             }
             val matchCategory = matchCat(selectedCategory, tarea.tipoActividad)
@@ -126,7 +170,8 @@ fun TasksScheduleScreen(
                     tarea.asignadoA.equals(activeProfile.rol.titulo, ignoreCase = true) ||
                     tarea.asignadoA.equals("Ambos", ignoreCase = true) ||
                     tarea.asignadoA.contains(activeProfile.nombre, ignoreCase = true) ||
-                    (firstWord.length >= 3 && tarea.asignadoA.contains(firstWord, ignoreCase = true))
+                    (firstWord.length >= 3 && tarea.asignadoA.contains(firstWord, ignoreCase = true)) ||
+                    tarea.asignadoARol.equals(activeProfile.rol.titulo, ignoreCase = true)
             }
             val matchGalpon = if (selectedGalpon.isBlank()) true else {
                 tarea.galponEtapa.isBlank() ||
@@ -135,16 +180,18 @@ fun TasksScheduleScreen(
                     (selectedGalponNombre.isNotBlank() && tarea.galponEtapa.contains(selectedGalponNombre, ignoreCase = true))
             }
             val matchSearch = searchQuery.isBlank() ||
-                    tarea.titulo.contains(searchQuery, ignoreCase = true) ||
-                    tarea.galponEtapa.contains(searchQuery, ignoreCase = true) ||
-                    (tarea.loteCodigo?.contains(searchQuery, ignoreCase = true) == true) ||
-                    tarea.asignadoA.contains(searchQuery, ignoreCase = true)
-            matchTime && matchCategory && matchStatus && matchScope && matchGalpon && matchSearch
-        }.sortedBy { it.horaProgramada }
+                tarea.titulo.contains(searchQuery, ignoreCase = true) ||
+                tarea.galponEtapa.contains(searchQuery, ignoreCase = true) ||
+                (tarea.loteCodigo?.contains(searchQuery, ignoreCase = true) == true) ||
+                tarea.asignadoA.contains(searchQuery, ignoreCase = true)
+            matchTime && matchRecurrence && matchCategory && matchStatus && matchScope && matchGalpon && matchSearch
+        }.sortedWith(compareBy<TareaEntity> { localMidnight(it.fechaProgramada) }.thenBy { it.horaProgramada })
     }
 
     val totalPendientes = remember(tareas) { tareas.count { !it.completada } }
     val totalCompletadas = remember(tareas) { tareas.count { it.completada } }
+    val rutinasActivas = remember(catalogState.rutinasRecurrentes) { catalogState.rutinasRecurrentes }
+    val sdfShortDay = remember { SimpleDateFormat("dd MMM", Locale.forLanguageTag("es-ES")) }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -153,7 +200,7 @@ fun TasksScheduleScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Agenda & Horario de Actividades",
+                            text = "Calendario & Actividades",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = FieldDarkBorder,
@@ -161,9 +208,9 @@ fun TasksScheduleScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Jornada Técnica • ${activeProfile.rol.titulo}: ${activeProfile.nombre}",
+                            text = "${activeProfile.rol.titulo}: ${activeProfile.nombre} • ${rutinasActivas.count { it.activa }} rutinas activas",
                             style = MaterialTheme.typography.labelSmall,
-                            color = FieldOnSurfaceVariant,
+                            color = roleAccent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -175,9 +222,12 @@ fun TasksScheduleScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onRefreshCatalog, enabled = !isSyncing) {
+                        Icon(Icons.Default.Sync, contentDescription = "Sincronizar agenda", tint = roleAccent)
+                    }
                     if (activeProfile.rol.puedeProgramarTareas) {
                         IconButton(onClick = { showNewTaskDialog = true }) {
-                            Icon(Icons.Default.AddCircle, contentDescription = "Programar Tarea", tint = FieldPrimary, modifier = Modifier.size(28.dp))
+                            Icon(Icons.Default.AddCircle, contentDescription = "Programar Tarea", tint = roleAccent, modifier = Modifier.size(28.dp))
                         }
                     }
                 },
@@ -188,10 +238,10 @@ fun TasksScheduleScreen(
             if (activeProfile.rol.puedeProgramarTareas) {
                 ExtendedFloatingActionButton(
                     onClick = { showNewTaskDialog = true },
-                    containerColor = FieldPrimary,
-                    contentColor = FieldOnPrimary,
+                    containerColor = roleAccent,
+                    contentColor = Color.White,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("Programar Tarea", fontWeight = FontWeight.Bold) }
+                    text = { Text("Programar", fontWeight = FontWeight.Bold) }
                 )
             }
         },
@@ -222,9 +272,9 @@ fun TasksScheduleScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (pendingSelected) FieldPrimary else FieldSurfaceContainerLowest)
+                            .background(if (pendingSelected) roleAccent else FieldSurfaceContainerLowest)
                             .border(
-                                BorderStroke(1.dp, if (pendingSelected) FieldPrimary else FieldOutlineVariant),
+                                BorderStroke(1.dp, if (pendingSelected) roleAccent else FieldOutlineVariant),
                                 RoundedCornerShape(10.dp)
                             )
                             .selectable(selected = pendingSelected, role = Role.Tab) { showCompletedOnly = false }
@@ -238,7 +288,7 @@ fun TasksScheduleScreen(
                             Icon(
                                 imageVector = Icons.Default.Schedule,
                                 contentDescription = null,
-                                tint = if (pendingSelected) Color.White else FieldPrimary,
+                                tint = if (pendingSelected) Color.White else roleAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -290,18 +340,130 @@ fun TasksScheduleScreen(
                     }
                 }
 
-                // 2. Buscador y Filtros por Categoría adaptables (FlowRow)
+                // 2. Calendario interactivo (franja semanal o mes completo) + filtros
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    InteractiveAgendaCalendarCard(
+                        todayMidnight = todayMidnight,
+                        selectedDateMillis = selectedDateMillis,
+                        isDayFilterActive = selectedTimeFilter == "Día elegido",
+                        monthOffset = calendarMonthOffset,
+                        expandedMonth = showFullMonthCalendar,
+                        dayStats = dayStatsByMidnight,
+                        accentColor = roleAccent,
+                        onToggleExpanded = { showFullMonthCalendar = !showFullMonthCalendar },
+                        onMonthOffsetChange = { calendarMonthOffset += it },
+                        onSelectDate = { dayMs ->
+                            selectedDateMillis = dayMs
+                            selectedTimeFilter = "Día elegido"
+                        },
+                        onGoToday = {
+                            calendarMonthOffset = 0
+                            selectedDateMillis = todayMidnight
+                            selectedTimeFilter = "Hoy"
+                        }
+                    )
+
+                    if (rutinasActivas.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFF4338CA).copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, Color(0xFF4338CA).copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showRutinasPanel = !showRutinasPanel }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Icon(Icons.Default.Repeat, contentDescription = null, tint = Color(0xFF3730A3), modifier = Modifier.size(17.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Rutinas repetitivas (${rutinasActivas.count { it.activa }} activas / ${rutinasActivas.size})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF312E81),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (showRutinasPanel) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                        tint = Color(0xFF3730A3)
+                                    )
+                                }
+                                AnimatedVisibility(visible = showRutinasPanel) {
+                                    Column(
+                                        modifier = Modifier.padding(top = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        rutinasActivas.forEach { rut ->
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = FieldSurfaceContainerLowest,
+                                                border = BorderStroke(1.dp, FieldOutlineVariant)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = rut.titulo,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = FieldDarkBorder,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${formatFrequencyRule(rut.frecuencia, rut.diasSemanaCsv, rut.intervaloDias, rut.diaMes)} • ${rut.horaProgramada} • ${rut.asignadoA.ifBlank { rut.asignadoARol }}",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            fontSize = 11.sp,
+                                                            color = FieldOnSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    if (activeProfile.rol.puedeProgramarTareas && rut.id.isNotBlank()) {
+                                                        Switch(
+                                                            checked = rut.activa,
+                                                            onCheckedChange = { checked -> onToggleRutina(rut.id, checked) }
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = if (rut.activa) "ACTIVA" else "PAUSADA",
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Black,
+                                                            color = if (rut.activa) FieldGreenPositive else FieldOnSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text("Filtrar por tarea, operario, galpón o lote...", fontSize = 13.sp) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = FieldPrimary) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = roleAccent) },
                         trailingIcon = {
                             if (searchQuery.isNotBlank()) {
                                 IconButton(onClick = { searchQuery = "" }) {
@@ -320,12 +482,27 @@ fun TasksScheduleScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf("Todas", "Hoy", "Mañana", "7 días").forEach { tf ->
-                            val isSelT = selectedTimeFilter == tf
+                        val timeOptions = listOf(
+                            "Todas" to "Todas",
+                            "Hoy" to "Hoy",
+                            "Día elegido" to "Día ${sdfShortDay.format(Date(selectedDateMillis))}",
+                            "7 días" to "Próx. 7d"
+                        )
+                        timeOptions.forEach { (key, label) ->
+                            val isSelT = selectedTimeFilter == key
                             FilterChip(
                                 selected = isSelT,
-                                onClick = { selectedTimeFilter = tf },
-                                label = { Text(tf, fontSize = 11.sp, fontWeight = if (isSelT) FontWeight.Bold else FontWeight.Normal) }
+                                onClick = { selectedTimeFilter = key },
+                                label = { Text(label, fontSize = 11.sp, fontWeight = if (isSelT) FontWeight.Bold else FontWeight.Normal) }
+                            )
+                        }
+                        listOf("Todas", "Repetitivas", "Únicas").forEach { recKey ->
+                            val isSelR = selectedRecurrenceFilter == recKey
+                            val labelTxt = if (recKey == "Todas") "Tipo: Todos" else recKey
+                            FilterChip(
+                                selected = isSelR,
+                                onClick = { selectedRecurrenceFilter = recKey },
+                                label = { Text(labelTxt, fontSize = 11.sp, fontWeight = if (isSelR) FontWeight.Bold else FontWeight.Normal) }
                             )
                         }
                     }
@@ -366,8 +543,8 @@ fun TasksScheduleScreen(
                         if (galponFilterOptions.isNotEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (selectedGalpon.isBlank()) FieldPrimary else FieldSurfaceContainerHigh,
-                                border = BorderStroke(1.dp, if (selectedGalpon.isBlank()) FieldPrimary else FieldOutlineVariant),
+                                color = if (selectedGalpon.isBlank()) roleAccent else FieldSurfaceContainerHigh,
+                                border = BorderStroke(1.dp, if (selectedGalpon.isBlank()) roleAccent else FieldOutlineVariant),
                                 modifier = Modifier.clickable { selectedGalpon = "" }
                             ) {
                                 Text(
@@ -382,8 +559,8 @@ fun TasksScheduleScreen(
                                 val isSelG = selectedGalpon.equals(cod, true) || selectedGalpon.equals(nom, true)
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (isSelG) FieldPrimary else FieldSurfaceContainerHigh,
-                                    border = BorderStroke(1.dp, if (isSelG) FieldPrimary else FieldOutlineVariant),
+                                    color = if (isSelG) roleAccent else FieldSurfaceContainerHigh,
+                                    border = BorderStroke(1.dp, if (isSelG) roleAccent else FieldOutlineVariant),
                                     modifier = Modifier.clickable { selectedGalpon = cod }
                                 ) {
                                     Text(
@@ -408,8 +585,8 @@ fun TasksScheduleScreen(
                             val isSelected = selectedCategory == cat
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) FieldPrimary else FieldSurfaceContainerHigh,
-                                border = BorderStroke(1.dp, if (isSelected) FieldPrimary else FieldOutlineVariant),
+                                color = if (isSelected) roleAccent else FieldSurfaceContainerHigh,
+                                border = BorderStroke(1.dp, if (isSelected) roleAccent else FieldOutlineVariant),
                                 modifier = Modifier.clickable { selectedCategory = cat }
                             ) {
                                 Text(
@@ -488,6 +665,7 @@ fun TasksScheduleScreen(
     if (showNewTaskDialog) {
         NewTaskDialog(
             defaultAsignado = activeProfile.nombre,
+            initialDateMillis = selectedDateMillis,
             galponesCatalog = galponesCatalog,
             laboresCatalog = laboresCatalog,
             horariosCatalog = horariosCatalog,
@@ -571,7 +749,7 @@ private fun TactileTaskItemCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = tarea.horaProgramada,
+                            text = "${SimpleDateFormat("dd MMM", Locale.forLanguageTag("es-ES")).format(Date(tarea.fechaProgramada))} • ${tarea.horaProgramada}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Black,
                             color = FieldPrimary,
@@ -616,11 +794,39 @@ private fun TactileTaskItemCard(
                                 .border(BorderStroke(1.dp, Color(0xFF4338CA).copy(alpha = 0.45f)), RoundedCornerShape(4.dp))
                                 .padding(horizontal = 5.dp, vertical = 2.dp)
                         ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Repeat,
+                                    contentDescription = null,
+                                    tint = Color(0xFF3730A3),
+                                    modifier = Modifier.size(10.dp)
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = shortFrequencyBadge(tarea.frecuencia),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF3730A3),
+                                    fontSize = 9.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(FieldSurfaceContainerHigh)
+                                .border(BorderStroke(1.dp, FieldOutlineVariant), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
                             Text(
-                                text = "RECURRENTE",
+                                text = "ÚNICA",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF3730A3),
+                                color = FieldOnSurfaceVariant,
                                 fontSize = 9.sp,
                                 maxLines = 1,
                                 softWrap = false
@@ -740,6 +946,7 @@ private fun TactileTaskItemCard(
 @Composable
 fun NewTaskDialog(
     defaultAsignado: String,
+    initialDateMillis: Long = System.currentTimeMillis(),
     galponesCatalog: List<CatGalponEntity> = emptyList(),
     laboresCatalog: List<CatLaborEntity> = emptyList(),
     horariosCatalog: List<CatHorarioEntity> = emptyList(),
@@ -885,6 +1092,17 @@ fun NewTaskDialog(
     var horaProgramada by remember(horarioItems) {
         mutableStateOf(horarioItems.firstOrNull()?.id ?: "08:00")
     }
+    var esRecurrente by remember { mutableStateOf(false) }
+    var frecuencia by remember { mutableStateOf("diaria") }
+    var selectedDiasIso by remember { mutableStateOf(setOf(1, 3, 5)) }
+    var intervaloDias by remember { mutableIntStateOf(3) }
+    var fechaProgramadaMs by remember(initialDateMillis) {
+        mutableLongStateOf(localMidnight(initialDateMillis))
+    }
+    var tieneFechaFin by remember { mutableStateOf(false) }
+    var fechaFinMs by remember {
+        mutableLongStateOf(localMidnight(initialDateMillis) + 30L * 86_400_000L)
+    }
     var galponEtapa by remember(galponItems, uiPrefs.galponPredeterminado) {
         val pref = uiPrefs.galponPredeterminado.trim()
         val matched = if (pref.isNotBlank()) {
@@ -925,11 +1143,29 @@ fun NewTaskDialog(
 
     val tipos = listOf("Sanidad", "Reproducción", "Nutrición", "Bioseguridad", "Mantenimiento")
     val prioridades = listOf("Baja", "Media", "Alta", "Urgente")
+    val sdfPicker = remember { SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag("es-ES")) }
 
     var showPlantillaSheet by remember { mutableStateOf(false) }
     var showGalponSheet by remember { mutableStateOf(false) }
     var showLoteSheet by remember { mutableStateOf(false) }
     var showAsignadoSheet by remember { mutableStateOf(false) }
+
+    fun openNativeDatePicker(currentMs: Long, onPicked: (Long) -> Unit) {
+        val cal = Calendar.getInstance().apply { timeInMillis = currentMs }
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                val picked = Calendar.getInstance().apply {
+                    set(year, month, dayOfMonth, 0, 0, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                onPicked(picked)
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -937,17 +1173,223 @@ fun NewTaskDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = null, tint = FieldPrimary)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Programar Tarea de Granja", fontWeight = FontWeight.Bold, color = FieldDarkBorder)
+                Text("Programar Actividad", fontWeight = FontWeight.Bold, color = FieldDarkBorder)
             }
         },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 480.dp)
+                    .heightIn(max = 500.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Modalidad: Única vs Repetitiva
+                Text("Modalidad de Programación:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (!esRecurrente) FieldPrimary else FieldSurfaceContainerHigh,
+                        border = BorderStroke(1.dp, if (!esRecurrente) FieldPrimary else FieldOutlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { esRecurrente = false }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Event, contentDescription = null, tint = if (!esRecurrente) Color.White else FieldPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Actividad Única", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (!esRecurrente) Color.White else FieldDarkBorder)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (esRecurrente) Color(0xFF3730A3) else FieldSurfaceContainerHigh,
+                        border = BorderStroke(1.dp, if (esRecurrente) Color(0xFF3730A3) else FieldOutlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { esRecurrente = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Repeat, contentDescription = null, tint = if (esRecurrente) Color.White else Color(0xFF3730A3), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Repetitiva", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (esRecurrente) Color.White else FieldDarkBorder)
+                        }
+                    }
+                }
+
+                // Selector de Fecha
+                Text(
+                    text = if (esRecurrente) "Fecha de inicio:" else "Fecha programada:",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                val todayMs = remember { localMidnight(System.currentTimeMillis()) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = fechaProgramadaMs == todayMs,
+                        onClick = { fechaProgramadaMs = todayMs },
+                        label = { Text("Hoy", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = fechaProgramadaMs == todayMs + 86_400_000L,
+                        onClick = { fechaProgramadaMs = todayMs + 86_400_000L },
+                        label = { Text("Mañana", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = fechaProgramadaMs == todayMs + 3L * 86_400_000L,
+                        onClick = { fechaProgramadaMs = todayMs + 3L * 86_400_000L },
+                        label = { Text("+3 días", fontSize = 11.sp) }
+                    )
+                    OutlinedButton(
+                        onClick = { openNativeDatePicker(fechaProgramadaMs) { fechaProgramadaMs = it } },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(sdfPicker.format(Date(fechaProgramadaMs)), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (esRecurrente) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF4338CA).copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, Color(0xFF4338CA).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Frecuencia de repetición:",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF312E81)
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    "diaria" to "Diaria",
+                                    "lunes_sabado" to "Lun–Sáb",
+                                    "dias_semana" to "Días semana",
+                                    "cada_n_dias" to "Cada N días",
+                                    "mensual" to "Mensual"
+                                ).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = frecuencia == key,
+                                        onClick = { frecuencia = key },
+                                        label = { Text(label, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+
+                            if (frecuencia == "dias_semana") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    listOf(1 to "L", 2 to "M", 3 to "X", 4 to "J", 5 to "V", 6 to "S", 7 to "D").forEach { (iso, letra) ->
+                                        val active = iso in selectedDiasIso
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .background(if (active) Color(0xFF3730A3) else FieldSurfaceContainerLowest)
+                                                .border(BorderStroke(1.dp, if (active) Color(0xFF3730A3) else FieldOutlineVariant), CircleShape)
+                                                .clickable {
+                                                    selectedDiasIso = if (active && selectedDiasIso.size > 1) selectedDiasIso - iso else selectedDiasIso + iso
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = letra,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = if (active) Color.White else FieldDarkBorder
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (frecuencia == "cada_n_dias") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(2, 3, 7, 14, 15, 21, 30).forEach { n ->
+                                        FilterChip(
+                                            selected = intervaloDias == n,
+                                            onClick = { intervaloDias = n },
+                                            label = { Text("c/${n}d", fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = !tieneFechaFin,
+                                    onClick = { tieneFechaFin = false },
+                                    label = { Text("Sin vencimiento", fontSize = 11.sp) }
+                                )
+                                FilterChip(
+                                    selected = tieneFechaFin,
+                                    onClick = {
+                                        tieneFechaFin = true
+                                        openNativeDatePicker(fechaFinMs) { fechaFinMs = it }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (tieneFechaFin) "Hasta ${sdfPicker.format(Date(fechaFinMs))}" else "Elegir fin",
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                )
+                            }
+
+                            val calStart = Calendar.getInstance().apply { timeInMillis = fechaProgramadaMs }
+                            val previewRule = formatFrequencyRule(
+                                frecuencia,
+                                selectedDiasIso.sorted().joinToString(","),
+                                intervaloDias,
+                                calStart.get(Calendar.DAY_OF_MONTH)
+                            )
+                            Text(
+                                text = "Regla: $previewRule desde ${sdfPicker.format(Date(fechaProgramadaMs))}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF3730A3)
+                            )
+                        }
+                    }
+                }
+
                 DatabaseSelectorField(
                     label = "ACTIVIDAD / PLANTILLA (CATÁLOGO BD) *",
                     selectedTitle = if (!usarTituloPersonalizado) titulo else "Actividad personalizada",
@@ -1077,12 +1519,13 @@ fun NewTaskDialog(
         },
         confirmButton = {
             TactileButton(
-                text = "Guardar Tarea",
+                text = if (esRecurrente) "Guardar Rutina" else "Guardar Tarea",
                 icon = Icons.Default.Save,
                 enabled = titulo.isNotBlank(),
                 minHeight = 46.dp,
                 compact = true,
                 onClick = {
+                    val rolAsignado = operarioItems.firstOrNull { it.id == asignadoA }?.badge.orEmpty()
                     val tarea = TareaEntity(
                         id = UUID.randomUUID().toString(),
                         titulo = titulo.trim(),
@@ -1092,9 +1535,16 @@ fun NewTaskDialog(
                         galponEtapa = galponEtapa.trim(),
                         loteCodigo = loteCodigo.trim().ifBlank { null },
                         completada = false,
+                        fechaProgramada = fechaProgramadaMs,
                         horaProgramada = horaProgramada,
                         asignadoA = asignadoA.trim().ifBlank { "Operario" },
-                        sincronizado = false
+                        sincronizado = false,
+                        esRecurrente = esRecurrente,
+                        frecuencia = if (esRecurrente) frecuencia else "unica",
+                        diasSemanaCsv = if (esRecurrente && frecuencia == "dias_semana") selectedDiasIso.sorted().joinToString(",") else "",
+                        intervaloDias = if (esRecurrente && frecuencia == "cada_n_dias") intervaloDias else 1,
+                        fechaFinMs = if (esRecurrente && tieneFechaFin) fechaFinMs else 0L,
+                        asignadoARol = rolAsignado
                     )
                     onConfirm(tarea)
                 }
@@ -1199,5 +1649,324 @@ fun NewTaskDialog(
             },
             onDismiss = { showAsignadoSheet = false }
         )
+    }
+}
+
+private data class DayAgendaSummary(
+    val total: Int,
+    val hasRecurring: Boolean,
+    val hasUnique: Boolean,
+    val hasUrgentPending: Boolean
+)
+
+private fun localMidnight(ms: Long): Long {
+    val cal = Calendar.getInstance().apply {
+        timeInMillis = ms
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    return cal.timeInMillis
+}
+
+private fun shortFrequencyBadge(freq: String): String = when (freq.trim().lowercase()) {
+    "diaria" -> "DIARIA"
+    "lunes_sabado" -> "LUN-SÁB"
+    "dias_semana" -> "SEMANAL"
+    "cada_n_dias" -> "CADA N DÍAS"
+    "mensual" -> "MENSUAL"
+    else -> "REPETITIVA"
+}
+
+private fun formatFrequencyRule(freq: String, diasCsv: String, intervalo: Int, diaMes: Int): String =
+    when (freq.trim().lowercase()) {
+        "diaria" -> "Todos los días"
+        "lunes_sabado" -> "Lunes a Sábado"
+        "dias_semana" -> {
+            val map = mapOf(1 to "Lun", 2 to "Mar", 3 to "Mié", 4 to "Jue", 5 to "Vie", 6 to "Sáb", 7 to "Dom")
+            val labels = diasCsv.split(",").mapNotNull { it.trim().toIntOrNull()?.let { d -> map[d] } }
+            if (labels.isNotEmpty()) labels.joinToString(", ") else "Días específicos"
+        }
+        "cada_n_dias" -> "Cada ${intervalo.coerceAtLeast(1)} días"
+        "mensual" -> "Día ${diaMes.coerceIn(1, 31)} de cada mes"
+        else -> "Recurrente"
+    }
+
+@Composable
+private fun InteractiveAgendaCalendarCard(
+    todayMidnight: Long,
+    selectedDateMillis: Long,
+    isDayFilterActive: Boolean,
+    monthOffset: Int,
+    expandedMonth: Boolean,
+    dayStats: Map<Long, DayAgendaSummary>,
+    accentColor: Color,
+    onToggleExpanded: () -> Unit,
+    onMonthOffsetChange: (Int) -> Unit,
+    onSelectDate: (Long) -> Unit,
+    onGoToday: () -> Unit
+) {
+    val calMonth = remember(monthOffset, todayMidnight) {
+        Calendar.getInstance().apply {
+            timeInMillis = todayMidnight
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, monthOffset)
+        }
+    }
+    val monthTitle = remember(calMonth) {
+        SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag("es-ES"))
+            .format(Date(calMonth.timeInMillis))
+            .replaceFirstChar { it.uppercase() }
+    }
+
+    val weekDays = remember(selectedDateMillis) {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = localMidnight(selectedDateMillis)
+            val dow = get(Calendar.DAY_OF_WEEK)
+            val shift = if (dow == Calendar.SUNDAY) -6 else (Calendar.MONDAY - dow)
+            add(Calendar.DAY_OF_MONTH, shift)
+        }
+        (0 until 7).map { offset ->
+            val c = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, offset) }
+            localMidnight(c.timeInMillis)
+        }
+    }
+
+    val monthCells = remember(calMonth) {
+        val firstDow = calMonth.get(Calendar.DAY_OF_WEEK)
+        val leading = if (firstDow == Calendar.SUNDAY) 6 else firstDow - Calendar.MONDAY
+        val daysInMonth = calMonth.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val list = mutableListOf<Long?>()
+        repeat(leading) { list.add(null) }
+        for (d in 1..daysInMonth) {
+            val c = (calMonth.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, d) }
+            list.add(localMidnight(c.timeInMillis))
+        }
+        while (list.size % 7 != 0) list.add(null)
+        list
+    }
+
+    val dowLabels = listOf("L", "M", "X", "J", "V", "S", "D")
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = FieldSurfaceContainerLowest,
+        border = BorderStroke(1.dp, FieldOutlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    IconButton(onClick = { onMonthOffsetChange(-1) }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.ChevronLeft, contentDescription = "Mes anterior", tint = FieldDarkBorder, modifier = Modifier.size(18.dp))
+                    }
+                    Text(
+                        text = monthTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = FieldDarkBorder,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    IconButton(onClick = { onMonthOffsetChange(1) }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.ChevronRight, contentDescription = "Mes siguiente", tint = FieldDarkBorder, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = onGoToday,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("Hoy", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = FieldSurfaceContainerHigh,
+                        modifier = Modifier.clickable { onToggleExpanded() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (expandedMonth) Icons.Default.UnfoldLess else Icons.Default.CalendarMonth,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (expandedMonth) "Semana" else "Mes",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = FieldDarkBorder
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                dowLabels.forEach { d ->
+                    Text(
+                        text = d,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = FieldOnSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            if (!expandedMonth) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    weekDays.forEach { dayMs ->
+                        CalendarDayCell(
+                            dayMs = dayMs,
+                            todayMidnight = todayMidnight,
+                            isSelected = isDayFilterActive && dayMs == localMidnight(selectedDateMillis),
+                            summary = dayStats[dayMs],
+                            accentColor = accentColor,
+                            onClick = { onSelectDate(dayMs) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    monthCells.chunked(7).forEach { week ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            week.forEach { dayMs ->
+                                if (dayMs == null) {
+                                    Spacer(modifier = Modifier.weight(1f).height(38.dp))
+                                } else {
+                                    CalendarDayCell(
+                                        dayMs = dayMs,
+                                        todayMidnight = todayMidnight,
+                                        isSelected = isDayFilterActive && dayMs == localMidnight(selectedDateMillis),
+                                        summary = dayStats[dayMs],
+                                        accentColor = accentColor,
+                                        onClick = { onSelectDate(dayMs) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Leyenda compacta de indicadores
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF4338CA)))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Repetitiva", fontSize = 10.sp, color = FieldOnSurfaceVariant)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(FieldGreenPositive))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Única", fontSize = 10.sp, color = FieldOnSurfaceVariant)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(FieldError))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Urgente", fontSize = 10.sp, color = FieldOnSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarDayCell(
+    dayMs: Long,
+    todayMidnight: Long,
+    isSelected: Boolean,
+    summary: DayAgendaSummary?,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cal = remember(dayMs) { Calendar.getInstance().apply { timeInMillis = dayMs } }
+    val dayNum = cal.get(Calendar.DAY_OF_MONTH)
+    val isToday = dayMs == todayMidnight
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = when {
+            isSelected -> accentColor
+            isToday -> accentColor.copy(alpha = 0.14f)
+            else -> FieldSurfaceContainerLow
+        },
+        border = BorderStroke(
+            width = if (isToday && !isSelected) 1.5.dp else 1.dp,
+            color = when {
+                isSelected -> accentColor
+                isToday -> accentColor
+                else -> FieldOutlineVariant.copy(alpha = 0.7f)
+            }
+        ),
+        modifier = modifier
+            .height(38.dp)
+            .clickable { onClick() }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = dayNum.toString(),
+                fontSize = 12.sp,
+                fontWeight = if (isSelected || isToday) FontWeight.Black else FontWeight.SemiBold,
+                color = if (isSelected) Color.White else if (isToday) accentColor else FieldDarkBorder
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (summary?.hasRecurring == true) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) Color.White else Color(0xFF4338CA))
+                    )
+                }
+                if (summary?.hasUnique == true) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) Color.White.copy(alpha = 0.85f) else FieldGreenPositive)
+                    )
+                }
+                if (summary?.hasUrgentPending == true) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) Color(0xFFFDE047) else FieldError)
+                    )
+                }
+            }
+        }
     }
 }

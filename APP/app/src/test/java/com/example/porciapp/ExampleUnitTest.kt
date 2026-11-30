@@ -62,7 +62,7 @@ class ExampleUnitTest {
         assertFalse(cleanOp.accionesRapidas.contains("TREATMENT"))
         assertFalse(cleanOp.accionesRapidas.contains("REPRODUCTIVE_EVENT"))
         assertFalse(cleanOp.accionesRapidas.contains("MORTALITY"))
-        assertEquals(listOf("FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "ANIMALS"), cleanOp.accionesRapidas)
+        assertEquals(listOf("FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "FIELD_OPERATIONS"), cleanOp.accionesRapidas)
         assertFalse(cleanOp.navInferior.contains("TREATMENT"))
         assertEquals("NIO", cleanOp.monedaPreferida)
         assertEquals("GALP-02", cleanOp.galponPredeterminado)

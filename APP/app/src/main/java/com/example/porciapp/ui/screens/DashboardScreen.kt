@@ -105,6 +105,7 @@ fun DashboardScreen(
     onNavigateToAnimals: () -> Unit = {},
     onNavigateToTasksSchedule: () -> Unit = {},
     onNavigateToMortality: () -> Unit = {},
+    onNavigateToInventory: () -> Unit = {},
     onToggleTask: (id: String, completed: Boolean, observaciones: String) -> Unit = { _, _, _ -> },
     onMarcarNotificacionLeida: (String) -> Unit = {},
     onSyncNow: () -> Unit = {},
@@ -163,7 +164,66 @@ fun DashboardScreen(
         silosDisplay.minOfOrNull { it.diasAutonomia } ?: 0
     }
 
+    val visibleInsumosForRole = remember(insumosCatalog, catalogState.insumosDetalle, activeRole) {
+        val base = if (insumosCatalog.isNotEmpty()) {
+            insumosCatalog
+        } else {
+            catalogState.insumosDetalle.map {
+                CatInsumoEntity(
+                    sku = it.sku,
+                    id = it.id,
+                    nombre = it.nombre,
+                    categoriaCodigo = it.categoriaCodigo,
+                    unidadMedida = it.unidadMedida,
+                    stockActual = it.stockActual,
+                    stockMinimo = it.stockMinimo,
+                    costoUnitarioUsd = it.costoUnitarioUsd,
+                    siloCodigo = it.siloCodigo,
+                    categoriaNombre = it.categoriaNombre,
+                    descripcion = it.descripcion
+                )
+            }
+        }
+        if (activeRole == UserRole.OPERARIO) {
+            base.filterNot { item ->
+                val c = item.categoriaCodigo.uppercase()
+                val n = item.categoriaNombre.lowercase()
+                c in setOf("MED", "VAC", "BIOL", "FARM") ||
+                    n.contains("medic") || n.contains("vacun") || n.contains("antibiot") || n.contains("farmac")
+            }
+        } else base
+    }
+    val lowStockRoleCount = remember(visibleInsumosForRole) {
+        visibleInsumosForRole.count { it.stockActual <= it.stockMinimo }
+    }
+
     fun buildActionForKey(key: String, isEmphasis: Boolean): RoleActionItem = when (key) {
+        "INVENTORY" -> when (activeRole) {
+            UserRole.OPERARIO -> RoleActionItem(
+                title = "Bodega de Campo",
+                subtitle = "Insumos, bioseguridad y silos",
+                badge = if (lowStockRoleCount > 0) "$lowStockRoleCount bajo mín." else "${visibleInsumosForRole.size} ítems",
+                icon = Icons.Default.Inventory2,
+                isPrimaryEmphasis = isEmphasis,
+                onClick = onNavigateToInventory
+            )
+            UserRole.VETERINARIO -> RoleActionItem(
+                title = "Vademécum & Prot.",
+                subtitle = "Medicina, vacunas y protocolos",
+                badge = if (catalogState.protocolosVacunales.isNotEmpty()) "${catalogState.protocolosVacunales.size} prot." else "${visibleInsumosForRole.size} ítems",
+                icon = Icons.Default.MedicalInformation,
+                isPrimaryEmphasis = isEmphasis,
+                onClick = onNavigateToInventory
+            )
+            UserRole.ADMINISTRADOR -> RoleActionItem(
+                title = "Inventario & Costos",
+                subtitle = "Stock, categorías y proveedores",
+                badge = if (lowStockRoleCount > 0) "$lowStockRoleCount en alerta" else "${visibleInsumosForRole.size} ítems",
+                icon = Icons.Default.Inventory2,
+                isPrimaryEmphasis = isEmphasis,
+                onClick = onNavigateToInventory
+            )
+        }
         "FEED_SUPPLY" -> RoleActionItem(
             title = "Dar Alimento",
             subtitle = if (activeRole == UserRole.ADMINISTRADOR) "Consumo de silos y lotes" else "Dispensar ración a tolva/lote",
@@ -238,7 +298,10 @@ fun DashboardScreen(
         tareasPendientesCount,
         totalAnimalesLotes,
         tratamientosHoy,
-        partosHoy
+        partosHoy,
+        visibleInsumosForRole.size,
+        lowStockRoleCount,
+        catalogState.protocolosVacunales.size
     ) {
         effectivePrefs.accionesRapidas.mapIndexed { idx, key ->
             buildActionForKey(key, isEmphasis = idx < 2)
@@ -363,6 +426,31 @@ fun DashboardScreen(
                         )
                     )
                 }
+            visibleInsumosForRole.forEach { ins ->
+                val catTag = ins.categoriaNombre.ifBlank { ins.categoriaCodigo }
+                add(
+                    QuickSearchEntry(
+                        code = ins.nombre,
+                        description = "$catTag (${ins.sku}) • ${ins.stockActual.roundToInt()} ${ins.unidadMedida}",
+                        category = "Insumos",
+                        actionLabel = if (activeRole == UserRole.VETERINARIO) "Vademécum" else "Bodega",
+                        onSelect = onNavigateToInventory
+                    )
+                )
+            }
+            if (activeRole != UserRole.OPERARIO) {
+                catalogState.protocolosVacunales.forEach { p ->
+                    add(
+                        QuickSearchEntry(
+                            code = p.nombre,
+                            description = "Día ${p.diaVida} • ${p.tipoBiologico} (${p.dosisRecomendada})",
+                            category = "Sanidad",
+                            actionLabel = "Protocolo",
+                            onSelect = onNavigateToInventory
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -426,6 +514,22 @@ fun DashboardScreen(
                     onRetryFailed = onRetryFailed,
                     onDiscardFailed = onDiscardFailed,
                     onOpenSyncQueue = { showSyncQueueDialog = true }
+                )
+            }
+
+            // 1A. ENFOQUE OPERATIVO PERSONALIZADO DEL DÍA POR ROL
+            item {
+                RoleDailyFocusCard(
+                    activeRole = activeRole,
+                    tareas = tareas,
+                    silos = silosDisplay,
+                    cerdasCount = catalogState.cerdas.size,
+                    protocolosCount = catalogState.protocolosVacunales.size,
+                    insumosCount = visibleInsumosForRole.size,
+                    lowStockCount = lowStockRoleCount,
+                    rutinasActivasCount = catalogState.rutinasRecurrentes.count { it.activa },
+                    onOpenInventory = onNavigateToInventory,
+                    onOpenAgenda = onNavigateToTasksSchedule
                 )
             }
 
@@ -1110,6 +1214,129 @@ fun DashboardScreen(
                 }
             }
 
+            // 5B. BODEGA & CATÁLOGO SINCRONIZADO DESDE LA WEB (PERSONALIZADO POR ROL)
+            if (effectivePrefs.hasModule("BODEGA_INSUMOS") && visibleInsumosForRole.isNotEmpty()) {
+                item {
+                    val isUsdPref = effectivePrefs.monedaPreferida.equals("USD", ignoreCase = true)
+                    val previewInsumos = remember(visibleInsumosForRole) {
+                        visibleInsumosForRole
+                            .sortedWith(compareByDescending<CatInsumoEntity> { it.stockActual <= it.stockMinimo }.thenBy { it.nombre })
+                            .take(4)
+                    }
+                    val categoriasCount = remember(visibleInsumosForRole) {
+                        visibleInsumosForRole.map { it.categoriaNombre.ifBlank { it.categoriaCodigo } }.distinct().size
+                    }
+                    val roleAccent = when (activeRole) {
+                        UserRole.OPERARIO -> RoleOperarioAccent
+                        UserRole.VETERINARIO -> RoleVeterinarioAccent
+                        UserRole.ADMINISTRADOR -> RoleAdminAccent
+                    }
+
+                    TactileCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        backgroundColor = FieldSurfaceContainerLowest
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Inventory2,
+                                    contentDescription = null,
+                                    tint = roleAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = when (activeRole) {
+                                        UserRole.OPERARIO -> "BODEGA DE CAMPO ($categoriasCount cat.)"
+                                        UserRole.VETERINARIO -> "VADEMÉCUM & PROT. (${catalogState.protocolosVacunales.size})"
+                                        UserRole.ADMINISTRADOR -> "INSUMOS WEB (${visibleInsumosForRole.size} ítems)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = FieldDarkBorder,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Ver todo →",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = roleAccent,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.clickable { onNavigateToInventory() }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            previewInsumos.forEach { ins ->
+                                val isLow = ins.stockActual <= ins.stockMinimo
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isLow) FieldWarningContainer.copy(alpha = 0.55f) else FieldSurfaceContainerLow)
+                                        .border(BorderStroke(1.dp, if (isLow) FieldOrangeWarning else FieldOutlineVariant), RoundedCornerShape(8.dp))
+                                        .clickable { onNavigateToInventory() }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = ins.nombre,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = FieldDarkBorder,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${ins.categoriaNombre.ifBlank { ins.categoriaCodigo }} • ${ins.sku}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontSize = 11.sp,
+                                            color = FieldOnSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "${ins.stockActual.roundToInt()} ${ins.unidadMedida.ifBlank { "und" }}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = if (isLow) FieldError else FieldGreenPositive
+                                        )
+                                        if (activeRole.puedeVerCostos && ins.costoUnitarioUsd > 0) {
+                                            val unitPrice = if (isUsdPref) ins.costoUnitarioUsd else ins.costoUnitarioUsd * 36.80
+                                            val sym = if (isUsdPref) "$" else "C$"
+                                            Text(
+                                                text = "$sym${String.format(Locale.US, "%,.2f", unitPrice)}/u",
+                                                fontSize = 10.sp,
+                                                color = RoleAdminAccent,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        } else if (isLow) {
+                                            Text("Bajo mín.", fontSize = 10.sp, color = FieldError, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 6. BUSCADOR RÁPIDO DE LOTES, CERDAS, GALPONES Y CORRALES REALES
             if (effectivePrefs.hasModule("BUSCADOR_CAMPO")) {
                 item {
@@ -1152,9 +1379,9 @@ fun DashboardScreen(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         val categorias = when (activeRole) {
-                            UserRole.OPERARIO -> listOf("Todas", "Nutrición", "Silos", "Instalaciones")
-                            UserRole.VETERINARIO -> listOf("Todas", "Reproducción", "Sanidad", "Instalaciones")
-                            UserRole.ADMINISTRADOR -> listOf("Todas", "Reproducción", "Nutrición", "Sanidad", "Silos", "Instalaciones")
+                            UserRole.OPERARIO -> listOf("Todas", "Insumos", "Nutrición", "Silos", "Instalaciones")
+                            UserRole.VETERINARIO -> listOf("Todas", "Insumos", "Reproducción", "Sanidad", "Instalaciones")
+                            UserRole.ADMINISTRADOR -> listOf("Todas", "Insumos", "Reproducción", "Nutrición", "Sanidad", "Silos", "Instalaciones")
                         }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2141,6 +2368,21 @@ private fun QuickDashboardTaskRow(
                 )
             }
             Spacer(modifier = Modifier.width(6.dp))
+            if (tarea.esRecurrente) {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = Color(0xFF4338CA).copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = "REP",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF3730A3),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+            }
             Surface(
                 shape = RoundedCornerShape(4.dp),
                 color = if (tarea.prioridad.equals("Urgente", true) || tarea.prioridad.equals("Alta", true))
@@ -2216,3 +2458,133 @@ private fun CompactMetricTile(
         )
     }
 }
+
+@Composable
+private fun RoleDailyFocusCard(
+    activeRole: UserRole,
+    tareas: List<TareaEntity>,
+    silos: List<com.example.porciapp.data.repository.CatalogSilo>,
+    cerdasCount: Int,
+    protocolosCount: Int,
+    insumosCount: Int,
+    lowStockCount: Int,
+    rutinasActivasCount: Int,
+    onOpenInventory: () -> Unit,
+    onOpenAgenda: () -> Unit
+) {
+    val totalTareas = tareas.size
+    val completadas = tareas.count { it.completada }
+    val pctTareas = if (totalTareas > 0) (completadas.toFloat() / totalTareas.toFloat()).coerceIn(0f, 1f) else 1f
+    val silosCriticos = silos.count { it.pctOcupacion < 35.0 }
+
+    val (accent, bg, titulo, resumen, ctaText, onCta) = when (activeRole) {
+        UserRole.OPERARIO -> listOf(
+            RoleOperarioAccent,
+            RoleOperarioContainer,
+            "Tu Turno Operativo • $completadas/$totalTareas tareas listas",
+            if (silosCriticos > 0) "$silosCriticos silo(s) bajo 35% • $insumosCount insumos disponibles en bodega"
+            else "Silos en nivel estable • $insumosCount insumos disponibles en bodega",
+            "Bodega",
+            onOpenInventory
+        )
+        UserRole.VETERINARIO -> listOf(
+            RoleVeterinarioAccent,
+            RoleVeterinarioContainer,
+            "Radar Sanitario • $cerdasCount cerdas y $protocolosCount protocolos",
+            if (lowStockCount > 0) "$lowStockCount producto(s) clínicos bajo stock mínimo"
+            else "Vademécum al día • $rutinasActivasCount rutina(s) programadas",
+            "Vademécum",
+            onOpenInventory
+        )
+        UserRole.ADMINISTRADOR -> listOf(
+            RoleAdminAccent,
+            RoleAdminContainer,
+            "Control Ejecutivo • $rutinasActivasCount rutinas activas",
+            if (lowStockCount > 0) "$lowStockCount insumo(s) en alerta de compra • ${tareas.count { !it.completada }} tareas pendientes"
+            else "Stock bajo control ($insumosCount ítems) • ${tareas.count { !it.completada }} tareas pendientes",
+            "Agenda",
+            onOpenAgenda
+        )
+    }.let { arr ->
+        @Suppress("UNCHECKED_CAST")
+        FocusUiHolder(
+            accent = arr[0] as Color,
+            bg = arr[1] as Color,
+            titulo = arr[2] as String,
+            resumen = arr[3] as String,
+            ctaText = arr[4] as String,
+            onCta = arr[5] as () -> Unit
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bg.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = titulo,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = FieldDarkBorder,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = resumen,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 11.sp,
+                        color = FieldOnSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = accent,
+                    modifier = Modifier.clickable { onCta() }
+                ) {
+                    Text(
+                        text = ctaText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            if (activeRole == UserRole.OPERARIO && totalTareas > 0) {
+                LinearProgressIndicator(
+                    progress = { pctTareas },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = accent,
+                    trackColor = FieldSurfaceContainerLowest
+                )
+            }
+        }
+    }
+}
+
+private data class FocusUiHolder(
+    val accent: Color,
+    val bg: Color,
+    val titulo: String,
+    val resumen: String,
+    val ctaText: String,
+    val onCta: () -> Unit
+)

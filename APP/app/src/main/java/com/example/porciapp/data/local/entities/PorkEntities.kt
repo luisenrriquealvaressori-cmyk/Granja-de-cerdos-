@@ -100,7 +100,13 @@ data class TareaEntity(
     val verificadoPor: String? = null,
     val observaciones: String = "",
     val sincronizado: Boolean = false,
-    val esRecurrente: Boolean = false
+    val esRecurrente: Boolean = false,
+    val frecuencia: String = "unica",
+    val diasSemanaCsv: String = "",
+    val intervaloDias: Int = 1,
+    val fechaFinMs: Long = 0L,
+    val rutinaId: String = "",
+    val asignadoARol: String = ""
 )
 
 @Entity(tableName = "bajas_mortalidad")
@@ -220,7 +226,9 @@ data class CatInsumoEntity(
     val stockActual: Double,
     val stockMinimo: Double,
     val costoUnitarioUsd: Double,
-    val siloCodigo: String
+    val siloCodigo: String,
+    val categoriaNombre: String = "",
+    val descripcion: String = ""
 )
 
 @Entity(tableName = "cat_labores")

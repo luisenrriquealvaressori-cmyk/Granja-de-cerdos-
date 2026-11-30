@@ -13,6 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.porciapp.data.model.UserProfile
 import com.example.porciapp.data.model.UserRole
 import com.example.porciapp.data.model.WorkspaceUiPreferences
@@ -52,6 +55,30 @@ class MainActivity : ComponentActivity() {
                 val isOnline by networkMonitor.isOnline.collectAsState()
                 val isSyncing by farmRepository.isSyncing.collectAsState()
                 val lastSyncAtMillis by farmRepository.lastSyncAtMillis.collectAsState()
+                val lifecycleOwner = LocalLifecycleOwner.current
+
+                DisposableEffect(lifecycleOwner, activeSession?.token, isOnline, lastSyncAtMillis) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            val session = activeSession
+                            val elapsed = System.currentTimeMillis() - lastSyncAtMillis
+                            if (isOnline &&
+                                session != null &&
+                                !session.isExpired() &&
+                                !session.token.startsWith("OFFLINE_BEARER") &&
+                                elapsed >= 15_000L
+                            ) {
+                                coroutineScope.launch {
+                                    try {
+                                        farmRepository.refreshCatalog()
+                                    } catch (_: Exception) {}
+                                }
+                            }
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
 
                 // Si no hay sesión válida, la pantalla de inicio es Login
                 var currentScreen by remember(activeSession) {
@@ -195,6 +222,7 @@ class MainActivity : ComponentActivity() {
                             Screen.TasksSchedule -> "tareas"
                             Screen.Animals -> "animales"
                             Screen.Mortality -> "bajas"
+                            Screen.CatalogInventory -> "inventario"
                             else -> "inicio"
                         }
 
@@ -217,6 +245,7 @@ class MainActivity : ComponentActivity() {
                                         "tareas" -> Screen.TasksSchedule
                                         "animales" -> Screen.Animals
                                         "bajas" -> Screen.Mortality
+                                        "inventario" -> Screen.CatalogInventory
                                         else -> Screen.Dashboard
                                     }
                                 }
@@ -308,6 +337,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onNavigateToTasksSchedule = { currentScreen = Screen.TasksSchedule },
                                     onNavigateToMortality = { currentScreen = Screen.Mortality },
+                                    onNavigateToInventory = { currentScreen = Screen.CatalogInventory },
                                     onToggleTask = { id, completed, obs ->
                                         coroutineScope.launch {
                                             farmRepository.toggleTask(id, completed, obs)
@@ -580,9 +610,25 @@ class MainActivity : ComponentActivity() {
                                     horariosCatalog = horariosCat,
                                     operariosCatalog = operariosCat,
                                     uiPrefs = uiPrefs,
+                                    isSyncing = isSyncing,
                                     onBackClick = {
                                         currentScreen = Screen.Dashboard
                                         selectedTabIndex = 0
+                                    },
+                                    onRefreshCatalog = {
+                                        coroutineScope.launch {
+                                            when (val res = farmRepository.syncAll()) {
+                                                is FarmRepository.SyncAllResult.Synced -> snackbarHostState.showSnackbar(res.message)
+                                                is FarmRepository.SyncAllResult.AuthRequired -> snackbarHostState.showSnackbar(res.message)
+                                                is FarmRepository.SyncAllResult.OfflineOrFailed -> snackbarHostState.showSnackbar(res.message)
+                                            }
+                                        }
+                                    },
+                                    onToggleRutina = { rutId, activa ->
+                                        coroutineScope.launch {
+                                            farmRepository.toggleRutinaRecurrente(rutId, activa)
+                                            syncAndNotify(if (activa) "Rutina reactivada" else "Rutina pausada")
+                                        }
                                     },
                                     onToggleTask = { id, completed, obs ->
                                         coroutineScope.launch {
@@ -593,9 +639,36 @@ class MainActivity : ComponentActivity() {
                                     onSaveNewTask = { nuevaTarea ->
                                         coroutineScope.launch {
                                             farmRepository.scheduleTask(nuevaTarea)
-                                            syncAndNotify("Tarea '${nuevaTarea.titulo}' programada")
+                                            val label = if (nuevaTarea.esRecurrente) "Rutina '${nuevaTarea.titulo}'" else "Tarea '${nuevaTarea.titulo}'"
+                                            syncAndNotify("$label programada")
                                         }
                                     }
+                                )
+                            }
+                            is Screen.CatalogInventory -> {
+                                CatalogInventoryScreen(
+                                    activeProfile = activeProfile,
+                                    insumosCatalog = insumosCat,
+                                    laboresCatalog = laboresCat,
+                                    horariosCatalog = horariosCat,
+                                    clinicosCatalog = clinicosCat,
+                                    uiPrefs = uiPrefs,
+                                    isSyncing = isSyncing,
+                                    onBackClick = {
+                                        currentScreen = Screen.Dashboard
+                                        selectedTabIndex = 0
+                                    },
+                                    onRefreshCatalog = {
+                                        coroutineScope.launch {
+                                            when (val res = farmRepository.syncAll()) {
+                                                is FarmRepository.SyncAllResult.Synced -> snackbarHostState.showSnackbar(res.message)
+                                                is FarmRepository.SyncAllResult.AuthRequired -> snackbarHostState.showSnackbar(res.message)
+                                                is FarmRepository.SyncAllResult.OfflineOrFailed -> snackbarHostState.showSnackbar(res.message)
+                                            }
+                                        }
+                                    },
+                                    onNavigateToFeedSupply = { currentScreen = Screen.FeedSupply },
+                                    onNavigateToTreatment = { currentScreen = Screen.Treatment }
                                 )
                             }
                             is Screen.Mortality -> {

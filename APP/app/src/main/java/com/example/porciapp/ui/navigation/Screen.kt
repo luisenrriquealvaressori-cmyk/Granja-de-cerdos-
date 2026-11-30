@@ -12,4 +12,5 @@ sealed class Screen(val title: String) {
     data object FieldOperations : Screen("Mano de Obra & Gastos")
     data object TasksSchedule : Screen("Agenda & Tareas")
     data object Mortality : Screen("Bajas & Mortalidad")
+    data object CatalogInventory : Screen("Bodega & Catálogos")
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -495,7 +496,7 @@ fun RoleSelectionDialog(
                                 onLogout()
                             },
                             text = "Cerrar Turno",
-                            icon = Icons.Default.Logout,
+                            icon = Icons.AutoMirrored.Filled.Logout,
                             backgroundColor = FieldErrorContainer,
                             contentColor = FieldOnErrorContainer,
                             minHeight = 46.dp,
@@ -602,6 +603,7 @@ fun CustomizeWorkspaceDialog(
 
     fun moduleLabel(key: String) = when (key) {
         "ACCIONES_RAPIDAS" -> "Accesos Rápidos (2x2)"
+        "BODEGA_INSUMOS" -> "Bodega / Catálogo Web"
         "TAREAS_HOY" -> "Agenda & Tareas de Hoy"
         "METRICAS_VIVO" -> "Resumen de Granja"
         "SILOS_NIVEL" -> "Nivel de Silos & Bodega"
@@ -615,6 +617,11 @@ fun CustomizeWorkspaceDialog(
         "REPRODUCTIVE_EVENT" -> "Partos & IA"
         "TREATMENT" -> "Sanidad"
         "FIELD_OPERATIONS" -> if (activeRole == UserRole.OPERARIO) "Labores" else "Gastos/Labores"
+        "INVENTORY" -> when (activeRole) {
+            UserRole.OPERARIO -> "Bodega"
+            UserRole.VETERINARIO -> "Vademécum"
+            UserRole.ADMINISTRADOR -> "Inventario"
+        }
         "ANIMALS" -> "Animales"
         "TASKS_SCHEDULE" -> "Agenda"
         "MORTALITY" -> "Mortalidad"
@@ -623,6 +630,11 @@ fun CustomizeWorkspaceDialog(
 
     fun navLabel(key: String) = when (key) {
         "DASHBOARD" -> "Inicio (Fijo)"
+        "INVENTORY" -> when (activeRole) {
+            UserRole.OPERARIO -> "Bodega"
+            UserRole.VETERINARIO -> "Vademécum"
+            UserRole.ADMINISTRADOR -> "Inventario"
+        }
         "FEED_SUPPLY" -> "Alimento"
         "FIELD_OPERATIONS" -> if (activeRole == UserRole.OPERARIO) "Labores" else "Gastos"
         "TASKS_SCHEDULE" -> "Tareas"
