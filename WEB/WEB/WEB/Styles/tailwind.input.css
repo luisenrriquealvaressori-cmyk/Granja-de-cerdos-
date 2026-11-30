@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.material-symbols-outlined {
+    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    font-size: 20px;
+    display: inline-block;
+    vertical-align: middle;
+    line-height: 1;
+}
+.material-symbols-outlined.fill {
+    font-variation-settings: 'FILL' 1;
+}
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+    outline: 2px solid #566342;
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+.skip-link {
+    position: absolute;
+    left: 8px;
+    top: -48px;
+    z-index: 100;
+    background: #566342;
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-weight: 600;
+    transition: top .15s;
+}
+.skip-link:focus {
+    top: 8px;
+}
+thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+form[aria-busy="true"] {
+    cursor: progress;
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

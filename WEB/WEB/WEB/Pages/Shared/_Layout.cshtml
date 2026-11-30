@@ -15,92 +15,10 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     
-    <!-- Tailwind CSS with Forms & Container Queries -->
-    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <!-- Tailwind CSS Precompilado Estático -->
+    <link rel="stylesheet" href="~/css/app.min.css" asp-append-version="true" />
     <!-- Chart.js 4.4 for Modern Animated Bar & Financial Visualizations -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-    <script id="tailwind-config">
-        tailwind.config = {
-            darkMode: "class",
-            theme: {
-                extend: {
-                    colors: {
-                        "primary": "#566342",
-                        "primary-container": "#a3b18a",
-                        "primary-fixed": "#dae8be",
-                        "primary-fixed-dim": "#becca3",
-                        "on-primary": "#ffffff",
-                        "on-primary-fixed": "#141f05",
-                        "on-primary-fixed-variant": "#3f4b2c",
-                        "on-primary-container": "#384425",
-                        "secondary": "#45664b",
-                        "secondary-container": "#c4e9c7",
-                        "secondary-fixed": "#c7ecca",
-                        "secondary-fixed-dim": "#abd0af",
-                        "on-secondary": "#ffffff",
-                        "on-secondary-fixed": "#02210c",
-                        "on-secondary-fixed-variant": "#2e4e35",
-                        "on-secondary-container": "#4a6a4f",
-                        "tertiary": "#406840",
-                        "tertiary-container": "#8bb788",
-                        "tertiary-fixed": "#c1eebc",
-                        "tertiary-fixed-dim": "#a5d2a2",
-                        "on-tertiary": "#ffffff",
-                        "on-tertiary-fixed": "#002106",
-                        "on-tertiary-fixed-variant": "#284f2a",
-                        "on-tertiary-container": "#214824",
-                        "surface": "#f9f9fb",
-                        "surface-dim": "#d9dadc",
-                        "surface-bright": "#f9f9fb",
-                        "surface-container-lowest": "#ffffff",
-                        "surface-container-low": "#f3f3f6",
-                        "surface-container": "#edeef0",
-                        "surface-container-high": "#e8e8ea",
-                        "surface-container-highest": "#e2e2e5",
-                        "on-surface": "#1a1c1e",
-                        "on-surface-variant": "#45483f",
-                        "outline": "#76786e",
-                        "outline-variant": "#c6c8bb",
-                        "error": "#ba1a1a",
-                        "error-container": "#ffdad6",
-                        "on-error": "#ffffff",
-                        "on-error-container": "#93000a",
-                        "background": "#f9f9fb",
-                        "on-background": "#1a1c1e"
-                    },
-                    fontFamily: {
-                        "headline": ["Plus Jakarta Sans", "sans-serif"],
-                        "body": ["Inter", "sans-serif"]
-                    }
-                }
-            }
-        }
-    </script>
-    <style>
-        .material-symbols-outlined {
-            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
-            font-size: 20px;
-            display: inline-block;
-            vertical-align: middle;
-            line-height: 1;
-        }
-        .material-symbols-outlined.fill {
-            font-variation-settings: 'FILL' 1;
-        }
-        .tabular-nums {
-            font-variant-numeric: tabular-nums;
-        }
-        /* Foco visible para teclado en todos los controles */
-        :focus-visible { outline: 2px solid #566342; outline-offset: 2px; border-radius: 6px; }
-        .skip-link { position: absolute; left: 8px; top: -48px; z-index: 100; background: #566342; color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; transition: top .15s; }
-        .skip-link:focus { top: 8px; }
-        /* Encabezados de tabla fijos al desplazar */
-        thead th { position: sticky; top: 0; z-index: 1; }
-        form[aria-busy="true"] { cursor: progress; }
-        @@media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
-        }
-    </style>
 </head>
 <body class="h-full bg-surface text-on-surface antialiased flex flex-col font-body text-sm overflow-x-hidden">
     <a href="#contenido" class="skip-link">Saltar al contenido</a>

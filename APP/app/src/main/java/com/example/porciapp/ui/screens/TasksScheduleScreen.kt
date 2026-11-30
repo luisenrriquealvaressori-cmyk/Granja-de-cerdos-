@@ -15,6 +15,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -517,7 +520,7 @@ private fun TactileTaskItemCard(
         "nutricion", "nutrición", "alimentacion" -> Icons.Default.Inventory2
         "bioseguridad" -> Icons.Default.Shield
         "mantenimiento" -> Icons.Default.Build
-        else -> Icons.Default.Assignment
+        else -> Icons.AutoMirrored.Filled.Assignment
     }
 
     TactileCard(
@@ -932,7 +935,7 @@ fun NewTaskDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.EventNote, contentDescription = null, tint = FieldPrimary)
+                Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = null, tint = FieldPrimary)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Programar Tarea de Granja", fontWeight = FontWeight.Bold, color = FieldDarkBorder)
             }
@@ -951,7 +954,7 @@ fun NewTaskDialog(
                     selectedSubtitle = plantillasItems.firstOrNull { it.id == selectedPlantillaId }?.subtitle.orEmpty(),
                     selectedBadge = plantillasItems.firstOrNull { it.id == selectedPlantillaId }?.badge.orEmpty(),
                     placeholder = "Seleccionar plantilla o labor estándar...",
-                    leadingIcon = Icons.Default.PlaylistAddCheck,
+                    leadingIcon = Icons.AutoMirrored.Filled.PlaylistAddCheck,
                     compact = true,
                     onClick = {
                         usarTituloPersonalizado = false

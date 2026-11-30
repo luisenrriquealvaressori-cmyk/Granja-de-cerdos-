@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -942,7 +943,7 @@ fun DashboardScreen(
                                         title = "TAREAS CLÍNICAS",
                                         mainValue = "$tareasPendientesCount Pend.",
                                         subText = "Agenda sanitaria",
-                                        icon = Icons.Default.Assignment,
+                                        icon = Icons.AutoMirrored.Filled.Assignment,
                                         onClick = onNavigateToTasksSchedule,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -1935,7 +1936,7 @@ private fun RoleShiftHeaderCard(
                     TactileButton(
                         onClick = onOpenSyncQueue,
                         text = "Ver Cola",
-                        icon = Icons.Default.FormatListBulleted,
+                        icon = Icons.AutoMirrored.Filled.FormatListBulleted,
                         backgroundColor = FieldSurfaceContainer,
                         contentColor = FieldOnSurface,
                         minHeight = 38.dp,

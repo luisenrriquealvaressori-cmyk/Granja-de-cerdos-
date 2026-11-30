@@ -18,6 +18,9 @@ public partial class AgroPigDataService
     private static volatile bool _baseEntitiesListas;
     private static readonly SemaphoreSlim _baseLock = new(1, 1);
     private static long _cacheVersion = 1;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, NpgsqlDataSource> _dataSources = new();
+
+    public static long CurrentCacheVersion => Volatile.Read(ref _cacheVersion);
 
     public AgroPigDataService(
         IConfiguration configuration,
@@ -78,7 +81,12 @@ public partial class AgroPigDataService
         _ => "CC-MANT"
     };
 
-    private NpgsqlConnection CreateConnection() => new NpgsqlConnection(_connectionString);
+    private NpgsqlConnection CreateConnection()
+    {
+        var cs = _connectionString;
+        var ds = _dataSources.GetOrAdd(cs, static s => NpgsqlDataSource.Create(s));
+        return ds.CreateConnection();
+    }
 
     // =========================================================================
     // 0. AUTO-VERIFICACIÓN ESTRUCTURAL DE ENTIDADES BASE (ROLES Y CENTROS DE COSTO)
@@ -4857,6 +4865,25 @@ public partial class AgroPigDataService
         await EnsureBaseEntitiesAsync();
         var rol = ResolveRole(rolUsuario);
         var usuarioNom = ResolveUserName(nombreUsuario);
+
+        var reqKey = $"agropig:req_movil_cat:{rol}:{usuarioId}:{usuarioNom}";
+        if (_http.HttpContext?.Items.TryGetValue(reqKey, out var reqObj) == true && reqObj is MovilCatalogo reqCat)
+            return reqCat;
+
+        var cached = await _cache.GetOrCreateAsync(CacheKey("movil_cat", rol, usuarioId, usuarioNom), async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(60);
+            return await BuildCatalogoMovilUncachedAsync(usuarioId, rol, usuarioNom);
+        }) ?? new MovilCatalogo { GeneradoEn = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+
+        if (_http.HttpContext != null)
+            _http.HttpContext.Items[reqKey] = cached;
+
+        return cached;
+    }
+
+    private async Task<MovilCatalogo> BuildCatalogoMovilUncachedAsync(Guid? usuarioId, string rol, string usuarioNom)
+    {
         bool esAdmin = rol == AppRoles.Administrador;
         bool esVet = rol == AppRoles.Veterinario;
         bool esOp = rol == AppRoles.Operario;
@@ -5166,7 +5193,7 @@ public partial class AgroPigDataService
         catch { /* Resiliente */ }
 
         // 13. Preferencias de Interfaz Personalizable según Usuario / Rol
-        cat.PreferenciasUi = await ObtenerPreferenciasUiUsuarioAsync(usuarioId, rolUsuario);
+        cat.PreferenciasUi = await ObtenerPreferenciasUiUsuarioAsync(usuarioId, rol);
 
         return cat;
     }
@@ -5358,40 +5385,34 @@ public partial class AgroPigDataService
 
     public async Task<CatalogosFormularioWebViewModel> GetCatalogosFormularioWebAsync()
     {
-        var cat = await ObtenerCatalogoMovilAsync(CurrentUserId, _http.HttpContext?.User?.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value);
-        var vm = new CatalogosFormularioWebViewModel
+        var rol = ResolveRole(null);
+        var uid = CurrentUserId;
+        return await _cache.GetOrCreateAsync(CacheKey("form_cat", rol, uid), async entry =>
         {
-            Labores = cat.Labores.Where(l => l.TipoRegistro == "LABOR_CAMPO").ToList(),
-            GastosConceptos = cat.Labores.Where(l => l.TipoRegistro == "GASTO_OPERATIVO").ToList(),
-            Horarios = cat.Horarios,
-            PlantillasAgenda = cat.Horarios.Where(h => h.TipoHorario == "PLANTILLA_AGENDA").ToList(),
-            TurnosJornada = cat.Horarios.Where(h => h.TipoHorario == "TURNO_JORNADA").ToList(),
-            DosisIaHorarios = cat.Horarios.Where(h => h.TipoHorario == "DOSIS_IA").ToList(),
-            CausasMortalidad = cat.CatalogosClinicos.Where(c => c.TipoCatalogo == "CAUSA_MORTALIDAD").ToList(),
-            Diagnosticos = cat.CatalogosClinicos.Where(c => c.TipoCatalogo == "DIAGNOSTICO_CLINICO").ToList(),
-            ViasAdministracion = cat.CatalogosClinicos.Where(c => c.TipoCatalogo == "VIA_ADMINISTRACION").ToList(),
-            TecnicasIa = cat.CatalogosClinicos.Where(c => c.TipoCatalogo == "TECNICA_IA").ToList(),
-            LineasGeneticas = cat.LineasGeneticas,
-            Galpones = cat.Galpones,
-            Jaulas = cat.Jaulas,
-            Operadores = cat.Operarios,
-            Insumos = cat.InsumosDetalle,
-            Silos = cat.Silos,
-            Lotes = cat.Lotes
-        };
-
-        try
-        {
-            await using var conn = CreateConnection();
-            await conn.OpenAsync();
-            await using var cmdPrv = new NpgsqlCommand("SELECT nombre_comercial FROM proveedores WHERE activo = TRUE ORDER BY nombre_comercial;", conn);
-            await using var rPrv = await cmdPrv.ExecuteReaderAsync();
-            while (await rPrv.ReadAsync())
-                vm.Proveedores.Add(rPrv.GetString(0));
-        }
-        catch { /* Resiliente */ }
-
-        return vm;
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(60);
+            var cat = await ObtenerCatalogoMovilAsync(uid, rol);
+            return new CatalogosFormularioWebViewModel
+            {
+                Labores = cat.Labores.Where(l => l.TipoRegistro == "LABOR_CAMPO").ToList(),
+                GastosConceptos = cat.Labores.Where(l => l.TipoRegistro == "GASTO_OPERATIVO").ToList(),
+                Horarios = cat.Horarios,
+                PlantillasAgenda = cat.Horarios.Where(h => h.TipoHorario == "PLANTILLA_AGENDA").ToList(),
+                TurnosJornada = cat.Horarios.Where(h => h.TipoHorario == "TURNO_JORNADA").ToList(),
+                DosisIaHorarios = cat.Horarios.Where(h => h.TipoHorario == "DOSIS_IA").ToList(),
+                CausasMortalidad = cat.CatalogosClinicos.Where(c => c.TipoCatalogo == "CAUSA_MORTALIDAD").ToList(),
+                Diagnosticos = cat.CatalogosClinicos.Where(c => c.TipoCatalogo == "DIAGNOSTICO_CLINICO").ToList(),
+                ViasAdministracion = cat.CatalogosClinicos.Where(c => c.TipoCatalogo == "VIA_ADMINISTRACION").ToList(),
+                TecnicasIa = cat.CatalogosClinicos.Where(c => c.TipoCatalogo == "TECNICA_IA").ToList(),
+                LineasGeneticas = cat.LineasGeneticas,
+                Galpones = cat.Galpones,
+                Jaulas = cat.Jaulas,
+                Operadores = cat.Operarios,
+                Insumos = cat.InsumosDetalle,
+                Silos = cat.Silos,
+                Lotes = cat.Lotes,
+                Proveedores = cat.Proveedores
+            };
+        }) ?? new CatalogosFormularioWebViewModel();
     }
 
 

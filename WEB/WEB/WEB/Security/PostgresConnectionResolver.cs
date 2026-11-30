@@ -59,7 +59,14 @@ public static class PostgresConnectionResolver
             Host = uri.Host,
             Port = uri.Port > 0 ? uri.Port : 5432,
             Database = Uri.UnescapeDataString(uri.AbsolutePath.Trim('/')),
-            SslMode = SslMode.Require
+            SslMode = SslMode.Require,
+            Pooling = true,
+            MinPoolSize = 1,
+            MaxPoolSize = 20,
+            ConnectionIdleLifetime = 120,
+            KeepAlive = 30,
+            Timeout = 15,
+            CommandTimeout = 30
         };
 
         if (!string.IsNullOrEmpty(uri.UserInfo))

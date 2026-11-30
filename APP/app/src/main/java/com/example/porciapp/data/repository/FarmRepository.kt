@@ -641,9 +641,13 @@ class FarmRepository(private val context: Context) {
 
     // Actualizar catálogo de animales y productos desde el servidor y sembrar tareas/notificaciones
     suspend fun refreshCatalog(): ApiResult<Catalog> {
-        val res = catalogStore.refresh(apiClient)
-        if (res is ApiResult.Ok) {
-            val cat = res.value
+        val statusRes = catalogStore.refreshWithStatus(apiClient)
+        if (statusRes is ApiResult.Fail) return statusRes
+        val (cat, modified) = (statusRes as ApiResult.Ok).value
+        if (!modified) {
+            return ApiResult.Ok(cat)
+        }
+        run {
             // Las tareas de demostración (TASK-0x) de versiones anteriores ya no existen en el servidor
             tareaDao.deleteLegacySeed()
             syncQueueDao.deleteLegacyTaskItems()
@@ -826,7 +830,7 @@ class FarmRepository(private val context: Context) {
                 }
             }
         }
-        return res
+        return ApiResult.Ok(cat)
     }
 
     sealed class DirectSyncResult {

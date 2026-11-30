@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1060,7 +1061,7 @@ private fun CerdoCardItem(
                     Icon(Icons.Default.MonitorWeight, contentDescription = "Pesar", tint = Color(0xFF4338CA), modifier = Modifier.size(18.dp))
                 }
                 IconButton(onClick = onMoveClick, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.DriveFileMove, contentDescription = "Mover de Jaula", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "Mover de Jaula", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
                 }
                 IconButton(onClick = onEditClick, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Editar", tint = FieldPrimary, modifier = Modifier.size(18.dp))
@@ -1187,7 +1188,7 @@ private fun JaulaCapacidadCard(
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                         modifier = Modifier.height(28.dp)
                     ) {
-                        Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFB45309))
+                        Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFB45309))
                         Spacer(Modifier.width(3.dp))
                         Text("Mover", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB45309))
                     }

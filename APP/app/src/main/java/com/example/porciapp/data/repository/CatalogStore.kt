@@ -3,6 +3,7 @@ package com.example.porciapp.data.repository
 import android.content.Context
 import com.example.porciapp.data.net.ApiClient
 import com.example.porciapp.data.net.ApiResult
+import com.example.porciapp.data.net.CatalogFetchResult
 import com.google.gson.Gson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -109,22 +110,43 @@ class CatalogStore private constructor(context: Context) {
         prefs.edit().putString(KEY_USER_KEY, key).apply()
     }
 
-    /** Descarga y guarda el catálogo. Devuelve true si se actualizó. */
-    suspend fun refresh(api: ApiClient): ApiResult<Catalog> = when (val r = api.fetchCatalog()) {
-        is ApiResult.Fail -> r
-        is ApiResult.Ok -> try {
-            val parsed = (gson.fromJson(r.value, Catalog::class.java) ?: Catalog()).sanitized()
-            val syncedAt = System.currentTimeMillis()
-            prefs.edit()
-                .putString("json", gson.toJson(parsed))
-                .putLong(KEY_LAST_SYNC, syncedAt)
-                .apply()
-            _catalog.value = parsed
-            _lastSyncAtMillis.value = syncedAt
-            ApiResult.Ok(parsed)
-        } catch (_: Exception) {
-            ApiResult.Fail(ApiResult.Kind.SERVER, "El catálogo recibido no tiene el formato esperado.")
+    /** Descarga y guarda el catálogo aprovechando ETag (HTTP 304 si no cambió). */
+    suspend fun refreshWithStatus(api: ApiClient): ApiResult<Pair<Catalog, Boolean>> {
+        val currentEtag = prefs.getString(KEY_ETAG, null)
+        return when (val r = api.fetchCatalogConditional(currentEtag)) {
+            is ApiResult.Fail -> r
+            is ApiResult.Ok -> when (val payload = r.value) {
+                is CatalogFetchResult.NotModified -> {
+                    val syncedAt = System.currentTimeMillis()
+                    prefs.edit().putLong(KEY_LAST_SYNC, syncedAt).apply()
+                    _lastSyncAtMillis.value = syncedAt
+                    ApiResult.Ok(_catalog.value to false)
+                }
+                is CatalogFetchResult.Modified -> try {
+                    val parsed = (gson.fromJson(payload.body, Catalog::class.java) ?: Catalog()).sanitized()
+                    val syncedAt = System.currentTimeMillis()
+                    prefs.edit()
+                        .putString("json", gson.toJson(parsed))
+                        .putLong(KEY_LAST_SYNC, syncedAt)
+                        .apply {
+                            if (!payload.etag.isNullOrBlank()) putString(KEY_ETAG, payload.etag)
+                            else remove(KEY_ETAG)
+                        }
+                        .apply()
+                    _catalog.value = parsed
+                    _lastSyncAtMillis.value = syncedAt
+                    ApiResult.Ok(parsed to true)
+                } catch (_: Exception) {
+                    ApiResult.Fail(ApiResult.Kind.SERVER, "El catálogo recibido no tiene el formato esperado.")
+                }
+            }
         }
+    }
+
+    /** Descarga y guarda el catálogo. Devuelve el catálogo actual. */
+    suspend fun refresh(api: ApiClient): ApiResult<Catalog> = when (val r = refreshWithStatus(api)) {
+        is ApiResult.Fail -> r
+        is ApiResult.Ok -> ApiResult.Ok(r.value.first)
     }
 
     fun clear() {
@@ -136,6 +158,7 @@ class CatalogStore private constructor(context: Context) {
     companion object {
         private const val KEY_LAST_SYNC = "last_sync_at_ms"
         private const val KEY_USER_KEY = "cached_user_key"
+        private const val KEY_ETAG = "catalog_etag"
 
         @Volatile
         private var instance: CatalogStore? = null

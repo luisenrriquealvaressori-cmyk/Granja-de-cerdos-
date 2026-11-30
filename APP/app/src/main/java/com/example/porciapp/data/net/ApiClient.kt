@@ -12,6 +12,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
+import java.util.zip.GZIPInputStream
 
 sealed class ApiResult<out T> {
     data class Ok<T>(val value: T) : ApiResult<T>()
@@ -24,10 +25,15 @@ sealed class ApiResult<out T> {
     enum class Kind { NETWORK, UNAUTHORIZED, FORBIDDEN, PASSWORD_CHANGE_REQUIRED, LOCKED, BAD_REQUEST, SERVER }
 }
 
-/** Cliente HTTP mínimo hacia el backend AgroPig (JWT Bearer). Sin reintentos ocultos ni servidores alternos. */
+sealed class CatalogFetchResult {
+    object NotModified : CatalogFetchResult()
+    data class Modified(val body: String, val etag: String?) : CatalogFetchResult()
+}
+
+/** Cliente HTTP mínimo hacia el backend AgroPig (JWT Bearer + Gzip + ETag). */
 class ApiClient(private val sessions: SessionManager) {
 
-    private data class Raw(val code: Int, val body: String)
+    private data class Raw(val code: Int, val body: String, val etag: String? = null)
 
     suspend fun login(email: String, password: String): ApiResult<Session> {
         val body = JsonObject().apply {
@@ -97,6 +103,18 @@ class ApiClient(private val sessions: SessionManager) {
         is ApiResult.Ok -> ApiResult.Ok(r.value.body)
     }
 
+    suspend fun fetchCatalogConditional(ifNoneMatch: String?): ApiResult<CatalogFetchResult> {
+        val headers = if (!ifNoneMatch.isNullOrBlank()) mapOf("If-None-Match" to ifNoneMatch) else emptyMap()
+        return when (val r = callRaw("GET", "/api/v1/movil/catalogo", null, true, headers)) {
+            is ApiResult.Fail -> r
+            is ApiResult.Ok -> if (r.value.code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                ApiResult.Ok(CatalogFetchResult.NotModified)
+            } else {
+                ApiResult.Ok(CatalogFetchResult.Modified(r.value.body, r.value.etag))
+            }
+        }
+    }
+
     suspend fun saveUiPreferences(body: JsonObject): ApiResult<JsonObject> =
         call("PUT", "/api/v1/movil/preferencias-ui", body, authenticated = true)
 
@@ -116,7 +134,13 @@ class ApiClient(private val sessions: SessionManager) {
             }
         }
 
-    private suspend fun callRaw(method: String, path: String, body: JsonObject?, authenticated: Boolean): ApiResult<Raw> =
+    private suspend fun callRaw(
+        method: String,
+        path: String,
+        body: JsonObject?,
+        authenticated: Boolean,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): ApiResult<Raw> =
         withContext(Dispatchers.IO) {
             val base = sessions.serverUrl()
             val token = if (authenticated) sessions.current()?.token else null
@@ -145,7 +169,11 @@ class ApiClient(private val sessions: SessionManager) {
                     connection.connectTimeout = if (isHttps) 25_000 else 10_000
                     connection.readTimeout = if (isHttps) 60_000 else 25_000
                     connection.setRequestProperty("Accept", "application/json")
+                    connection.setRequestProperty("Accept-Encoding", "gzip")
                     if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+                    for ((k, v) in extraHeaders) {
+                        connection.setRequestProperty(k, v)
+                    }
                     if (body != null) {
                         connection.doOutput = true
                         connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
@@ -166,10 +194,19 @@ class ApiClient(private val sessions: SessionManager) {
                             continue
                         }
                     }
-                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                    val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                        return@withContext ApiResult.Ok(Raw(code, "", connection.getHeaderField("ETag")))
+                    }
+                    val rawStream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val isGzip = connection.contentEncoding?.contains("gzip", ignoreCase = true) == true
+                    val text = if (rawStream != null) {
+                        val decodedStream = if (isGzip) GZIPInputStream(rawStream) else rawStream
+                        decodedStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    } else {
+                        ""
+                    }
                     if (code in 200..299) {
-                        return@withContext ApiResult.Ok(Raw(code, text))
+                        return@withContext ApiResult.Ok(Raw(code, text, connection.getHeaderField("ETag")))
                     } else {
                         Log.w(TAG, "HTTP $code en $method $path ($currentUrlStr): ${text.take(200)}")
                         return@withContext mapError(code, text)

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.IdentityModel.Tokens;
 using WEB.Security;
 
@@ -44,6 +46,16 @@ builder.Services.AddRazorPages()
     .AddMvcOptions(o => o.Filters.Add<PoliticaPageFilter>());
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
+        new[] { "application/json", "text/csv", "image/svg+xml" });
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
 builder.Services.AddDataProtection()
     .SetApplicationName("AgroPig.Web");
 builder.Services.AddSingleton<Microsoft.AspNetCore.DataProtection.Repositories.IXmlRepository, PostgresDataProtectionRepository>();
@@ -190,6 +202,7 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+app.UseResponseCompression();
 app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();
@@ -315,12 +328,20 @@ app.MapPost("/api/v1/sync/batch", async (WEB.Services.SyncBatchRequest request, 
     });
 }).RequireAuthorization(Policies.SincronizacionMovil);
 
-// Catálogo (cerdas, medicamentos, alimentos, lotes activos) para trabajar en campo sin teclear nombres
-app.MapGet("/api/v1/movil/catalogo", async (System.Security.Claims.ClaimsPrincipal user, WEB.Services.AgroPigDataService dataService) =>
+// Catálogo (cerdas, medicamentos, alimentos, lotes activos) con caché + ETag condicional (304 Not Modified)
+app.MapGet("/api/v1/movil/catalogo", async (HttpContext ctx, System.Security.Claims.ClaimsPrincipal user, WEB.Services.AgroPigDataService dataService) =>
 {
     var userId = user.GetUserId();
-    var rol = user.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
-    return Results.Ok(await dataService.ObtenerCatalogoMovilAsync(userId, rol, user.FindFirstValue(ClaimTypes.Name)));
+    var rol = user.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "";
+    var nombre = user.FindFirstValue(ClaimTypes.Name) ?? "";
+    var etag = $"\"v{WEB.Services.AgroPigDataService.CurrentCacheVersion}-{rol}-{userId}\"";
+    if (string.Equals(ctx.Request.Headers.IfNoneMatch.ToString().Trim(), etag, StringComparison.Ordinal))
+    {
+        return Results.StatusCode(StatusCodes.Status304NotModified);
+    }
+    ctx.Response.Headers.ETag = etag;
+    ctx.Response.Headers.CacheControl = "private, no-cache";
+    return Results.Ok(await dataService.ObtenerCatalogoMovilAsync(userId, rol, nombre));
 })
     .RequireAuthorization(Policies.SincronizacionMovil);
 
