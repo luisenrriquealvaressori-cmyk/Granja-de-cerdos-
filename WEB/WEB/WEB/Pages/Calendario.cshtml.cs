@@ -67,6 +67,12 @@ public class CalendarioModel : PageModel
             return RedirectToPage(new { Fecha, Mes, Anio, Tipo, Estado, Rol });
         }
 
+        if (((input.Id.HasValue && input.Id.Value != Guid.Empty) || rutinaEditId.HasValue) && !_roleService.EsAdmin)
+        {
+            TempData["Toast"] = "error: Solo el Administrador puede editar labores o tareas programadas.";
+            return RedirectToPage(new { Fecha, Mes, Anio, Tipo, Estado, Rol });
+        }
+
         if (rutinaEditId.HasValue || (!string.IsNullOrWhiteSpace(frecuenciaRepeticion) && frecuenciaRepeticion != "ninguna"))
         {
             var diasCsv = diasSemanaSeleccionados != null && diasSemanaSeleccionados.Count > 0

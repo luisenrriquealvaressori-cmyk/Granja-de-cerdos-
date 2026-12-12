@@ -139,15 +139,8 @@ fun CatalogInventoryScreen(
                 )
             }
         }
-        if (role == UserRole.OPERARIO) {
-            raw.filterNot { item ->
-                val code = item.categoriaCodigo.uppercase()
-                val label = item.categoriaLabel.lowercase()
-                code in setOf("MED", "VAC", "BIOL", "FARM") ||
-                    label.contains("medic") || label.contains("vacun") ||
-                    label.contains("antibiot") || label.contains("farmac")
-            }
-        } else raw
+        // Todos los roles ven existencias físicas (los costos siguen ocultos salvo Admin)
+        raw
     }
 
     val availableCategories = remember(allInsumos, catalogState.categoriasInsumo) {

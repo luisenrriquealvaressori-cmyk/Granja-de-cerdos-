@@ -44,14 +44,19 @@ enum class UserRole(
     val puedeRegistrarPartos: Boolean
         get() = this == ADMINISTRADOR || this == VETERINARIO
 
+    /** Operarios, Veterinarios y Administradores pueden registrar medicamentos aplicados (costos ocultos salvo Admin) */
     val puedeAplicarTratamientos: Boolean
-        get() = this == ADMINISTRADOR || this == VETERINARIO
+        get() = true
 
     val puedeSuministrarAlimento: Boolean
         get() = true
 
     /** Solo el Administrador puede ver costos, precios monetarios (USD/C$) y liquidaciones */
     val puedeVerCostos: Boolean
+        get() = this == ADMINISTRADOR
+
+    /** Solo el Administrador puede editar labores o registros ya asentados */
+    val puedeEditarRegistros: Boolean
         get() = this == ADMINISTRADOR
 
     val puedeGestionarPresupuestos: Boolean
@@ -77,7 +82,7 @@ enum class UserRole(
         get() = this == ADMINISTRADOR || this == VETERINARIO
 
     val puedeRegistrarBajas: Boolean
-        get() = this == ADMINISTRADOR || this == VETERINARIO
+        get() = true
 
     companion object {
         /** Traduce el rol que entrega el servidor. Devuelve null si no se reconoce (se deniega el acceso). */
@@ -195,13 +200,13 @@ data class WorkspaceUiPreferences(
         fun allowedActionsFor(role: UserRole): List<String> = when (role) {
             UserRole.ADMINISTRADOR -> listOf("FEED_SUPPLY", "REPRODUCTIVE_EVENT", "TREATMENT", "FIELD_OPERATIONS", "INVENTORY", "ANIMALS", "TASKS_SCHEDULE", "MORTALITY")
             UserRole.VETERINARIO -> listOf("TREATMENT", "REPRODUCTIVE_EVENT", "INVENTORY", "MORTALITY", "TASKS_SCHEDULE", "ANIMALS", "FIELD_OPERATIONS")
-            UserRole.OPERARIO -> listOf("FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "FIELD_OPERATIONS", "ANIMALS")
+            UserRole.OPERARIO -> listOf("FIELD_OPERATIONS", "TREATMENT", "FEED_SUPPLY", "MORTALITY", "TASKS_SCHEDULE", "INVENTORY", "ANIMALS")
         }
 
         fun allowedNavTabsFor(role: UserRole): List<String> = when (role) {
             UserRole.ADMINISTRADOR -> listOf("DASHBOARD", "INVENTORY", "FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "REPRODUCTIVE_EVENT")
             UserRole.VETERINARIO -> listOf("DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE", "INVENTORY", "ANIMALS", "MORTALITY")
-            UserRole.OPERARIO -> listOf("DASHBOARD", "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "FIELD_OPERATIONS", "ANIMALS")
+            UserRole.OPERARIO -> listOf("DASHBOARD", "FIELD_OPERATIONS", "TREATMENT", "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "ANIMALS", "MORTALITY")
         }
 
         fun defaultFor(role: UserRole): WorkspaceUiPreferences = when (role) {
@@ -228,8 +233,8 @@ data class WorkspaceUiPreferences(
             UserRole.OPERARIO -> WorkspaceUiPreferences(
                 rolBase = UserRole.OPERARIO,
                 modulosVisibles = listOf("ACCIONES_RAPIDAS", "TAREAS_HOY", "SILOS_NIVEL", "BODEGA_INSUMOS", "METRICAS_VIVO", "BUSCADOR_CAMPO"),
-                accionesRapidas = listOf("FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "FIELD_OPERATIONS"),
-                navInferior = listOf("DASHBOARD", "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY"),
+                accionesRapidas = listOf("FIELD_OPERATIONS", "TREATMENT", "FEED_SUPPLY", "MORTALITY"),
+                navInferior = listOf("DASHBOARD", "FIELD_OPERATIONS", "TREATMENT", "FEED_SUPPLY"),
                 galponPredeterminado = "",
                 turnoPredeterminado = "TUR-MAN",
                 monedaPreferida = "NIO",

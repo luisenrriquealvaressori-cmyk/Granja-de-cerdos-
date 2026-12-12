@@ -154,6 +154,33 @@ public class ComprasModel : PageModel
     }
 
     [RequierePolitica(Policies.InventarioGestionar)]
+    public async Task<IActionResult> OnPostRegistrarCompraDirectaAsync([FromForm] RegistrarCompraDirectaInput input)
+    {
+        if (input == null)
+        {
+            MensajeError = "Datos de compra inválidos.";
+            return RedirectToPage(new { tab = "compra-directa" });
+        }
+
+        try
+        {
+            var res = await _dataService.RegistrarCompraDirectaAsync(input);
+            if (res.Exito)
+            {
+                MensajeExito = res.Mensaje;
+                return RedirectToPage(new { tab = "ordenes" });
+            }
+            MensajeError = res.Mensaje;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error registrando compra directa");
+            MensajeError = "No se pudo registrar la compra en el sistema.";
+        }
+        return RedirectToPage(new { tab = "compra-directa" });
+    }
+
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostEliminarProveedorAsync([FromForm] Guid id)
     {
         var res = await _dataService.EliminarProveedorAsync(id);

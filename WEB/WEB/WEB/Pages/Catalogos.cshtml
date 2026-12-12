@@ -52,6 +52,14 @@
         </div>
     }
 
+    @if (!esAdmin)
+    {
+        <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-2.5 text-xs font-medium shadow-2xs">
+            <span class="material-symbols-outlined text-amber-700 text-[18px]">lock</span>
+            <span>Modo consulta: solo el <strong>Administrador</strong> puede crear, editar o eliminar labores y catálogos.</span>
+        </div>
+    }
+
     <!-- 2. KPI SUMMARY -->
     <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3.5 shadow-2xs">
@@ -133,11 +141,14 @@
                         <button type="button" onclick="setFiltroTipoLabor('GASTO_OPERATIVO')" class="filtro-labor-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Conceptos de Gasto</button>
                     }
                 </div>
-                <button type="button" onclick="abrirModalLabor()"
-                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
-                    <span class="material-symbols-outlined text-[16px]">add</span>
-                    <span>Nueva Labor / Concepto</span>
-                </button>
+                @if (esAdmin)
+                {
+                    <button type="button" onclick="abrirModalLabor()"
+                            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                        <span class="material-symbols-outlined text-[16px]">add</span>
+                        <span>Nueva Labor / Concepto</span>
+                    </button>
+                }
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse text-xs">
@@ -153,7 +164,10 @@
                                 <th class="py-2.5 px-3 text-right">Tarifa Ref. (C$)</th>
                             }
                             <th class="py-2.5 px-3 text-center">Estado</th>
-                            <th class="py-2.5 px-4 text-right">Acciones</th>
+                            @if (esAdmin)
+                            {
+                                <th class="py-2.5 px-4 text-right">Acciones</th>
+                            }
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-surface-container">
@@ -201,40 +215,43 @@
                                         @(item.Activo ? "Activa" : "Inactiva")
                                     </span>
                                 </td>
-                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
-                                    <div class="inline-flex items-center gap-1">
-                                        <button type="button" onclick="editarLabor(this)"
-                                                data-id="@item.Id"
-                                                data-codigo="@item.Codigo"
-                                                data-nombre="@item.Nombre"
-                                                data-tipo="@item.TipoRegistro"
-                                                data-categoria="@item.Categoria"
-                                                data-etapa="@item.EtapaSugerida"
-                                                data-galpon="@item.GalponSugerido"
-                                                data-duracion="@item.DuracionSugerida"
-                                                data-tarifa="@item.TarifaReferenciaNio.ToString("0.00", inv)"
-                                                data-cc="@item.CentroCostoCodigo"
-                                                data-rol="@item.RolSugerido"
-                                                data-req="@(item.RequiereInsumo ? "true" : "false")"
-                                                data-orden="@item.Orden"
-                                                class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
-                                            Editar
-                                        </button>
-                                        <form method="post" asp-page-handler="ToggleLabor" class="inline">
-                                            <input type="hidden" name="id" value="@item.Id" />
-                                            <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
-                                                @(item.Activo ? "Pausar" : "Activar")
+                                @if (esAdmin)
+                                {
+                                    <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button" onclick="editarLabor(this)"
+                                                    data-id="@item.Id"
+                                                    data-codigo="@item.Codigo"
+                                                    data-nombre="@item.Nombre"
+                                                    data-tipo="@item.TipoRegistro"
+                                                    data-categoria="@item.Categoria"
+                                                    data-etapa="@item.EtapaSugerida"
+                                                    data-galpon="@item.GalponSugerido"
+                                                    data-duracion="@item.DuracionSugerida"
+                                                    data-tarifa="@item.TarifaReferenciaNio.ToString("0.00", inv)"
+                                                    data-cc="@item.CentroCostoCodigo"
+                                                    data-rol="@item.RolSugerido"
+                                                    data-req="@(item.RequiereInsumo ? "true" : "false")"
+                                                    data-orden="@item.Orden"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
                                             </button>
-                                        </form>
-                                        <form method="post" asp-page-handler="EliminarLabor" class="inline"
-                                              onsubmit="return confirm('¿Eliminar permanentemente la labor @item.Codigo del catálogo?');">
-                                            <input type="hidden" name="id" value="@item.Id" />
-                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
-                                                <span class="material-symbols-outlined text-[16px]">delete</span>
-                                            </button>
-                                        </form>
-                                    </div>
-                                </td>
+                                            <form method="post" asp-page-handler="ToggleLabor" class="inline">
+                                                <input type="hidden" name="id" value="@item.Id" />
+                                                <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
+                                                    @(item.Activo ? "Pausar" : "Activar")
+                                                </button>
+                                            </form>
+                                            <form method="post" asp-page-handler="EliminarLabor" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar permanentemente la labor @item.Codigo del catálogo?');">
+                                                <input type="hidden" name="id" value="@item.Id" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                }
                             </tr>
                         }
                     </tbody>
@@ -256,11 +273,14 @@
                     <button type="button" onclick="setFiltroHorario('DOSIS_IA')" class="filtro-horario-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Dosis IA</button>
                     <button type="button" onclick="setFiltroHorario('PLANTILLA_AGENDA')" class="filtro-horario-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Plantillas Agenda</button>
                 </div>
-                <button type="button" onclick="abrirModalHorario()"
-                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
-                    <span class="material-symbols-outlined text-[16px]">add</span>
-                    <span>Nuevo Horario / Turno</span>
-                </button>
+                @if (esAdmin)
+                {
+                    <button type="button" onclick="abrirModalHorario()"
+                            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                        <span class="material-symbols-outlined text-[16px]">add</span>
+                        <span>Nuevo Horario / Turno</span>
+                    </button>
+                }
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse text-xs">
@@ -273,7 +293,10 @@
                             <th class="py-2.5 px-3">Categoría / Etapa</th>
                             <th class="py-2.5 px-3">Rol / Prioridad</th>
                             <th class="py-2.5 px-3 text-center">Estado</th>
-                            <th class="py-2.5 px-4 text-right">Acciones</th>
+                            @if (esAdmin)
+                            {
+                                <th class="py-2.5 px-4 text-right">Acciones</th>
+                            }
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-surface-container">
@@ -308,39 +331,42 @@
                                         @(h.Activo ? "Activo" : "Inactivo")
                                     </span>
                                 </td>
-                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
-                                    <div class="inline-flex items-center gap-1">
-                                        <button type="button" onclick="editarHorario(this)"
-                                                data-id="@h.Id"
-                                                data-codigo="@h.Codigo"
-                                                data-nombre="@h.Nombre"
-                                                data-tipo="@h.TipoHorario"
-                                                data-inicio="@h.HoraInicio"
-                                                data-fin="@h.HoraFin"
-                                                data-cat="@h.CategoriaActividad"
-                                                data-etapa="@h.EtapaAplicable"
-                                                data-rol="@h.RolResponsable"
-                                                data-prio="@h.PrioridadDefault"
-                                                data-desc="@h.Descripcion"
-                                                data-orden="@h.Orden"
-                                                class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
-                                            Editar
-                                        </button>
-                                        <form method="post" asp-page-handler="ToggleHorario" class="inline">
-                                            <input type="hidden" name="id" value="@h.Id" />
-                                            <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
-                                                @(h.Activo ? "Pausar" : "Activar")
+                                @if (esAdmin)
+                                {
+                                    <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button" onclick="editarHorario(this)"
+                                                    data-id="@h.Id"
+                                                    data-codigo="@h.Codigo"
+                                                    data-nombre="@h.Nombre"
+                                                    data-tipo="@h.TipoHorario"
+                                                    data-inicio="@h.HoraInicio"
+                                                    data-fin="@h.HoraFin"
+                                                    data-cat="@h.CategoriaActividad"
+                                                    data-etapa="@h.EtapaAplicable"
+                                                    data-rol="@h.RolResponsable"
+                                                    data-prio="@h.PrioridadDefault"
+                                                    data-desc="@h.Descripcion"
+                                                    data-orden="@h.Orden"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
                                             </button>
-                                        </form>
-                                        <form method="post" asp-page-handler="EliminarHorario" class="inline"
-                                              onsubmit="return confirm('¿Eliminar permanentemente el horario @h.Codigo?');">
-                                            <input type="hidden" name="id" value="@h.Id" />
-                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
-                                                <span class="material-symbols-outlined text-[16px]">delete</span>
-                                            </button>
-                                        </form>
-                                    </div>
-                                </td>
+                                            <form method="post" asp-page-handler="ToggleHorario" class="inline">
+                                                <input type="hidden" name="id" value="@h.Id" />
+                                                <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
+                                                    @(h.Activo ? "Pausar" : "Activar")
+                                                </button>
+                                            </form>
+                                            <form method="post" asp-page-handler="EliminarHorario" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar permanentemente el horario @h.Codigo?');">
+                                                <input type="hidden" name="id" value="@h.Id" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                }
                             </tr>
                         }
                     </tbody>
@@ -364,11 +390,14 @@
                     <button type="button" onclick="setFiltroClinico('TECNICA_IA')" class="filtro-clinico-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Técnicas IA</button>
                     <button type="button" onclick="setFiltroClinico('ETAPA_ZOOTECNICA')" class="filtro-clinico-btn px-3 py-1.5 rounded-lg text-[11px] font-bold bg-surface-container text-on-surface-variant">Etapas Zootécnicas</button>
                 </div>
-                <button type="button" onclick="abrirModalClinico()"
-                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-bold hover:bg-teal-800 transition">
-                    <span class="material-symbols-outlined text-[16px]">add</span>
-                    <span>Nuevo Ítem Clínico</span>
-                </button>
+                @if (esAdmin)
+                {
+                    <button type="button" onclick="abrirModalClinico()"
+                            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-bold hover:bg-teal-800 transition">
+                        <span class="material-symbols-outlined text-[16px]">add</span>
+                        <span>Nuevo Ítem Clínico</span>
+                    </button>
+                }
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse text-xs">
@@ -380,7 +409,10 @@
                             <th class="py-2.5 px-3">Subcategoría / Valor Técnico</th>
                             <th class="py-2.5 px-3 text-center">Retiro (días)</th>
                             <th class="py-2.5 px-3 text-center">Estado</th>
-                            <th class="py-2.5 px-4 text-right">Acciones</th>
+                            @if (esAdmin)
+                            {
+                                <th class="py-2.5 px-4 text-right">Acciones</th>
+                            }
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-surface-container">
@@ -402,34 +434,37 @@
                                         @(c.Activo ? "Activo" : "Inactivo")
                                     </span>
                                 </td>
-                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
-                                    <div class="inline-flex items-center gap-1">
-                                        <button type="button" onclick="editarClinico(this)"
-                                                data-id="@c.Id"
-                                                data-codigo="@c.Codigo"
-                                                data-tipo="@c.TipoCatalogo"
-                                                data-nombre="@c.Nombre"
-                                                data-subcat="@c.Subcategoria"
-                                                data-retiro="@c.DiasRetiroReferencia"
-                                                data-orden="@c.Orden"
-                                                class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
-                                            Editar
-                                        </button>
-                                        <form method="post" asp-page-handler="ToggleClinico" class="inline">
-                                            <input type="hidden" name="id" value="@c.Id" />
-                                            <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
-                                                @(c.Activo ? "Pausar" : "Activar")
+                                @if (esAdmin)
+                                {
+                                    <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button" onclick="editarClinico(this)"
+                                                    data-id="@c.Id"
+                                                    data-codigo="@c.Codigo"
+                                                    data-tipo="@c.TipoCatalogo"
+                                                    data-nombre="@c.Nombre"
+                                                    data-subcat="@c.Subcategoria"
+                                                    data-retiro="@c.DiasRetiroReferencia"
+                                                    data-orden="@c.Orden"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
                                             </button>
-                                        </form>
-                                        <form method="post" asp-page-handler="EliminarClinico" class="inline"
-                                              onsubmit="return confirm('¿Eliminar permanentemente @c.Codigo del catálogo clínico?');">
-                                            <input type="hidden" name="id" value="@c.Id" />
-                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
-                                                <span class="material-symbols-outlined text-[16px]">delete</span>
-                                            </button>
-                                        </form>
-                                    </div>
-                                </td>
+                                            <form method="post" asp-page-handler="ToggleClinico" class="inline">
+                                                <input type="hidden" name="id" value="@c.Id" />
+                                                <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
+                                                    @(c.Activo ? "Pausar" : "Activar")
+                                                </button>
+                                            </form>
+                                            <form method="post" asp-page-handler="EliminarClinico" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar permanentemente @c.Codigo del catálogo clínico?');">
+                                                <input type="hidden" name="id" value="@c.Id" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                }
                             </tr>
                         }
                     </tbody>
@@ -444,11 +479,14 @@
                     <h2 class="text-sm font-bold font-headline text-on-surface">Protocolos Sanitarios y Plan Vacunal Oficial</h2>
                     <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">protocolos_sanitarios</code> por día de vida y etapa</p>
                 </div>
-                <button type="button" onclick="abrirModalProtocolo()"
-                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
-                    <span class="material-symbols-outlined text-[16px]">vaccines</span>
-                    <span>Nuevo Protocolo</span>
-                </button>
+                @if (esAdmin)
+                {
+                    <button type="button" onclick="abrirModalProtocolo()"
+                            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                        <span class="material-symbols-outlined text-[16px]">vaccines</span>
+                        <span>Nuevo Protocolo</span>
+                    </button>
+                }
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse text-xs">
@@ -459,7 +497,10 @@
                             <th class="py-2.5 px-3">Etapa</th>
                             <th class="py-2.5 px-3">Biológico / Fármaco</th>
                             <th class="py-2.5 px-3">Dosis &amp; Vía</th>
-                            <th class="py-2.5 px-4 text-right">Acciones</th>
+                            @if (esAdmin)
+                            {
+                                <th class="py-2.5 px-4 text-right">Acciones</th>
+                            }
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-surface-container">
@@ -477,29 +518,32 @@
                                     <div class="font-bold text-teal-800">@p.DosisRecomendada</div>
                                     <div class="text-outline">@p.ViaAdministracion</div>
                                 </td>
-                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
-                                    <div class="inline-flex items-center gap-1">
-                                        <button type="button" onclick="editarProtocolo(this)"
-                                                data-id="@p.Id"
-                                                data-codigo="@p.CodigoPlan"
-                                                data-nombre="@p.Nombre"
-                                                data-etapa="@p.EtapaAplicacion"
-                                                data-dia="@p.DiaVidaAplicacion"
-                                                data-biologico="@p.TipoBiologico"
-                                                data-dosis="@p.DosisRecomendada"
-                                                data-via="@p.ViaAdministracion"
-                                                class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
-                                            Editar
-                                        </button>
-                                        <form method="post" asp-page-handler="EliminarProtocolo" class="inline"
-                                              onsubmit="return confirm('¿Eliminar el protocolo sanitario @p.CodigoPlan?');">
-                                            <input type="hidden" name="id" value="@p.Id" />
-                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
-                                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                @if (esAdmin)
+                                {
+                                    <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button" onclick="editarProtocolo(this)"
+                                                    data-id="@p.Id"
+                                                    data-codigo="@p.CodigoPlan"
+                                                    data-nombre="@p.Nombre"
+                                                    data-etapa="@p.EtapaAplicacion"
+                                                    data-dia="@p.DiaVidaAplicacion"
+                                                    data-biologico="@p.TipoBiologico"
+                                                    data-dosis="@p.DosisRecomendada"
+                                                    data-via="@p.ViaAdministracion"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
                                             </button>
-                                        </form>
-                                    </div>
-                                </td>
+                                            <form method="post" asp-page-handler="EliminarProtocolo" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar el protocolo sanitario @p.CodigoPlan?');">
+                                                <input type="hidden" name="id" value="@p.Id" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                }
                             </tr>
                         }
                     </tbody>
@@ -687,11 +731,14 @@
                     <h2 class="text-sm font-bold font-headline text-on-surface">Líneas Genéticas Porcinas</h2>
                     <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">lineas_geneticas</code> usada en Lotes, Cerdas Reproductoras, Verracos y App Móvil</p>
                 </div>
-                <button type="button" onclick="abrirModalLineaGenetica()"
-                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
-                    <span class="material-symbols-outlined text-[16px]">add</span>
-                    <span>Nueva Línea Genética</span>
-                </button>
+                @if (esAdmin)
+                {
+                    <button type="button" onclick="abrirModalLineaGenetica()"
+                            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
+                        <span class="material-symbols-outlined text-[16px]">add</span>
+                        <span>Nueva Línea Genética</span>
+                    </button>
+                }
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse text-xs">
@@ -702,7 +749,10 @@
                             <th class="py-2.5 px-3 text-center">FCR Objetivo</th>
                             <th class="py-2.5 px-3 text-center">Prolificidad Obj.</th>
                             <th class="py-2.5 px-4">Descripción</th>
-                            <th class="py-2.5 px-4 text-right">Acciones</th>
+                            @if (esAdmin)
+                            {
+                                <th class="py-2.5 px-4 text-right">Acciones</th>
+                            }
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-surface-container">
@@ -717,28 +767,31 @@
                                 <td class="py-2.5 px-3 text-center font-mono">@lg.FcrTeoricoObjetivo.ToString("N2")</td>
                                 <td class="py-2.5 px-3 text-center font-mono">@lg.ProlificidadObjetivoNacVivos.ToString("N1") NV</td>
                                 <td class="py-2.5 px-4 text-on-surface-variant max-w-xs truncate">@(string.IsNullOrWhiteSpace(lg.Descripcion) ? "—" : lg.Descripcion)</td>
-                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
-                                    <div class="inline-flex items-center gap-1">
-                                        <button type="button" onclick="editarLineaGenetica(this)"
-                                                data-id="@lg.Id"
-                                                data-nombre="@lg.Nombre"
-                                                data-casa="@lg.CasaGenetica"
-                                                data-gmd="@lg.PotencialGmdGDia"
-                                                data-fcr="@lg.FcrTeoricoObjetivo.ToString("0.00", inv)"
-                                                data-prol="@lg.ProlificidadObjetivoNacVivos.ToString("0.00", inv)"
-                                                data-desc="@lg.Descripcion"
-                                                class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
-                                            Editar
-                                        </button>
-                                        <form method="post" asp-page-handler="EliminarLineaGenetica" class="inline"
-                                              onsubmit="return confirm('¿Eliminar la línea genética @lg.Nombre?');">
-                                            <input type="hidden" name="id" value="@lg.Id" />
-                                            <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
-                                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                @if (esAdmin)
+                                {
+                                    <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            <button type="button" onclick="editarLineaGenetica(this)"
+                                                    data-id="@lg.Id"
+                                                    data-nombre="@lg.Nombre"
+                                                    data-casa="@lg.CasaGenetica"
+                                                    data-gmd="@lg.PotencialGmdGDia"
+                                                    data-fcr="@lg.FcrTeoricoObjetivo.ToString("0.00", inv)"
+                                                    data-prol="@lg.ProlificidadObjetivoNacVivos.ToString("0.00", inv)"
+                                                    data-desc="@lg.Descripcion"
+                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
                                             </button>
-                                        </form>
-                                    </div>
-                                </td>
+                                            <form method="post" asp-page-handler="EliminarLineaGenetica" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar la línea genética @lg.Nombre?');">
+                                                <input type="hidden" name="id" value="@lg.Id" />
+                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                }
                             </tr>
                         }
                     </tbody>

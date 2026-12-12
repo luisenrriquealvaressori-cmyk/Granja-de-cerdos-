@@ -421,7 +421,7 @@
                         <th class="p-3">Concepto</th>
                         <th class="p-3">Proveedor / Factura</th>
                         <th class="p-3 text-right">Monto</th>
-                        <th class="p-3 text-center">Anular</th>
+                        <th class="p-3 text-center">Acciones</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-outline-variant/60">
@@ -460,14 +460,31 @@
                                 <span class="money-val" data-usd="@g.MontoUsd.ToString(inv)">$ @g.MontoUsd.ToString("N2")</span>
                                 <div class="text-[10px] text-outline">C$ @((g.MontoUsd * 36.80m).ToString("N2"))</div>
                             </td>
-                            <td class="p-3 text-center">
-                                <form method="post" asp-page-handler="EliminarGasto" class="inline" onsubmit="return confirm('¿Anular y revertir esta transacción?');">
-                                    <input type="hidden" name="transaccionId" value="@g.Id" />
-                                    <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
-                                    <button type="submit" class="p-1.5 rounded-lg border border-error/30 hover:bg-error-container text-error" title="Anular gasto">
-                                        <span class="material-symbols-outlined text-[16px]">delete</span>
+                            <td class="p-3 text-center whitespace-nowrap">
+                                <div class="inline-flex items-center gap-1">
+                                    <button type="button" onclick="abrirEditarGasto(this)"
+                                            data-id="@g.Id"
+                                            data-lote="@(g.LoteId?.ToString() ?? "")"
+                                            data-cc="@g.CentroCostoId"
+                                            data-fecha="@g.Fecha.ToString("yyyy-MM-dd")"
+                                            data-monto="@g.MontoUsd.ToString("0.00", inv)"
+                                            data-concepto="@g.Concepto"
+                                            data-prov="@g.Proveedor"
+                                            data-factura="@g.NumeroFactura"
+                                            data-nat="@g.NaturalezaGasto"
+                                            data-cat="@g.CategoriaContable"
+                                            data-planif="@(g.EsPlanificado ? "true" : "false")"
+                                            class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container-low text-primary" title="Editar labor / movimiento">
+                                        <span class="material-symbols-outlined text-[16px]">edit</span>
                                     </button>
-                                </form>
+                                    <form method="post" asp-page-handler="EliminarGasto" class="inline" onsubmit="return confirm('¿Anular y revertir esta transacción?');">
+                                        <input type="hidden" name="transaccionId" value="@g.Id" />
+                                        <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+                                        <button type="submit" class="p-1.5 rounded-lg border border-error/30 hover:bg-error-container text-error" title="Anular gasto">
+                                            <span class="material-symbols-outlined text-[16px]">delete</span>
+                                        </button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                     }
@@ -759,6 +776,89 @@
     </div>
 </div>
 
+<!-- Modal Editar Labor / Movimiento Contable (Solo Admin) -->
+<div id="modal-editar-gasto" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3 mb-3">
+            <h2 class="font-headline text-base font-extrabold">Editar Labor o Movimiento Contable</h2>
+            <button type="button" onclick="cerrarModal('modal-editar-gasto')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="EditarGasto" class="flex flex-col gap-3 text-xs">
+            <input type="hidden" name="transaccionId" id="eg-id" />
+            <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                    <label class="block font-bold mb-1">Fecha *</label>
+                    <input type="date" name="fecha" id="eg-fecha" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Naturaleza *</label>
+                    <select name="naturalezaGasto" id="eg-nat" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        <option value="fijo">Fijo / Estático</option>
+                        <option value="variable">Variable / Labor / Compra</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Centro de Costo *</label>
+                    <select name="centroCostoId" id="eg-cc" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                        @foreach (var cc in Model.Data.ListaCentrosCosto)
+                        {
+                            <option value="@cc.Id">@cc.Codigo — @cc.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Lote (opcional)</label>
+                    <select name="loteId" id="eg-lote" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                        <option value="">-- Granja General --</option>
+                        @foreach (var l in Model.Data.ListaLotes)
+                        {
+                            <option value="@l.Id">@l.Codigo — @l.Etapa</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Categoría Contable</label>
+                <input type="text" name="categoriaContable" id="eg-cat" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Concepto / Detalle de Labor o Gasto *</label>
+                <textarea name="concepto" id="eg-concepto" rows="2" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold"></textarea>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                    <label class="block font-bold mb-1">Proveedor / Responsable</label>
+                    <input type="text" name="proveedor" id="eg-prov" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">N° Factura / Comprobante</label>
+                    <input type="text" name="numeroFactura" id="eg-factura" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Moneda</label>
+                    <select name="moneda" id="eg-moneda" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold">
+                        <option value="USD" selected>$ USD</option>
+                        <option value="NIO">C$ NIO</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Monto *</label>
+                    <input type="number" step="0.01" min="0" name="monto" id="eg-monto" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold text-primary" />
+                </div>
+            </div>
+            <label class="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                <input type="checkbox" name="esPlanificado" id="eg-planif" value="true" class="rounded border-outline-variant text-primary" />
+                <span>Incluido en presupuesto planificado</span>
+            </label>
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModal('modal-editar-gasto')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Guardar Cambios</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- Modal Plantilla de Gasto Fijo / Estático -->
 <div id="modal-plantilla-fija" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
     <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
@@ -1039,6 +1139,23 @@
             document.getElementById('edit-rubro-nombre').value = nombre;
             document.getElementById('edit-rubro-monto').value = monto;
             abrirModal('modal-editar-rubro');
+        }
+
+        function abrirEditarGasto(btn) {
+            const d = btn.dataset;
+            document.getElementById('eg-id').value = d.id || '';
+            document.getElementById('eg-fecha').value = d.fecha || '';
+            document.getElementById('eg-nat').value = d.nat === 'fijo' ? 'fijo' : 'variable';
+            document.getElementById('eg-cc').value = d.cc || '';
+            document.getElementById('eg-lote').value = d.lote || '';
+            document.getElementById('eg-cat').value = d.cat || '';
+            document.getElementById('eg-concepto').value = d.concepto || '';
+            document.getElementById('eg-prov').value = d.prov || '';
+            document.getElementById('eg-factura').value = d.factura || '';
+            document.getElementById('eg-moneda').value = 'USD';
+            document.getElementById('eg-monto').value = d.monto || '0.00';
+            document.getElementById('eg-planif').checked = d.planif === 'true';
+            abrirModal('modal-editar-gasto');
         }
 
         function activarTabP(tab) {

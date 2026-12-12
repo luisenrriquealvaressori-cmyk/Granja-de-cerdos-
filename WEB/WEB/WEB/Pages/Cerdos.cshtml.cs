@@ -58,6 +58,12 @@ public class CerdosModel : PageModel
             return RedirectToPage(new { etapa = EtapaFiltro, busqueda = Busqueda });
         }
 
+        if (input.Id.HasValue && input.Id.Value != Guid.Empty && !_roleService.EsAdmin)
+        {
+            MensajeError = "Solo el Administrador puede editar registros existentes.";
+            return RedirectToPage(new { etapa = EtapaFiltro, busqueda = Busqueda });
+        }
+
         if (input.FechaNacimiento > DateTime.Today)
         {
             MensajeError = "La fecha de nacimiento no puede ser futura.";

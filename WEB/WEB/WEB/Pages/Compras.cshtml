@@ -31,6 +31,10 @@
         <div class="flex flex-wrap items-center gap-2.5">
             @if (verCostos)
             {
+                <button type="button" onclick="cambiarTab('compra-directa')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 text-xs font-bold transition-all shadow-sm">
+                    <span class="material-symbols-outlined text-[16px]">add_shopping_cart</span>
+                    <span>+ Registrar Compra (Cerdos / Producto / Alimento)</span>
+                </button>
                 <button type="button" onclick="abrirModalNuevoProducto()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface-container-high text-on-surface hover:bg-surface-container-highest text-xs font-bold transition-all border border-outline-variant shadow-xs">
                     <span class="material-symbols-outlined text-[16px]">add_box</span>
                     <span>+ Producto a Catálogo</span>
@@ -42,7 +46,7 @@
             }
             <a href="#seccion-nueva-orden" onclick="cambiarTab('nueva-orden')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-on-primary hover:bg-primary/90 text-xs font-bold transition-all shadow-sm">
                 <span class="material-symbols-outlined text-[16px]">receipt_long</span>
-                <span>@(verCostos ? "Crear Orden de Compra" : "Nueva Requisición")</span>
+                <span>@(verCostos ? "Orden Mayorista" : "Nueva Requisición")</span>
             </a>
         </div>
     </div>
@@ -172,29 +176,295 @@
 
     <!-- Navigation Tabs -->
     <div class="flex border-b border-outline-variant gap-2 overflow-x-auto">
-        <button type="button" onclick="cambiarTab('catalogo')" id="tab-btn-catalogo" class="px-4 py-2.5 text-xs font-bold border-b-2 border-primary text-primary flex items-center gap-2 transition-all">
+        @if (verCostos)
+        {
+            <button type="button" onclick="cambiarTab('compra-directa')" id="tab-btn-compra-directa" class="px-4 py-2.5 text-xs font-bold border-b-2 border-primary text-primary flex items-center gap-2 transition-all whitespace-nowrap">
+                <span class="material-symbols-outlined text-[16px]">shopping_bag</span>
+                <span>Registrar Compra (Cerdos / Alimento / Productos)</span>
+            </button>
+        }
+        <button type="button" onclick="cambiarTab('catalogo')" id="tab-btn-catalogo" class="px-4 py-2.5 text-xs font-bold border-b-2 @(verCostos ? "border-transparent text-on-surface-variant hover:text-on-surface" : "border-primary text-primary") flex items-center gap-2 transition-all whitespace-nowrap">
             <span class="material-symbols-outlined text-[16px]">menu_book</span>
             <span>Catálogo &amp; Precios Mayoristas</span>
             <span class="px-1.5 py-0.2 rounded-full bg-primary/10 text-primary text-[10px]">@Model.Data.ProductosCatalogo.Count</span>
         </button>
-        <button type="button" onclick="cambiarTab('nueva-orden')" id="tab-btn-nueva-orden" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-on-surface-variant hover:text-on-surface flex items-center gap-2 transition-all">
+        <button type="button" onclick="cambiarTab('nueva-orden')" id="tab-btn-nueva-orden" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-on-surface-variant hover:text-on-surface flex items-center gap-2 transition-all whitespace-nowrap">
             <span class="material-symbols-outlined text-[16px]">add_shopping_cart</span>
-            <span>Emitir Nueva Orden de Compra</span>
+            <span>Emitir Orden a Proveedor</span>
         </button>
-        <button type="button" onclick="cambiarTab('ordenes')" id="tab-btn-ordenes" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-on-surface-variant hover:text-on-surface flex items-center gap-2 transition-all">
+        <button type="button" onclick="cambiarTab('ordenes')" id="tab-btn-ordenes" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-on-surface-variant hover:text-on-surface flex items-center gap-2 transition-all whitespace-nowrap">
             <span class="material-symbols-outlined text-[16px]">receipt</span>
-            <span>Historial de Órdenes</span>
+            <span>Historial de Compras &amp; Órdenes</span>
             <span class="px-1.5 py-0.2 rounded-full bg-surface-container-high text-on-surface text-[10px]">@Model.Data.OrdenesCompra.Count</span>
         </button>
-        <button type="button" onclick="cambiarTab('proveedores')" id="tab-btn-proveedores" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-on-surface-variant hover:text-on-surface flex items-center gap-2 transition-all">
+        <button type="button" onclick="cambiarTab('proveedores')" id="tab-btn-proveedores" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-on-surface-variant hover:text-on-surface flex items-center gap-2 transition-all whitespace-nowrap">
             <span class="material-symbols-outlined text-[16px]">contacts</span>
             <span>Directorio de Proveedores</span>
             <span class="px-1.5 py-0.2 rounded-full bg-surface-container-high text-on-surface text-[10px]">@Model.Data.Proveedores.Count</span>
         </button>
     </div>
 
+    @if (verCostos)
+    {
+        <!-- TAB 0: REGISTRO DIRECTO UNIFICADO DE COMPRA (CERDOS / ALIMENTO / PRODUCTOS Y FÁRMACOS) -->
+        <div id="tab-panel-compra-directa" class="flex flex-col gap-4">
+            <form method="post" asp-page-handler="RegistrarCompraDirecta" class="p-5 sm:p-6 rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-col gap-5 text-xs">
+                <input type="hidden" name="TipoCompra" id="cd-tipo-compra" value="producto" />
+
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant pb-4">
+                    <div>
+                        <h2 class="text-base font-bold font-headline text-on-surface flex items-center gap-2">
+                            <span class="material-symbols-outlined text-primary text-[20px]">shopping_bag</span>
+                            <span>Registro Unificado de Compra</span>
+                        </h2>
+                        <p class="text-[11px] text-on-surface-variant mt-0.5">
+                            Elige qué estás comprando: ingresará automáticamente a <strong>Corrales/Cerdos</strong>, <strong>Silos/Alimento</strong> o <strong>Kardex/Farmacia</strong> y quedará contabilizado en Finanzas.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Selector Visual del Tipo de Compra -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button type="button" id="cd-card-producto" onclick="seleccionarTipoCompraDirecta('producto')"
+                            class="cd-type-card text-left p-3.5 rounded-xl border-2 border-primary bg-primary-fixed/25 transition-all">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-sm text-primary flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-[18px]">vaccines</span>
+                                <span>Productos / Fármacos</span>
+                            </span>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-900">Kardex</span>
+                        </div>
+                        <p class="text-[11px] text-on-surface-variant mt-1">Medicamentos (Catosal, Fenacur, Ivermectina...), vacunas, bioseguridad o insumos.</p>
+                    </button>
+
+                    <button type="button" id="cd-card-alimento" onclick="seleccionarTipoCompraDirecta('alimento')"
+                            class="cd-type-card text-left p-3.5 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container transition-all">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-sm text-on-surface flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-[18px]">grain</span>
+                                <span>Alimento / Granos</span>
+                            </span>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-lime-100 text-lime-900">Silo + Kardex</span>
+                        </div>
+                        <p class="text-[11px] text-on-surface-variant mt-1">Concentrados, maíz, soya o preiniciadores directo al silo o bodega.</p>
+                    </button>
+
+                    <button type="button" id="cd-card-cerdos" onclick="seleccionarTipoCompraDirecta('cerdos')"
+                            class="cd-type-card text-left p-3.5 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container transition-all">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-sm text-on-surface flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-[18px]">pets</span>
+                                <span>Cerdos / Lote</span>
+                            </span>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Jaula + Lote</span>
+                        </div>
+                        <p class="text-[11px] text-on-surface-variant mt-1">Compra externa de 1 o varios cerdos asignados a su jaula o corral.</p>
+                    </button>
+                </div>
+
+                <!-- Datos Comunes de Proveedor, Moneda y Factura -->
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-3 p-3.5 rounded-xl bg-surface-container-low border border-outline-variant">
+                    <div>
+                        <label class="block font-bold text-on-surface mb-1">Proveedor (Catálogo)</label>
+                        <select name="ProveedorId" id="cd-prov-id" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white font-semibold">
+                            <option value="">-- Nuevo o genérico (escribir al lado) --</option>
+                            @foreach (var prv in Model.Data.Proveedores)
+                            {
+                                <option value="@prv.Id">@prv.NombreComercial</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-on-surface mb-1">Nombre Proveedor (si no está en lista)</label>
+                        <input type="text" name="ProveedorNombre" placeholder="Ej: Agroveterinaria Central" class="w-full h-9 px-3 rounded-lg border border-outline-variant bg-white" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-on-surface mb-1">Moneda &amp; Fecha</label>
+                        <div class="flex gap-2">
+                            <select name="Moneda" id="cd-moneda" onchange="recalcularTotalCompraDirecta()" class="w-28 h-9 px-2 rounded-lg border border-outline-variant bg-white font-bold">
+                                <option value="NIO" selected>C$ NIO</option>
+                                <option value="USD">$ USD</option>
+                            </select>
+                            <input type="date" name="FechaCompra" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="flex-1 h-9 px-2.5 rounded-lg border border-outline-variant bg-white" />
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-on-surface mb-1">N° Factura / Recibo</label>
+                        <input type="text" name="NumeroFactura" placeholder="FAC-00125" class="w-full h-9 px-3 rounded-lg border border-outline-variant bg-white font-mono" />
+                    </div>
+                </div>
+
+                <!-- SECCIÓN A: ALIMENTO / PRODUCTOS / FÁRMACOS -->
+                <div id="cd-wrap-insumo" class="space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div class="md:col-span-2">
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="font-bold text-on-surface">Insumo / Fármaco / Alimento existente *</label>
+                                <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary cursor-pointer">
+                                    <input type="checkbox" name="CrearNuevoInsumo" id="cd-chk-nuevo-insumo" value="true" onchange="toggleNuevoInsumoCompra()" class="rounded border-outline-variant text-primary" />
+                                    <span>+ Crear nuevo insumo al vuelo</span>
+                                </label>
+                            </div>
+                            <select name="InsumoId" id="cd-insumo-id" onchange="alSeleccionarInsumoCompra()" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-semibold">
+                                <option value="">-- Seleccionar del inventario --</option>
+                                @foreach (var ins in Model.Data.InsumosDisponibles)
+                                {
+                                    <option value="@ins.Id" data-cat="@ins.CategoriaCodigo" data-um="@ins.UnidadMedida" data-silo="@(ins.SiloId?.ToString() ?? "")" data-costo="@ins.CostoUnitarioUsd.ToString("0.####", inv)">
+                                        [@ins.CategoriaCodigo] @ins.Nombre · Stock: @ins.StockActual.ToString("0.##") @ins.UnidadMedida
+                                    </option>
+                                }
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Unidad de Medida</label>
+                            <input type="text" name="UnidadMedida" id="cd-unidad" value="ml" placeholder="ml / Kg / Sacos" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-semibold" />
+                        </div>
+                    </div>
+
+                    <div id="cd-wrap-nuevo-insumo" class="hidden grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 rounded-xl border border-primary/30 bg-primary-fixed/15">
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Nombre del Nuevo Insumo *</label>
+                            <input type="text" name="NuevoInsumoNombre" placeholder="Ej: Amoxicilina LA 100ml o Maíz Molido" class="w-full h-9 px-3 rounded-lg border border-outline-variant bg-white" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">SKU (opcional)</label>
+                            <input type="text" name="NuevoInsumoSku" placeholder="Auto si se deja vacío" class="w-full h-9 px-3 rounded-lg border border-outline-variant bg-white font-mono uppercase" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Categoría *</label>
+                            <select name="NuevoInsumoCategoriaCodigo" id="cd-nuevo-cat" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white font-semibold">
+                                @foreach (var cat in Model.Data.CategoriasInsumo)
+                                {
+                                    <option value="@cat.Codigo">[@cat.Codigo] @cat.Nombre</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Cantidad Comprada *</label>
+                            <input type="number" step="0.01" min="0.01" name="Cantidad" id="cd-cantidad" oninput="recalcularTotalCompraDirecta()" placeholder="Ej: 100" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-bold" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Costo Unitario (<span class="cd-moneda-lbl">C$ NIO</span>) *</label>
+                            <input type="number" step="0.0001" min="0.01" name="CostoUnitario" id="cd-costo" oninput="recalcularTotalCompraDirecta()" placeholder="Ej: 15.00" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-bold text-primary" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Silo Destino (si es Alimento)</label>
+                            <select name="SiloDestinoId" id="cd-silo-id" class="w-full h-10 px-2.5 rounded-lg border border-outline-variant bg-white">
+                                <option value="">-- Bodega Central / Farmacia --</option>
+                                @foreach (var s in Model.Data.SilosDisponibles)
+                                {
+                                    <option value="@s.Id">@s.Codigo — @s.Nombre (@s.NivelActualKg.ToString("N0") kg)</option>
+                                }
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Lote Fabricante / Vencimiento</label>
+                            <div class="flex gap-1.5">
+                                <input type="text" name="LoteFabricante" placeholder="Lote" class="w-1/2 h-10 px-2 rounded-lg border border-outline-variant bg-white" />
+                                <input type="date" name="FechaVencimiento" class="w-1/2 h-10 px-2 rounded-lg border border-outline-variant bg-white" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SECCIÓN B: COMPRA DE CERDOS -->
+                <div id="cd-wrap-cerdos" class="hidden space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Cantidad de Cerdos *</label>
+                            <input type="number" min="1" max="200" name="CantidadCerdos" id="cd-cant-cerdos" value="10" oninput="recalcularTotalCompraDirecta()" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-bold" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Jaula / Corral Destino *</label>
+                            <select name="JaulaCorralId" id="cd-jaula-id" class="w-full h-10 px-2.5 rounded-lg border border-outline-variant bg-white font-semibold">
+                                <option value="">-- Seleccionar Jaula / Corral --</option>
+                                @foreach (var j in Model.Data.JaulasDisponibles)
+                                {
+                                    <option value="@j.Id">@j.Codigo — @j.Nombre (@j.Ocupacion/@j.Capacidad · @j.Etapa)</option>
+                                }
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Precio por Cerdo (<span class="cd-moneda-lbl">C$ NIO</span>) *</label>
+                            <input type="number" step="0.01" min="0.01" name="CostoUnitarioCerdo" id="cd-costo-cerdo" oninput="recalcularTotalCompraDirecta()" placeholder="Ej: 2800.00" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-bold text-primary" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Peso Promedio (Kg) *</label>
+                            <input type="number" step="0.1" min="0.5" name="PesoPromedioKg" value="15.0" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-bold" />
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Prefijo Crotal</label>
+                            <input type="text" name="PrefijoCrotal" value="CMP-" class="w-full h-9 px-3 rounded-lg border border-outline-variant bg-white font-mono uppercase" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Sexo</label>
+                            <select name="Sexo" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white">
+                                <option value="Mixto">Mixto (50/50)</option>
+                                <option value="Hembra">Hembras</option>
+                                <option value="Macho">Machos</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Fecha Nacimiento Aprox.</label>
+                            <input type="date" name="FechaNacimiento" value="@DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd")" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Línea Genética</label>
+                            <select name="LineaGenetica" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white">
+                                @foreach (var lg in Model.Data.LineasGeneticas)
+                                {
+                                    <option value="@lg">@lg</option>
+                                }
+                                @if (!Model.Data.LineasGeneticas.Any())
+                                {
+                                    <option value="Topigs Norsvin 70">Topigs Norsvin 70</option>
+                                }
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Vincular Lote Existente (opc.)</label>
+                            <select name="LoteExistenteCodigo" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white">
+                                <option value="">-- Sin lote / Individuales --</option>
+                                @foreach (var lt in Model.Data.LotesActivos)
+                                {
+                                    <option value="@lt.Codigo">@lt.Codigo (@lt.Etapa · @lt.Cabezas cab.)</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Observaciones, Total Estimado y Botón Guardar -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-outline-variant items-center">
+                    <div class="md:col-span-2 space-y-2">
+                        <input type="text" name="Observaciones" placeholder="Observaciones de la compra, guía sanitaria o condiciones..." class="w-full h-9 px-3 rounded-lg border border-outline-variant bg-white" />
+                        <label class="inline-flex items-center gap-2 font-bold text-on-surface cursor-pointer">
+                            <input type="checkbox" name="RegistrarGastoFinanzas" value="true" checked class="w-4 h-4 rounded text-primary border-outline-variant" />
+                            <span>Registrar automáticamente esta compra como egreso en Finanzas &amp; Contabilidad</span>
+                        </label>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-[10px] font-bold uppercase text-emerald-800">Total Compra</div>
+                            <div id="cd-total-preview" class="text-sm font-extrabold text-emerald-900">C$ 0.00 ($0.00 USD)</div>
+                        </div>
+                        <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold flex items-center gap-1.5 shadow-sm shrink-0">
+                            <span class="material-symbols-outlined text-[16px]">check_circle</span>
+                            <span>Registrar Compra</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    }
+
     <!-- TAB 1: CATÁLOGO DE PRODUCTOS & PRECIOS CON REGLAS DE DESCUENTO -->
-    <div id="tab-panel-catalogo" class="flex flex-col gap-4">
+    <div id="tab-panel-catalogo" class="@(verCostos ? "hidden " : "")flex flex-col gap-4">
         @if (verCostos)
         {
             <!-- Information Box on Discount Rules -->
@@ -320,6 +590,7 @@
                                 <button type="button" onclick="editarProductoCatalogo(this)"
                                         data-id="@prod.Id"
                                         data-prov="@prod.ProveedorId"
+                                        data-insumo="@(prod.InsumoId?.ToString() ?? "")"
                                         data-codigo="@prod.CodigoProducto"
                                         data-nombre="@prod.NombreProducto"
                                         data-unidad="@prod.UnidadMedida"
@@ -502,6 +773,14 @@
 
     <!-- TAB 3: HISTORIAL DE ÓRDENES DE COMPRA -->
     <div id="tab-panel-ordenes" class="hidden flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                <button type="button" onclick="filtrarOrdenesTipo('todas', this)" class="filtro-ord-btn px-3 py-1.5 rounded-full font-bold bg-primary text-on-primary">Todas (@Model.Data.OrdenesCompra.Count)</button>
+                <button type="button" onclick="filtrarOrdenesTipo('cerdos', this)" class="filtro-ord-btn px-3 py-1.5 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container">Cerdos (@Model.Data.OrdenesCompra.Count(o => o.TipoCompra == "cerdos"))</button>
+                <button type="button" onclick="filtrarOrdenesTipo('alimento', this)" class="filtro-ord-btn px-3 py-1.5 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container">Alimento (@Model.Data.OrdenesCompra.Count(o => o.TipoCompra == "alimento"))</button>
+                <button type="button" onclick="filtrarOrdenesTipo('producto', this)" class="filtro-ord-btn px-3 py-1.5 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container">Productos / Fármacos (@Model.Data.OrdenesCompra.Count(o => o.TipoCompra != "cerdos" && o.TipoCompra != "alimento"))</button>
+            </div>
+        </div>
         @if (!Model.Data.OrdenesCompra.Any())
         {
             <div class="p-12 text-center rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface-variant">
@@ -533,10 +812,11 @@
                     <tbody class="divide-y divide-outline-variant/60">
                         @foreach (var ord in Model.Data.OrdenesCompra)
                         {
-                            <tr class="hover:bg-surface-container-low/50 transition-colors">
+                            <tr class="ord-hist-row hover:bg-surface-container-low/50 transition-colors" data-tipo-compra="@ord.TipoCompra">
                                 <td class="p-3 font-mono font-bold text-primary">
-                                    @ord.NumeroOrden
-                                    <div class="text-[10px] text-outline font-normal">@ord.CantidadItems ítems</div>
+                                    <div>@ord.NumeroOrden</div>
+                                    <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-sans font-bold border @ord.TipoCompraBadgeClass">@ord.TipoCompraLabel</span>
+                                    <div class="text-[10px] text-outline font-normal mt-0.5">@ord.CantidadItems ítems</div>
                                 </td>
                                 <td class="p-3 font-semibold text-on-surface">
                                     @ord.ProveedorNombre
@@ -791,6 +1071,16 @@
                     @foreach (var prv in Model.Data.Proveedores)
                     {
                         <option value="@prv.Id">@prv.NombreComercial</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label class="block font-bold text-on-surface mb-1">Vincular con Insumo de Inventario / Farmacia (opcional)</label>
+                <select name="InsumoId" id="prod-insumo" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface">
+                    <option value="">-- Crear insumo automáticamente al recibir en Kardex --</option>
+                    @foreach (var ins in Model.Data.InsumosDisponibles)
+                    {
+                        <option value="@ins.Id">[@ins.CategoriaCodigo] @ins.Nombre (@ins.UnidadMedida)</option>
                     }
                 </select>
             </div>
@@ -1110,7 +1400,7 @@
     let ordenActualFactura = null;
 
     function cambiarTab(tab) {
-        ['catalogo', 'nueva-orden', 'ordenes', 'proveedores'].forEach(t => {
+        ['compra-directa', 'catalogo', 'nueva-orden', 'ordenes', 'proveedores'].forEach(t => {
             const panel = document.getElementById('tab-panel-' + t);
             const btn = document.getElementById('tab-btn-' + t);
             if (panel) panel.classList.toggle('hidden', t !== tab);
@@ -1123,6 +1413,98 @@
                     btn.classList.add('border-transparent', 'text-on-surface-variant');
                 }
             }
+        });
+    }
+
+    function seleccionarTipoCompraDirecta(tipo) {
+        document.getElementById('cd-tipo-compra').value = tipo;
+        const wrapInsumo = document.getElementById('cd-wrap-insumo');
+        const wrapCerdos = document.getElementById('cd-wrap-cerdos');
+        if (wrapInsumo) wrapInsumo.classList.toggle('hidden', tipo === 'cerdos');
+        if (wrapCerdos) wrapCerdos.classList.toggle('hidden', tipo !== 'cerdos');
+
+        ['producto', 'alimento', 'cerdos'].forEach(t => {
+            const card = document.getElementById('cd-card-' + t);
+            if (!card) return;
+            if (t === tipo) {
+                card.className = 'cd-type-card text-left p-3.5 rounded-xl border-2 border-primary bg-primary-fixed/25 transition-all';
+            } else {
+                card.className = 'cd-type-card text-left p-3.5 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container transition-all';
+            }
+        });
+
+        const selCat = document.getElementById('cd-nuevo-cat');
+        const umInput = document.getElementById('cd-unidad');
+        if (tipo === 'alimento') {
+            if (selCat) selCat.value = 'ALIM';
+            if (umInput && (!umInput.value || umInput.value === 'ml')) umInput.value = 'Kg';
+        } else if (tipo === 'producto') {
+            if (selCat) selCat.value = 'MED';
+            if (umInput && (!umInput.value || umInput.value === 'Kg')) umInput.value = 'ml';
+        }
+        recalcularTotalCompraDirecta();
+    }
+
+    function toggleNuevoInsumoCompra() {
+        const chk = document.getElementById('cd-chk-nuevo-insumo')?.checked;
+        const wrap = document.getElementById('cd-wrap-nuevo-insumo');
+        if (wrap) wrap.classList.toggle('hidden', !chk);
+    }
+
+    function alSeleccionarInsumoCompra() {
+        const sel = document.getElementById('cd-insumo-id');
+        const opt = sel?.options[sel.selectedIndex];
+        if (!opt || !opt.value) return;
+        const um = opt.dataset.um || '';
+        const silo = opt.dataset.silo || '';
+        const cat = opt.dataset.cat || '';
+        const costoUsd = parseFloat(opt.dataset.costo || '0') || 0;
+
+        if (um && document.getElementById('cd-unidad')) document.getElementById('cd-unidad').value = um;
+        if (silo && document.getElementById('cd-silo-id')) document.getElementById('cd-silo-id').value = silo;
+        if (costoUsd > 0 && document.getElementById('cd-costo')) {
+            const mon = document.getElementById('cd-moneda')?.value || 'NIO';
+            document.getElementById('cd-costo').value = (mon === 'USD' ? costoUsd : costoUsd * TASA_CAMBIO).toFixed(2);
+        }
+        if (cat === 'ALIM' || cat === 'MP' || cat === 'PRE') {
+            seleccionarTipoCompraDirecta('alimento');
+        } else {
+            seleccionarTipoCompraDirecta('producto');
+        }
+        recalcularTotalCompraDirecta();
+    }
+
+    function recalcularTotalCompraDirecta() {
+        const tipo = document.getElementById('cd-tipo-compra')?.value || 'producto';
+        const mon = document.getElementById('cd-moneda')?.value || 'NIO';
+        document.querySelectorAll('.cd-moneda-lbl').forEach(el => el.textContent = mon === 'USD' ? '$ USD' : 'C$ NIO');
+
+        const cant = tipo === 'cerdos'
+            ? (parseFloat(document.getElementById('cd-cant-cerdos')?.value || '0') || 0)
+            : (parseFloat(document.getElementById('cd-cantidad')?.value || '0') || 0);
+        const precio = tipo === 'cerdos'
+            ? (parseFloat(document.getElementById('cd-costo-cerdo')?.value || '0') || 0)
+            : (parseFloat(document.getElementById('cd-costo')?.value || '0') || 0);
+
+        const totalOrig = cant * precio;
+        const totNio = mon === 'NIO' ? totalOrig : totalOrig * TASA_CAMBIO;
+        const totUsd = mon === 'USD' ? totalOrig : totalOrig / TASA_CAMBIO;
+        const prev = document.getElementById('cd-total-preview');
+        if (prev) prev.textContent = `C$ ${totNio.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ($${totUsd.toFixed(2)} USD)`;
+    }
+
+    function filtrarOrdenesTipo(tipo, btn) {
+        document.querySelectorAll('.filtro-ord-btn').forEach(b => {
+            b.className = 'filtro-ord-btn px-3 py-1.5 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container';
+        });
+        if (btn) btn.className = 'filtro-ord-btn px-3 py-1.5 rounded-full font-bold bg-primary text-on-primary';
+        document.querySelectorAll('.ord-hist-row').forEach(r => {
+            const tc = r.dataset.tipoCompra || 'producto';
+            const show = tipo === 'todas'
+                || (tipo === 'cerdos' && tc === 'cerdos')
+                || (tipo === 'alimento' && tc === 'alimento')
+                || (tipo === 'producto' && tc !== 'cerdos' && tc !== 'alimento');
+            r.classList.toggle('hidden', !show);
         });
     }
 
@@ -1439,6 +1821,7 @@
         document.getElementById('modal-prod-titulo').textContent = 'Agregar Producto & Regla de Descuento';
         document.getElementById('prod-id').value = '';
         document.getElementById('prod-prov').value = '';
+        if (document.getElementById('prod-insumo')) document.getElementById('prod-insumo').value = '';
         document.getElementById('prod-codigo').value = '';
         document.getElementById('prod-unidad').value = 'qq (100 lbs)';
         document.getElementById('prod-nombre').value = '';
@@ -1460,6 +1843,7 @@
         document.getElementById('modal-prod-titulo').textContent = 'Editar Producto: ' + d.codigo;
         document.getElementById('prod-id').value = d.id || '';
         document.getElementById('prod-prov').value = d.prov || '';
+        if (document.getElementById('prod-insumo')) document.getElementById('prod-insumo').value = d.insumo || '';
         document.getElementById('prod-codigo').value = d.codigo || '';
         document.getElementById('prod-unidad').value = d.unidad || 'qq (100 lbs)';
         document.getElementById('prod-nombre').value = d.nombre || '';
@@ -1624,7 +2008,8 @@
     // Activar tab inicial desde URL
     document.addEventListener('DOMContentLoaded', () => {
         const urlParams = new URLSearchParams(window.location.search);
-        const tab = urlParams.get('tab') || 'catalogo';
+        const defTab = VER_COSTOS_COMPRAS ? 'compra-directa' : 'catalogo';
+        const tab = urlParams.get('tab') || defTab;
         cambiarTab(tab);
     });
 </script>

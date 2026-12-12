@@ -602,6 +602,10 @@ public partial class AgroPigDataService
                     ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS lote_fabricante VARCHAR(80);
                     ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS fecha_vencimiento DATE;
                     ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS bodega_destino VARCHAR(100);
+                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS tipo_compra VARCHAR(30) NOT NULL DEFAULT 'producto';
+                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS numero_factura VARCHAR(80);
+                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS gasto_transaccion_id UUID REFERENCES gastos_operativos_transacciones(id) ON DELETE SET NULL;
+                    ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS client_sync_id VARCHAR(100);
 
                     CREATE TABLE IF NOT EXISTS ordenes_compra_detalles (
                         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -937,7 +941,11 @@ public partial class AgroPigDataService
                     CREATE INDEX IF NOT EXISTS idx_usuarios_activo_rol
                         ON usuarios_operadores (activo, rol);
                     CREATE INDEX IF NOT EXISTS idx_usuarios_login_lower
-                        ON usuarios_operadores (lower(nombre_usuario));";
+                        ON usuarios_operadores (lower(nombre_usuario));
+                    CREATE INDEX IF NOT EXISTS idx_ordenes_compra_tipo_fecha
+                        ON ordenes_compra (tipo_compra, fecha_emision DESC);
+                    CREATE INDEX IF NOT EXISTS idx_gastos_client_sync_id
+                        ON gastos_operativos_transacciones (client_sync_id) WHERE client_sync_id IS NOT NULL;";
                 await using var cmdIdx = new NpgsqlCommand(sqlIndicesOptimizados, conn);
                 await cmdIdx.ExecuteNonQueryAsync();
             }
@@ -1425,7 +1433,8 @@ public partial class AgroPigDataService
                    COALESCE(g.naturaleza_gasto, 'variable') AS naturaleza_gasto,
                    COALESCE(g.categoria_contable, 'Operativo General') AS categoria_contable,
                    COALESCE(g.es_planificado, TRUE) AS es_planificado,
-                   COALESCE(g.numero_factura_soporte, '') AS numero_factura
+                   COALESCE(g.numero_factura_soporte, '') AS numero_factura,
+                   g.centro_costo_id
             FROM gastos_operativos_transacciones g
             LEFT JOIN lotes_produccion l ON g.lote_id = l.id
             JOIN centros_costo cc ON g.centro_costo_id = cc.id
@@ -1461,7 +1470,8 @@ public partial class AgroPigDataService
                     NaturalezaGasto = readerG.GetString(10),
                     CategoriaContable = readerG.GetString(11),
                     EsPlanificado = readerG.GetBoolean(12),
-                    NumeroFactura = readerG.GetString(13)
+                    NumeroFactura = readerG.GetString(13),
+                    CentroCostoId = readerG.GetGuid(14)
                 });
             }
         }
@@ -2093,6 +2103,171 @@ public partial class AgroPigDataService
         tx.Complete();
         InvalidarCachesOperativos();
         return true;
+    }
+
+    // CRUD: Actualizar Labor / Gasto Operativo existente (Exclusivo Administrador)
+    public async Task<(bool Ok, string Message)> ActualizarGastoOperativoAsync(
+        Guid transaccionId,
+        Guid? loteId,
+        Guid centroCostoId,
+        DateTime fecha,
+        decimal monto,
+        string moneda,
+        string concepto,
+        string? proveedor,
+        string naturalezaGasto,
+        string categoriaContable,
+        bool esPlanificado,
+        string? numeroFactura)
+    {
+        if (transaccionId == Guid.Empty || centroCostoId == Guid.Empty || string.IsNullOrWhiteSpace(concepto) || monto < 0)
+            return (false, "Datos inválidos para actualizar el movimiento o labor.");
+
+        await EnsureBaseEntitiesAsync();
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        await using var tx = await conn.BeginTransactionAsync();
+        try
+        {
+            Guid? oldLoteId;
+            Guid oldCcId;
+            decimal oldMontoUsd;
+            await using (var cmdGet = new NpgsqlCommand(@"
+                SELECT lote_id, centro_costo_id, monto_usd
+                FROM gastos_operativos_transacciones
+                WHERE id = @id FOR UPDATE;", conn, tx))
+            {
+                cmdGet.Parameters.AddWithValue("id", transaccionId);
+                await using var r = await cmdGet.ExecuteReaderAsync();
+                if (!await r.ReadAsync())
+                    return (false, "No se encontró el movimiento o labor especificado.");
+                oldLoteId = r.IsDBNull(0) ? null : r.GetGuid(0);
+                oldCcId = r.GetGuid(1);
+                oldMontoUsd = r.GetDecimal(2);
+            }
+
+            const decimal tc = 36.80m;
+            decimal newMontoUsd = string.Equals(moneda, "NIO", StringComparison.OrdinalIgnoreCase)
+                ? Math.Round(monto / tc, 2)
+                : Math.Round(monto, 2);
+
+            var newLoteId = loteId.HasValue && loteId.Value != Guid.Empty ? loteId : null;
+            var natClean = string.Equals(naturalezaGasto, "fijo", StringComparison.OrdinalIgnoreCase) ? "fijo" : "variable";
+            var catClean = string.IsNullOrWhiteSpace(categoriaContable) ? "Operativo General" : categoriaContable.Trim();
+            var concClean = concepto.Trim();
+            var provClean = string.IsNullOrWhiteSpace(proveedor) ? "Granja Principal" : proveedor.Trim();
+
+            await using (var cmdUpd = new NpgsqlCommand(@"
+                UPDATE gastos_operativos_transacciones
+                SET lote_id = @lote,
+                    centro_costo_id = @cc,
+                    fecha_contable = @fecha,
+                    monto_usd = @monto,
+                    monto_total_usd = @monto,
+                    concepto_detalle = @conc,
+                    concepto = @concShort,
+                    proveedor_factura = @prov,
+                    proveedor_beneficiario = @prov,
+                    numero_factura_soporte = @fact,
+                    naturaleza_gasto = @nat,
+                    categoria_contable = @cat,
+                    es_planificado = @planif
+                WHERE id = @id;", conn, tx))
+            {
+                cmdUpd.Parameters.AddWithValue("id", transaccionId);
+                cmdUpd.Parameters.AddWithValue("lote", newLoteId.HasValue ? (object)newLoteId.Value : DBNull.Value);
+                cmdUpd.Parameters.AddWithValue("cc", centroCostoId);
+                cmdUpd.Parameters.AddWithValue("fecha", fecha.Date);
+                cmdUpd.Parameters.AddWithValue("monto", newMontoUsd);
+                cmdUpd.Parameters.AddWithValue("conc", concClean);
+                cmdUpd.Parameters.AddWithValue("concShort", concClean.Length > 140 ? concClean[..140] : concClean);
+                cmdUpd.Parameters.AddWithValue("prov", provClean);
+                cmdUpd.Parameters.AddWithValue("fact", string.IsNullOrWhiteSpace(numeroFactura) ? (object)DBNull.Value : numeroFactura.Trim());
+                cmdUpd.Parameters.AddWithValue("nat", natClean);
+                cmdUpd.Parameters.AddWithValue("cat", catClean);
+                cmdUpd.Parameters.AddWithValue("planif", natClean == "fijo" || esPlanificado);
+                await cmdUpd.ExecuteNonQueryAsync();
+            }
+
+            if (oldLoteId.HasValue && oldMontoUsd > 0)
+            {
+                await using (var cmdRevP = new NpgsqlCommand(@"
+                    UPDATE presupuestos_lote
+                    SET monto_ejecutado_usd = GREATEST(0, monto_ejecutado_usd - @m),
+                        porcentaje_desviacion = CASE WHEN monto_estimado_usd > 0
+                            THEN ROUND(((GREATEST(0, monto_ejecutado_usd - @m) - monto_estimado_usd) / monto_estimado_usd) * 100, 2)
+                            ELSE 0 END,
+                        updated_at = NOW()
+                    WHERE lote_id = @lote AND centro_costo_id = @cc;", conn, tx))
+                {
+                    cmdRevP.Parameters.AddWithValue("m", oldMontoUsd);
+                    cmdRevP.Parameters.AddWithValue("lote", oldLoteId.Value);
+                    cmdRevP.Parameters.AddWithValue("cc", oldCcId);
+                    await cmdRevP.ExecuteNonQueryAsync();
+                }
+
+                await using (var cmdRevL = new NpgsqlCommand(@"
+                    UPDATE lotes_produccion
+                    SET costo_acumulado_usd = GREATEST(0, COALESCE(costo_acumulado_usd, 0) - @m),
+                        updated_at = NOW()
+                    WHERE id = @lote;", conn, tx))
+                {
+                    cmdRevL.Parameters.AddWithValue("m", oldMontoUsd);
+                    cmdRevL.Parameters.AddWithValue("lote", oldLoteId.Value);
+                    await cmdRevL.ExecuteNonQueryAsync();
+                }
+            }
+
+            if (newLoteId.HasValue && newMontoUsd > 0)
+            {
+                await using (var cmdAddP = new NpgsqlCommand(@"
+                    INSERT INTO presupuestos_lote (lote_id, centro_costo_id, rubro_nombre, monto_estimado_usd, monto_ejecutado_usd, porcentaje_desviacion, estado_bi)
+                    VALUES (@lote, @cc, (SELECT nombre FROM centros_costo WHERE id = @cc LIMIT 1), @m, @m, 0, 'optimo')
+                    ON CONFLICT (lote_id, centro_costo_id) DO UPDATE
+                    SET monto_ejecutado_usd = presupuestos_lote.monto_ejecutado_usd + @m,
+                        porcentaje_desviacion = CASE WHEN presupuestos_lote.monto_estimado_usd > 0
+                            THEN ROUND(((presupuestos_lote.monto_ejecutado_usd + @m - presupuestos_lote.monto_estimado_usd) / presupuestos_lote.monto_estimado_usd) * 100, 2)
+                            ELSE 0 END,
+                        updated_at = NOW();", conn, tx))
+                {
+                    cmdAddP.Parameters.AddWithValue("lote", newLoteId.Value);
+                    cmdAddP.Parameters.AddWithValue("cc", centroCostoId);
+                    cmdAddP.Parameters.AddWithValue("m", newMontoUsd);
+                    await cmdAddP.ExecuteNonQueryAsync();
+                }
+
+                await using (var cmdAddL = new NpgsqlCommand(@"
+                    UPDATE lotes_produccion
+                    SET costo_acumulado_usd = COALESCE(costo_acumulado_usd, 0) + @m,
+                        updated_at = NOW()
+                    WHERE id = @lote;", conn, tx))
+                {
+                    cmdAddL.Parameters.AddWithValue("m", newMontoUsd);
+                    cmdAddL.Parameters.AddWithValue("lote", newLoteId.Value);
+                    await cmdAddL.ExecuteNonQueryAsync();
+                }
+            }
+
+            await using (var cmdAud = new NpgsqlCommand(@"
+                INSERT INTO audit_log (usuario_id, accion, entidad, detalle)
+                VALUES (@uid, 'GASTO_EDITADO', 'gastos_operativos_transacciones', @det);", conn, tx))
+            {
+                cmdAud.Parameters.AddWithValue("uid", CurrentUserIdDb);
+                cmdAud.Parameters.AddWithValue("det", $"id={transaccionId}; old_usd={oldMontoUsd}; new_usd={newMontoUsd}; concepto={concClean}");
+                await cmdAud.ExecuteNonQueryAsync();
+            }
+
+            await tx.CommitAsync();
+            InvalidarCachesOperativos();
+            return (true, "Registro contable / labor actualizado correctamente.");
+        }
+        catch (Exception ex)
+        {
+            await tx.RollbackAsync();
+            _logger.LogError(ex, "Error actualizando gasto operativo {Id}", transaccionId);
+            return (false, "No se pudo actualizar el registro en base de datos.");
+        }
     }
 
     // =========================================================================
@@ -4094,12 +4269,11 @@ public partial class AgroPigDataService
             }
         }
 
-        // 1. Tratamientos médicos
+        // 1. Tratamientos médicos (permitido para Veterinario, Operario y Administrador; costos ocultos a no-Admin)
         foreach (var t in batch.Tratamientos)
         {
             await ProcesarAsync(t.Id, "TRATAMIENTO", t, async () =>
             {
-                if (!puedeVet) return "Acceso denegado: solo el Veterinario o Administrador puede registrar tratamientos clínicos.";
                 if (string.IsNullOrWhiteSpace(t.Crotal)) return "Falta el crotal del animal tratado.";
                 if (string.IsNullOrWhiteSpace(t.Medicamento)) return "Falta el medicamento.";
                 if (t.Dosis <= 0) return "La dosis debe ser mayor que cero.";
@@ -4339,14 +4513,13 @@ public partial class AgroPigDataService
             });
         }
 
-        // 4. Bajas / Mortalidad de campo reportadas desde móvil
+        // 4. Bajas / Mortalidad de campo reportadas desde móvil (permitido a personal de campo)
         if (batch.BajasMortalidad != null)
         {
             foreach (var b in batch.BajasMortalidad)
             {
                 await ProcesarAsync(b.Id, "BAJA_MORTALIDAD", b, async () =>
                 {
-                    if (!puedeVet) return "Acceso denegado: solo el Veterinario o Administrador puede registrar bajas o mortalidad.";
                     if (string.IsNullOrWhiteSpace(b.Crotal)) return "Falta la caravana/crotal del animal.";
                     if (string.IsNullOrWhiteSpace(b.CausaMuerte)) return "Falta la causa clínica de muerte.";
 
@@ -4418,15 +4591,117 @@ public partial class AgroPigDataService
 
             foreach (var g in batch.OperacionesGasto)
             {
+                var entidadTag = g.EsEdicion ? "OPERACION_GASTO_EDIT" : "OPERACION_GASTO";
+                if (g.EsEdicion)
+                {
+                    if (string.IsNullOrWhiteSpace(g.Id))
+                    {
+                        rechazados.Add(new SyncRechazo("", entidadTag, "Registro sin identificador."));
+                        continue;
+                    }
+                    if (!esAdmin)
+                    {
+                        const string msgDenegado = "Acceso denegado: solo el Administrador puede editar labores o registros.";
+                        await AsentarAsync($"{g.Id}:edit:{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}", entidadTag, g, msgDenegado);
+                        rechazados.Add(new SyncRechazo(g.Id, entidadTag, msgDenegado));
+                        continue;
+                    }
+
+                    Guid? existingTxId = null;
+                    await using (var cmdFind = new NpgsqlCommand(
+                        "SELECT id FROM gastos_operativos_transacciones WHERE client_sync_id = @cid ORDER BY created_at DESC LIMIT 1;", conn))
+                    {
+                        cmdFind.Parameters.AddWithValue("cid", g.Id);
+                        var resFind = await cmdFind.ExecuteScalarAsync();
+                        if (resFind is Guid gid) existingTxId = gid;
+                    }
+
+                    if (existingTxId.HasValue)
+                    {
+                        var granjaEd = Guid.Parse("a0000000-0000-0000-0000-000000000001");
+                        bool esLabEd = string.Equals(g.TipoRegistro, "LABOR_CAMPO", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(g.TipoRegistro, "MANO_OBRA", StringComparison.OrdinalIgnoreCase);
+                        bool esIncEd = string.Equals(g.TipoRegistro, "INCIDENTE_CAMPO", StringComparison.OrdinalIgnoreCase);
+                        var catEd = esLabEd && string.IsNullOrWhiteSpace(g.Categoria) ? "Mano de Obra" : g.Categoria;
+                        var ccCodEd = esLabEd ? "CC-NOM" : (esIncEd ? "CC-SAN" : CentroCostoPorCategoria(catEd));
+                        Guid? ccIdEd = null;
+                        await using (var cmdCcEd = new NpgsqlCommand("SELECT id FROM centros_costo WHERE granja_id = @granja AND codigo = @cod LIMIT 1;", conn))
+                        {
+                            cmdCcEd.Parameters.AddWithValue("granja", granjaEd);
+                            cmdCcEd.Parameters.AddWithValue("cod", ccCodEd);
+                            var rCc = await cmdCcEd.ExecuteScalarAsync();
+                            if (rCc is Guid gCc) ccIdEd = gCc;
+                        }
+                        if (!ccIdEd.HasValue)
+                        {
+                            await using var cmdCcFb = new NpgsqlCommand("SELECT id FROM centros_costo LIMIT 1;", conn);
+                            var rFb = await cmdCcFb.ExecuteScalarAsync();
+                            if (rFb is Guid gFb) ccIdEd = gFb;
+                        }
+
+                        decimal montoEdNio = g.MontoCordobas > 0 ? g.MontoCordobas : (g.MontoDolares > 0 ? Math.Round(g.MontoDolares * TasaCambioOficial, 2) : 0m);
+                        decimal montoEdUsd = g.MontoDolares > 0 ? g.MontoDolares : Math.Round(montoEdNio / TasaCambioOficial, 2);
+                        var respEd = !string.IsNullOrWhiteSpace(g.ResponsableNombre) ? g.ResponsableNombre.Trim() : (usuarioNombre ?? "Administrador");
+                        var etqEd = esIncEd ? "Incidente" : (esLabEd ? "Labor de Campo" : (string.Equals(g.NaturalezaGasto, "fijo", StringComparison.OrdinalIgnoreCase) ? "Fijo" : "Variable"));
+                        var detEd = $"[{etqEd} · {(!string.IsNullOrWhiteSpace(g.CategoriaContable) ? g.CategoriaContable.Trim() : catEd)}] {g.Concepto.Trim()}"
+                            + (string.IsNullOrWhiteSpace(g.GalponLote) ? "" : $" · {g.GalponLote.Trim()}")
+                            + (g.HorasOJornal > 0 && esLabEd ? $" · {g.HorasOJornal:0.##} jornal(es)" : "")
+                            + (montoEdNio > 0 ? $" · C$ {montoEdNio:N2}" : "")
+                            + (string.IsNullOrWhiteSpace(g.Observaciones) ? "" : $". {g.Observaciones.Trim()}")
+                            + $" (Resp.: {respEd})";
+
+                        var (okEd, msgEd) = await ActualizarGastoOperativoAsync(
+                            existingTxId.Value,
+                            null,
+                            ccIdEd ?? Guid.Empty,
+                            FechaDeCliente(g.FechaRegistro),
+                            montoEdUsd,
+                            "USD",
+                            detEd,
+                            string.IsNullOrWhiteSpace(g.NumeroComprobante) ? (esLabEd ? "Jornada Móvil" : "Gasto de campo") : g.NumeroComprobante.Trim(),
+                            g.NaturalezaGasto,
+                            string.IsNullOrWhiteSpace(g.CategoriaContable) ? catEd : g.CategoriaContable,
+                            g.EsPlanificado,
+                            g.NumeroComprobante);
+                        if (okEd)
+                        {
+                            if (Guid.TryParse(g.Id, out var tGuid))
+                            {
+                                await using var cmdUpdT = new NpgsqlCommand(@"
+                                    UPDATE tareas_actividades_granja
+                                    SET titulo = @tit, descripcion = @desc, galpon_nombre = @galp, asignado_a_nombre = @asig, observaciones = @obs
+                                    WHERE id = @tid;", conn);
+                                cmdUpdT.Parameters.AddWithValue("tid", tGuid);
+                                cmdUpdT.Parameters.AddWithValue("tit", $"Labor: {g.Concepto.Trim()}");
+                                cmdUpdT.Parameters.AddWithValue("desc", detEd);
+                                cmdUpdT.Parameters.AddWithValue("galp", string.IsNullOrWhiteSpace(g.GalponLote) ? (object)DBNull.Value : g.GalponLote.Trim());
+                                cmdUpdT.Parameters.AddWithValue("asig", respEd);
+                                cmdUpdT.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(g.Observaciones) ? (object)DBNull.Value : g.Observaciones.Trim());
+                                await cmdUpdT.ExecuteNonQueryAsync();
+                            }
+                            await AsentarAsync(g.Id, entidadTag, g, null);
+                            savedIds.Add(g.Id);
+                        }
+                        else
+                        {
+                            await AsentarAsync($"{g.Id}:edit", entidadTag, g, msgEd);
+                            rechazados.Add(new SyncRechazo(g.Id, entidadTag, msgEd));
+                        }
+                        continue;
+                    }
+                    // Si nunca existió antes en BD, caerá al flujo de inserción normal abajo.
+                }
+
                 await ProcesarAsync(g.Id, "OPERACION_GASTO", g, async () =>
                 {
-                    if (string.IsNullOrWhiteSpace(g.Concepto)) return "Falta el concepto de la labor o gasto.";
+                    if (string.IsNullOrWhiteSpace(g.Concepto)) return "Falta el concepto de la labor, incidente o gasto.";
 
+                    bool esIncidente = string.Equals(g.TipoRegistro, "INCIDENTE_CAMPO", StringComparison.OrdinalIgnoreCase);
                     bool esLabor = string.Equals(g.TipoRegistro, "LABOR_CAMPO", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(g.TipoRegistro, "MANO_OBRA", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(g.Categoria, "Mano de Obra", StringComparison.OrdinalIgnoreCase);
 
-                    if (!esLabor && !esAdmin)
+                    if (!esLabor && !esIncidente && !esAdmin)
                         return "Acceso denegado: el registro de gastos financieros directos es exclusivo del Administrador.";
 
                     decimal tarifaLaborNio = TarifaJornalEstandarNio;
@@ -4452,22 +4727,28 @@ public partial class AgroPigDataService
                     decimal factorJornal = g.HorasOJornal > 0 ? g.HorasOJornal : 1.0m;
                     decimal montoCordobasInput = esAdmin ? g.MontoCordobas : 0m;
                     decimal montoDolaresInput = esAdmin ? g.MontoDolares : 0m;
-                    decimal montoNioEfectivo = montoCordobasInput > 0
-                        ? montoCordobasInput
+                    decimal montoNioEfectivo = esIncidente
+                        ? 0m
+                        : (montoCordobasInput > 0
+                            ? montoCordobasInput
+                            : (montoDolaresInput > 0
+                                ? Math.Round(montoDolaresInput * TasaCambioOficial, 2)
+                                : (esLabor ? Math.Round(tarifaLaborNio * factorJornal, 2) : 0m)));
+
+                    decimal montoUsdEfectivo = esIncidente
+                        ? 0m
                         : (montoDolaresInput > 0
-                            ? Math.Round(montoDolaresInput * TasaCambioOficial, 2)
-                            : (esLabor ? Math.Round(tarifaLaborNio * factorJornal, 2) : 0m));
+                            ? montoDolaresInput
+                            : (montoNioEfectivo > 0 ? Math.Round(montoNioEfectivo / TasaCambioOficial, 2) : 0m));
 
-                    decimal montoUsdEfectivo = montoDolaresInput > 0
-                        ? montoDolaresInput
-                        : (montoNioEfectivo > 0 ? Math.Round(montoNioEfectivo / TasaCambioOficial, 2) : 0m);
-
-                    if (!esLabor && montoUsdEfectivo <= 0)
+                    if (!esLabor && !esIncidente && montoUsdEfectivo <= 0)
                         return "El monto en dólares o córdobas debe ser mayor que cero.";
 
                     var granjaGasto = Guid.Parse("a0000000-0000-0000-0000-000000000001");
-                    var categoriaEfectiva = esLabor && string.IsNullOrWhiteSpace(g.Categoria) ? "Mano de Obra" : g.Categoria;
-                    var codigoCc = esLabor ? "CC-NOM" : CentroCostoPorCategoria(categoriaEfectiva);
+                    var categoriaEfectiva = esIncidente
+                        ? (string.IsNullOrWhiteSpace(g.Categoria) ? "Incidente de Campo" : g.Categoria)
+                        : (esLabor && string.IsNullOrWhiteSpace(g.Categoria) ? "Mano de Obra" : g.Categoria);
+                    var codigoCc = esIncidente ? "CC-SAN" : (esLabor ? "CC-NOM" : CentroCostoPorCategoria(categoriaEfectiva));
                     Guid? ccId = null;
                     await using (var cmdCc = new NpgsqlCommand("SELECT id FROM centros_costo WHERE granja_id = @granja AND codigo = @cod LIMIT 1;", conn))
                     {
@@ -4532,10 +4813,10 @@ public partial class AgroPigDataService
                     var catContableLimpia = string.IsNullOrWhiteSpace(g.CategoriaContable) ? categoriaEfectiva : g.CategoriaContable.Trim();
                     bool planif = natLimpia == "fijo" || g.EsPlanificado;
 
-                    var etiquetaGasto = esLabor ? "Labor de Campo" : (natLimpia == "fijo" ? "Fijo" : (planif ? "Variable" : "Imprevisto"));
+                    var etiquetaGasto = esIncidente ? "Incidente" : (esLabor ? "Labor de Campo" : (natLimpia == "fijo" ? "Fijo" : (planif ? "Variable" : "Imprevisto")));
                     var detalleGasto = $"[{etiquetaGasto} · {catContableLimpia}] {g.Concepto.Trim()}"
                         + (string.IsNullOrWhiteSpace(g.GalponLote) ? "" : $" · {g.GalponLote.Trim()}")
-                        + (factorJornal > 0 && esLabor ? $" · {factorJornal:0.##} jornal(es)" : (g.HorasOJornal > 0 ? $" · {g.HorasOJornal:0.##} h/jornal" : ""))
+                        + (factorJornal > 0 && esLabor ? $" · {factorJornal:0.##} jornal(es)" : (g.HorasOJornal > 0 && !esIncidente ? $" · {g.HorasOJornal:0.##} h/jornal" : ""))
                         + (montoNioEfectivo > 0 ? $" · C$ {montoNioEfectivo:N2}" : "")
                         + (string.IsNullOrWhiteSpace(g.Observaciones) ? "" : $". {g.Observaciones.Trim()}")
                         + $" (Resp.: {responsableEfectivo})";
@@ -4543,26 +4824,49 @@ public partial class AgroPigDataService
                     await using (var cmdGasto = new NpgsqlCommand(@"
                         INSERT INTO gastos_operativos_transacciones (
                             granja_id, lote_id, centro_costo_id, tipo_movimiento, fecha_contable, monto_usd,
-                            concepto_detalle, proveedor_factura, naturaleza_gasto, categoria_contable, es_planificado, registrado_por_id
+                            concepto_detalle, proveedor_factura, naturaleza_gasto, categoria_contable, es_planificado, registrado_por_id, client_sync_id
                         ) VALUES (
-                            @granja, @lote, @cc, 'gasto_operativo', @fecha, @monto,
-                            @concepto, @prov, @nat, @catCont, @planif, @uid
+                            @granja, @lote, @cc, @tipoMov, @fecha, @monto,
+                            @concepto, @prov, @nat, @catCont, @planif, @uid, @cid
                         );", conn))
                     {
                         cmdGasto.Parameters.AddWithValue("granja", granjaGasto);
                         cmdGasto.Parameters.Add(new NpgsqlParameter("lote", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)loteId ?? DBNull.Value });
                         cmdGasto.Parameters.AddWithValue("cc", ccId.Value);
+                        cmdGasto.Parameters.AddWithValue("tipoMov", esIncidente ? "incidente_campo" : "gasto_operativo");
                         cmdGasto.Parameters.AddWithValue("fecha", fechaOp.Date);
                         cmdGasto.Parameters.AddWithValue("monto", montoUsdEfectivo);
                         cmdGasto.Parameters.AddWithValue("concepto", detalleGasto);
                         cmdGasto.Parameters.AddWithValue("prov", string.IsNullOrWhiteSpace(g.NumeroComprobante)
-                            ? (esLabor ? "Jornada Móvil" : "Gasto de campo")
+                            ? (esIncidente ? "Reporte Campo Móvil" : (esLabor ? "Jornada Móvil" : "Gasto de campo"))
                             : g.NumeroComprobante.Trim());
                         cmdGasto.Parameters.AddWithValue("nat", natLimpia);
-                        cmdGasto.Parameters.AddWithValue("catCont", catContableLimpia);
+                        cmdGasto.Parameters.AddWithValue("catCont", esIncidente ? "Incidente de Campo" : catContableLimpia);
                         cmdGasto.Parameters.AddWithValue("planif", planif);
                         cmdGasto.Parameters.AddWithValue("uid", CurrentUserIdDb);
+                        cmdGasto.Parameters.AddWithValue("cid", g.Id);
                         await cmdGasto.ExecuteNonQueryAsync();
+                    }
+
+                    if (esIncidente)
+                    {
+                        var sev = (g.CategoriaContable ?? "").Contains("Urgente", StringComparison.OrdinalIgnoreCase)
+                            || (g.CategoriaContable ?? "").Contains("Alta", StringComparison.OrdinalIgnoreCase)
+                            ? "critica"
+                            : "preventiva";
+                        await using var cmdAl = new NpgsqlCommand(@"
+                            INSERT INTO alertas_operativas_desviaciones (
+                                granja_id, lote_id, tipo_alerta, nivel_severidad, descripcion, valor_detectado, umbral_esperado, estado, fecha_deteccion
+                            ) VALUES (
+                                @granja, @lote, 'incidente_campo', @sev, @desc, @ubic, 'Atención operativa', 'abierta', @fecha
+                            );", conn);
+                        cmdAl.Parameters.AddWithValue("granja", granjaGasto);
+                        cmdAl.Parameters.Add(new NpgsqlParameter("lote", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)loteId ?? DBNull.Value });
+                        cmdAl.Parameters.AddWithValue("sev", sev);
+                        cmdAl.Parameters.AddWithValue("desc", $"{g.Concepto.Trim()} · {g.Categoria.Trim()} ({g.GalponLote.Trim()}) - Resp: {responsableEfectivo}. {g.Observaciones}".Trim());
+                        cmdAl.Parameters.AddWithValue("ubic", string.IsNullOrWhiteSpace(g.GalponLote) ? "Granja" : g.GalponLote.Trim());
+                        cmdAl.Parameters.AddWithValue("fecha", fechaOp);
+                        await cmdAl.ExecuteNonQueryAsync();
                     }
 
                     // Si el gasto o labor quedó asociado a un lote, actualizar su presupuesto y costo acumulado
@@ -4992,30 +5296,25 @@ public partial class AgroPigDataService
             while (await r.ReadAsync())
                 destino.Add(new MovilInsumo(r.GetString(0), r.GetString(1), r.GetDecimal(2)));
         }
-        if (esAdmin || esVet)
-        {
-            await LeerInsumosFiltroAsync(
-                "c.codigo IN ('MED', 'VAC', 'BIOL', 'FARM', 'VITA') OR c.nombre ILIKE '%medic%' OR c.nombre ILIKE '%vacun%' OR c.nombre ILIKE '%antibiot%' OR c.nombre ILIKE '%vitamin%' OR c.nombre ILIKE '%biolog%'",
-                cat.Medicamentos);
-        }
+        // Todos los roles de campo reciben el catálogo de fármacos para registrar aplicaciones (costos permanecen ocultos salvo Admin)
+        await LeerInsumosFiltroAsync(
+            "c.codigo IN ('MED', 'VAC', 'BIOL', 'FARM', 'VITA') OR c.nombre ILIKE '%medic%' OR c.nombre ILIKE '%vacun%' OR c.nombre ILIKE '%antibiot%' OR c.nombre ILIKE '%vitamin%' OR c.nombre ILIKE '%biolog%'",
+            cat.Medicamentos);
         await LeerInsumosFiltroAsync(
             "c.codigo IN ('ALIM', 'PRE', 'CONC', 'SUPL') OR c.nombre ILIKE '%alimento%' OR c.nombre ILIKE '%concentrado%' OR c.nombre ILIKE '%premezcla%' OR c.nombre ILIKE '%suplement%'",
             cat.Alimentos);
 
-        // Detalle de insumos dinámico por rol (incluye cualquier categoría creada en Web; Operario excluye fármacos/vacunas y todos salvo Admin con costo=0)
+        // Detalle de insumos dinámico por rol (todos ven nombres y stock físico; solo Admin recibe costos)
         try
         {
-            var catSqlFilter = esOp
-                ? " AND c.codigo NOT IN ('MED', 'VAC', 'BIOL', 'FARM') AND c.nombre NOT ILIKE '%medic%' AND c.nombre NOT ILIKE '%vacun%' AND c.nombre NOT ILIKE '%antibiot%' AND c.nombre NOT ILIKE '%farmac%' "
-                : "";
-            await using var cmdInsDet = new NpgsqlCommand($@"
+            await using var cmdInsDet = new NpgsqlCommand(@"
                 SELECT i.id::text, i.codigo_sku, i.nombre, c.codigo, i.unidad_medida,
                        i.stock_actual, i.stock_minimo_seguridad, i.costo_unitario_promedio_usd, COALESCE(s.codigo, ''),
                        c.nombre, COALESCE(i.descripcion, '')
                 FROM insumos_catalogo i
                 JOIN categorias_insumos c ON c.id = i.categoria_id
                 LEFT JOIN silos_depositos s ON s.id = i.silo_deposito_id
-                WHERE i.activo = TRUE {catSqlFilter}
+                WHERE i.activo = TRUE
                 ORDER BY c.codigo, i.nombre;", conn);
             await using var rDet = await cmdInsDet.ExecuteReaderAsync();
             while (await rDet.ReadAsync())
@@ -5028,16 +5327,12 @@ public partial class AgroPigDataService
         }
         catch { /* Resiliente */ }
 
-        // Categorías de insumos activas filtradas según rol (para agrupar dinámicamente lo creado por Admin en Web)
+        // Categorías de insumos activas
         try
         {
-            var catMasterFilter = esOp
-                ? " WHERE codigo NOT IN ('MED', 'VAC', 'BIOL', 'FARM') AND nombre NOT ILIKE '%medic%' AND nombre NOT ILIKE '%vacun%' AND nombre NOT ILIKE '%antibiot%' AND nombre NOT ILIKE '%farmac%' "
-                : "";
-            await using var cmdCat = new NpgsqlCommand($@"
+            await using var cmdCat = new NpgsqlCommand(@"
                 SELECT codigo, nombre, COALESCE(descripcion, '')
                 FROM categorias_insumos
-                {catMasterFilter}
                 ORDER BY nombre;", conn);
             await using var rCat = await cmdCat.ExecuteReaderAsync();
             while (await rCat.ReadAsync())
@@ -7115,7 +7410,8 @@ public partial class AgroPigDataService
             SELECT cp.id, cp.proveedor_id, p.nombre_comercial, cp.codigo_producto, cp.nombre_producto,
                    cp.unidad_medida, cp.precio_unitario_usd, cp.precio_unitario_nio, cp.aplica_descuento,
                    cp.unidades_minimas_descuento, cp.tipo_descuento, cp.descuento_porcentaje,
-                   cp.descuento_monetario_usd, cp.descuento_monetario_nio, cp.notas_promocion, cp.activo
+                   cp.descuento_monetario_usd, cp.descuento_monetario_nio, cp.notas_promocion, cp.activo,
+                   cp.insumo_id
             FROM catalogo_proveedores_productos cp
             JOIN proveedores p ON p.id = cp.proveedor_id
             WHERE cp.activo = true AND p.activo = true
@@ -7143,29 +7439,32 @@ public partial class AgroPigDataService
                     DescuentoMonetarioUsd = r.GetDecimal(12),
                     DescuentoMonetarioNio = r.GetDecimal(13),
                     NotasPromocion = r.IsDBNull(14) ? "" : r.GetString(14),
-                    Activo = r.GetBoolean(15)
+                    Activo = r.GetBoolean(15),
+                    InsumoId = r.IsDBNull(16) ? null : r.GetGuid(16)
                 });
             }
         }
 
         // 3. Órdenes de compra emitidas
         string sqlOrd = @"
-            SELECT oc.id, oc.numero_orden, oc.proveedor_id, p.nombre_comercial, oc.fecha_emision,
+            SELECT oc.id, oc.numero_orden, oc.proveedor_id, COALESCE(p.nombre_comercial, 'Proveedor General'), oc.fecha_emision,
                    oc.fecha_entrega_esperada, oc.moneda, oc.tasa_cambio, oc.estado,
                    oc.subtotal_usd, oc.descuento_usd, oc.total_usd,
                    oc.subtotal_nio, oc.descuento_nio, oc.total_nio,
                    COALESCE(u.nombre, 'Admin'), oc.observaciones,
                    COALESCE(COUNT(d.id), 0) AS cant_items,
-                   oc.recibido_por, oc.fecha_recepcion, oc.lote_fabricante, oc.fecha_vencimiento, oc.bodega_destino
+                   oc.recibido_por, oc.fecha_recepcion, oc.lote_fabricante, oc.fecha_vencimiento, oc.bodega_destino,
+                   COALESCE(oc.tipo_compra, 'producto'), COALESCE(oc.numero_factura, ''), oc.gasto_transaccion_id
             FROM ordenes_compra oc
-            JOIN proveedores p ON p.id = oc.proveedor_id
+            LEFT JOIN proveedores p ON p.id = oc.proveedor_id
             LEFT JOIN usuarios_operadores u ON u.id = oc.solicitado_por_id
             LEFT JOIN ordenes_compra_detalles d ON d.orden_compra_id = oc.id
             GROUP BY oc.id, oc.numero_orden, oc.proveedor_id, p.nombre_comercial, oc.fecha_emision,
                      oc.fecha_entrega_esperada, oc.moneda, oc.tasa_cambio, oc.estado,
                      oc.subtotal_usd, oc.descuento_usd, oc.total_usd,
                      oc.subtotal_nio, oc.descuento_nio, oc.total_nio,
-                     u.nombre, oc.observaciones, oc.recibido_por, oc.fecha_recepcion, oc.lote_fabricante, oc.fecha_vencimiento, oc.bodega_destino
+                     u.nombre, oc.observaciones, oc.recibido_por, oc.fecha_recepcion, oc.lote_fabricante, oc.fecha_vencimiento, oc.bodega_destino,
+                     oc.tipo_compra, oc.numero_factura, oc.gasto_transaccion_id
             ORDER BY oc.fecha_emision DESC, oc.created_at DESC;";
 
         await using (var cmd = new NpgsqlCommand(sqlOrd, conn))
@@ -7197,7 +7496,10 @@ public partial class AgroPigDataService
                     FechaRecepcion = r.IsDBNull(19) ? null : r.GetDateTime(19),
                     LoteFabricante = r.IsDBNull(20) ? null : r.GetString(20),
                     FechaVencimiento = r.IsDBNull(21) ? null : r.GetDateTime(21),
-                    BodegaDestino = r.IsDBNull(22) ? null : r.GetString(22)
+                    BodegaDestino = r.IsDBNull(22) ? null : r.GetString(22),
+                    TipoCompra = r.GetString(23),
+                    NumeroFactura = r.GetString(24),
+                    GastoTransaccionId = r.IsDBNull(25) ? null : r.GetGuid(25)
                 });
             }
         }
@@ -7288,16 +7590,85 @@ public partial class AgroPigDataService
         // Bodegas y Silos disponibles desde BD para recepción en Kardex
         try
         {
-            await using var cmdSilos = new NpgsqlCommand("SELECT nombre FROM silos_depositos ORDER BY codigo;", conn);
+            await using var cmdSilos = new NpgsqlCommand("SELECT id, codigo, nombre, nivel_actual_kg, capacidad_maxima_kg FROM silos_depositos ORDER BY codigo;", conn);
             await using var rSilos = await cmdSilos.ExecuteReaderAsync();
             while (await rSilos.ReadAsync())
-                vm.BodegasSilosDestino.Add(rSilos.GetString(0));
+            {
+                var nom = rSilos.GetString(2);
+                vm.BodegasSilosDestino.Add(nom);
+                vm.SilosDisponibles.Add(new CompraSiloOptionItem(rSilos.GetGuid(0), rSilos.GetString(1), nom, rSilos.GetDecimal(3), rSilos.GetDecimal(4)));
+            }
         }
         catch { /* Resiliente */ }
         if (!vm.BodegasSilosDestino.Any(b => b.Contains("Bodega", StringComparison.OrdinalIgnoreCase)))
             vm.BodegasSilosDestino.Add("Bodega Central de Insumos");
         if (!vm.BodegasSilosDestino.Any(b => b.Contains("Farmacia", StringComparison.OrdinalIgnoreCase)))
             vm.BodegasSilosDestino.Add("Farmacia Veterinaria Maternidad");
+
+        // Catálogos auxiliares para Compra Directa Unificada (Cerdos, Alimento, Productos/Fármacos)
+        try
+        {
+            await using var cmdIns = new NpgsqlCommand(@"
+                SELECT i.id, i.codigo_sku, i.nombre, c.codigo, c.nombre, i.unidad_medida, i.stock_actual,
+                       i.costo_unitario_promedio_usd, i.silo_deposito_id
+                FROM insumos_catalogo i
+                JOIN categorias_insumos c ON c.id = i.categoria_id
+                WHERE i.activo = TRUE
+                ORDER BY c.codigo, i.nombre;", conn);
+            await using var rIns = await cmdIns.ExecuteReaderAsync();
+            while (await rIns.ReadAsync())
+            {
+                vm.InsumosDisponibles.Add(new CompraInsumoOptionItem(
+                    rIns.GetGuid(0), rIns.GetString(1), rIns.GetString(2), rIns.GetString(3), rIns.GetString(4),
+                    rIns.GetString(5), rIns.GetDecimal(6), incluirCostos ? rIns.GetDecimal(7) : 0m,
+                    rIns.IsDBNull(8) ? null : rIns.GetGuid(8)));
+            }
+        }
+        catch { /* Resiliente */ }
+
+        try
+        {
+            await using var cmdCat = new NpgsqlCommand("SELECT id, codigo, nombre FROM categorias_insumos ORDER BY nombre;", conn);
+            await using var rCat = await cmdCat.ExecuteReaderAsync();
+            while (await rCat.ReadAsync())
+                vm.CategoriasInsumo.Add(new CompraCategoriaOptionItem(rCat.GetGuid(0), rCat.GetString(1), rCat.GetString(2)));
+        }
+        catch { /* Resiliente */ }
+
+        try
+        {
+            await using var cmdJ = new NpgsqlCommand(@"
+                SELECT j.id, j.codigo, j.nombre, j.etapa_zootecnica, j.ocupacion_actual, j.capacidad_maxima
+                FROM jaulas_corrales j
+                WHERE j.activo = TRUE
+                ORDER BY j.codigo;", conn);
+            await using var rJ = await cmdJ.ExecuteReaderAsync();
+            while (await rJ.ReadAsync())
+                vm.JaulasDisponibles.Add(new CompraJaulaOptionItem(rJ.GetGuid(0), rJ.GetString(1), rJ.GetString(2), rJ.GetString(3), rJ.GetInt32(4), rJ.GetInt32(5)));
+        }
+        catch { /* Resiliente */ }
+
+        try
+        {
+            await using var cmdL = new NpgsqlCommand(@"
+                SELECT id, codigo_lote, etapa_zootecnica, cantidad_actual_cabezas
+                FROM lotes_produccion
+                WHERE estado = 'activo'
+                ORDER BY fecha_inicio DESC;", conn);
+            await using var rL = await cmdL.ExecuteReaderAsync();
+            while (await rL.ReadAsync())
+                vm.LotesActivos.Add(new CompraLoteOptionItem(rL.GetGuid(0), rL.GetString(1), rL.GetString(2), rL.GetInt32(3)));
+        }
+        catch { /* Resiliente */ }
+
+        try
+        {
+            await using var cmdLg = new NpgsqlCommand("SELECT nombre FROM lineas_geneticas ORDER BY nombre;", conn);
+            await using var rLg = await cmdLg.ExecuteReaderAsync();
+            while (await rLg.ReadAsync())
+                vm.LineasGeneticas.Add(rLg.GetString(0));
+        }
+        catch { /* Resiliente */ }
 
         return vm;
     }
@@ -7403,6 +7774,7 @@ public partial class AgroPigDataService
             string sqlUp = @"
                 UPDATE catalogo_proveedores_productos
                 SET proveedor_id = @prov,
+                    insumo_id = @insId,
                     codigo_producto = @cod,
                     nombre_producto = @nom,
                     unidad_medida = @um,
@@ -7420,6 +7792,7 @@ public partial class AgroPigDataService
             await using var cmdUp = new NpgsqlCommand(sqlUp, conn);
             cmdUp.Parameters.AddWithValue("id", input.Id.Value);
             cmdUp.Parameters.AddWithValue("prov", input.ProveedorId);
+            cmdUp.Parameters.Add(new NpgsqlParameter("insId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = input.InsumoId.HasValue && input.InsumoId != Guid.Empty ? (object)input.InsumoId.Value : DBNull.Value });
             cmdUp.Parameters.AddWithValue("cod", codigo);
             cmdUp.Parameters.AddWithValue("nom", input.NombreProducto.Trim());
             cmdUp.Parameters.AddWithValue("um", string.IsNullOrWhiteSpace(input.UnidadMedida) ? "qq (100 lbs)" : input.UnidadMedida.Trim());
@@ -7440,12 +7813,12 @@ public partial class AgroPigDataService
 
         string sql = @"
             INSERT INTO catalogo_proveedores_productos (
-                proveedor_id, codigo_producto, nombre_producto, unidad_medida,
+                proveedor_id, insumo_id, codigo_producto, nombre_producto, unidad_medida,
                 precio_unitario_usd, precio_unitario_nio, aplica_descuento, unidades_minimas_descuento,
                 tipo_descuento, descuento_porcentaje, descuento_monetario_usd, descuento_monetario_nio,
                 notas_promocion, activo
             ) VALUES (
-                @prov, @cod, @nom, @um,
+                @prov, @insId, @cod, @nom, @um,
                 @pusd, @pnio, @apDesc, @minUds,
                 @tipoDesc, @pctDesc, @monUsd, @monNio,
                 @notas, true
@@ -7453,6 +7826,7 @@ public partial class AgroPigDataService
 
         await using var cmd = new NpgsqlCommand(sql, conn);
         cmd.Parameters.AddWithValue("prov", input.ProveedorId);
+        cmd.Parameters.Add(new NpgsqlParameter("insId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = input.InsumoId.HasValue && input.InsumoId != Guid.Empty ? (object)input.InsumoId.Value : DBNull.Value });
         cmd.Parameters.AddWithValue("cod", codigo);
         cmd.Parameters.AddWithValue("nom", input.NombreProducto.Trim());
         cmd.Parameters.AddWithValue("um", string.IsNullOrWhiteSpace(input.UnidadMedida) ? "qq (100 lbs)" : input.UnidadMedida.Trim());
@@ -7692,7 +8066,8 @@ public partial class AgroPigDataService
         try
         {
             string sqlOrden = @"
-                SELECT o.numero_orden, o.estado, o.granja_id, COALESCE(p.nombre_comercial, 'Proveedor Homologado')
+                SELECT o.numero_orden, o.estado, o.granja_id, COALESCE(p.nombre_comercial, 'Proveedor Homologado'),
+                       o.total_usd, o.gasto_transaccion_id, COALESCE(o.tipo_compra, 'producto'), COALESCE(o.numero_factura, '')
                 FROM ordenes_compra o
                 LEFT JOIN proveedores p ON p.id = o.proveedor_id
                 WHERE o.id = @id FOR UPDATE OF o;";
@@ -7700,6 +8075,10 @@ public partial class AgroPigDataService
             string estadoActual;
             Guid granjaId;
             string proveedorNombre;
+            decimal totalOrdenUsd;
+            Guid? gastoTxExistente;
+            string tipoCompraOrden;
+            string numFacturaOrden;
             await using (var cmdO = new NpgsqlCommand(sqlOrden, conn, tx))
             {
                 cmdO.Parameters.AddWithValue("id", ordenId);
@@ -7710,6 +8089,10 @@ public partial class AgroPigDataService
                 estadoActual = rO.GetString(1);
                 granjaId = rO.GetGuid(2);
                 proveedorNombre = rO.GetString(3);
+                totalOrdenUsd = rO.GetDecimal(4);
+                gastoTxExistente = rO.IsDBNull(5) ? null : rO.GetGuid(5);
+                tipoCompraOrden = rO.GetString(6);
+                numFacturaOrden = rO.GetString(7);
             }
 
             if (estadoActual == "recibida_kardex")
@@ -7728,7 +8111,7 @@ public partial class AgroPigDataService
             // Leer las líneas de la orden para ingresarlas al Kardex
             var detalles = new List<(Guid DetalleId, Guid? InsumoId, string CodigoProd, string Descripcion, decimal Cantidad, string Unidad, decimal CostoUnitarioUsd)>();
             await using (var cmdDet = new NpgsqlCommand(@"
-                SELECT d.id, d.insumo_id, COALESCE(cp.codigo_producto, 'INS-' || substr(d.id::text, 1, 6)),
+                SELECT d.id, COALESCE(d.insumo_id, cp.insumo_id), COALESCE(cp.codigo_producto, 'INS-' || substr(d.id::text, 1, 6)),
                        d.descripcion, d.cantidad, d.unidad_medida,
                        CASE WHEN d.cantidad > 0 THEN ROUND(d.total_linea_usd / d.cantidad, 4) ELSE d.precio_unitario_usd END
                 FROM ordenes_compra_detalles d
@@ -7751,6 +8134,7 @@ public partial class AgroPigDataService
                 }
             }
 
+            bool tieneSanidad = false;
             foreach (var det in detalles)
             {
                 Guid? insumoId = det.InsumoId;
@@ -7769,12 +8153,19 @@ public partial class AgroPigDataService
                     }
                     else
                     {
-                        var codCat = det.CodigoProd.StartsWith("MED", StringComparison.OrdinalIgnoreCase) ? "MED" : "ALIM";
+                        var codCat = InferirCodigoCategoria(det.CodigoProd, det.Descripcion, det.Unidad);
+                        if (codCat is "MED" or "BIO" or "KIT") tieneSanidad = true;
                         Guid catId;
                         await using (var cmdCat = new NpgsqlCommand("SELECT id FROM categorias_insumos WHERE codigo = @c LIMIT 1;", conn, tx))
                         {
                             cmdCat.Parameters.AddWithValue("c", codCat);
-                            catId = (Guid)(await cmdCat.ExecuteScalarAsync())!;
+                            var resCat = await cmdCat.ExecuteScalarAsync();
+                            if (resCat is Guid gC) catId = gC;
+                            else
+                            {
+                                await using var cmdCatAny = new NpgsqlCommand("SELECT id FROM categorias_insumos ORDER BY codigo LIMIT 1;", conn, tx);
+                                catId = (Guid)(await cmdCatAny.ExecuteScalarAsync())!;
+                            }
                         }
                         insumoId = Guid.NewGuid();
                         await using var cmdNewIns = new NpgsqlCommand(@"
@@ -7804,9 +8195,72 @@ public partial class AgroPigDataService
                 cmdKardex.Parameters.AddWithValue("prov", proveedorNombre);
                 cmdKardex.Parameters.AddWithValue("uid", CurrentUserIdDb);
                 await cmdKardex.ExecuteNonQueryAsync();
+
+                if (det.CostoUnitarioUsd > 0)
+                {
+                    await using var cmdUpdCost = new NpgsqlCommand(@"
+                        UPDATE insumos_catalogo
+                        SET costo_unitario_promedio_usd = CASE
+                                WHEN costo_unitario_promedio_usd <= 0 THEN @costo
+                                WHEN stock_actual > 0 THEN ROUND((((GREATEST(0, stock_actual - @cant) * costo_unitario_promedio_usd) + (@cant * @costo)) / stock_actual), 4)
+                                ELSE @costo
+                            END,
+                            estado_stock = CASE WHEN stock_actual <= stock_minimo_seguridad THEN 'reabastecer_urgente' ELSE 'optimo' END,
+                            updated_at = NOW()
+                        WHERE id = @id;", conn, tx);
+                    cmdUpdCost.Parameters.AddWithValue("costo", det.CostoUnitarioUsd);
+                    cmdUpdCost.Parameters.AddWithValue("cant", det.Cantidad);
+                    cmdUpdCost.Parameters.AddWithValue("id", insumoId.Value);
+                    await cmdUpdCost.ExecuteNonQueryAsync();
+                }
             }
 
-            // Actualizar estado a recibida_kardex con lote, fecha de vencimiento y bodega
+            Guid? nuevoGastoId = gastoTxExistente;
+            if (!nuevoGastoId.HasValue && totalOrdenUsd > 0)
+            {
+                var ccCod = (tipoCompraOrden == "alimento" || !tieneSanidad) ? "CC-ALIM" : "CC-SAN";
+                if (tipoCompraOrden != "alimento" && !tieneSanidad && detalles.All(d => InferirCodigoCategoria(d.CodigoProd, d.Descripcion, d.Unidad) is "MED" or "BIO" or "KIT"))
+                    ccCod = "CC-SAN";
+                Guid? ccId = null;
+                await using (var cmdCc = new NpgsqlCommand("SELECT id FROM centros_costo WHERE granja_id = @g ORDER BY (codigo = @cod) DESC, codigo LIMIT 1;", conn, tx))
+                {
+                    cmdCc.Parameters.AddWithValue("g", granjaId);
+                    cmdCc.Parameters.AddWithValue("cod", ccCod);
+                    var rCc = await cmdCc.ExecuteScalarAsync();
+                    if (rCc is Guid gCc) ccId = gCc;
+                }
+                if (ccId.HasValue)
+                {
+                    nuevoGastoId = Guid.NewGuid();
+                    var resumenDet = string.Join(", ", detalles.Take(3).Select(d => $"{d.Descripcion} ({d.Cantidad:0.##} {d.Unidad})"));
+                    if (detalles.Count > 3) resumenDet += $" +{detalles.Count - 3} más";
+                    await using var cmdGasto = new NpgsqlCommand(@"
+                        INSERT INTO gastos_operativos_transacciones (
+                            id, granja_id, lote_id, centro_costo_id, tipo_movimiento, fecha_contable,
+                            monto_usd, monto_total_usd, concepto_detalle, concepto,
+                            proveedor_factura, proveedor_beneficiario, numero_factura_soporte,
+                            naturaleza_gasto, categoria_contable, es_planificado, registrado_por_id
+                        ) VALUES (
+                            @id, @granja, NULL, @cc, 'egreso_operativo', CURRENT_DATE,
+                            @monto, @monto, @detalle, @concepto,
+                            @prov, @prov, @fact,
+                            'variable', @catCont, TRUE, @uid
+                        );", conn, tx);
+                    cmdGasto.Parameters.AddWithValue("id", nuevoGastoId.Value);
+                    cmdGasto.Parameters.AddWithValue("granja", granjaId);
+                    cmdGasto.Parameters.AddWithValue("cc", ccId.Value);
+                    cmdGasto.Parameters.AddWithValue("monto", Math.Round(totalOrdenUsd, 2));
+                    cmdGasto.Parameters.AddWithValue("detalle", $"Compra {numOrden}: {resumenDet}");
+                    cmdGasto.Parameters.AddWithValue("concepto", $"Compra {numOrden} ({detalles.Count} ítems)");
+                    cmdGasto.Parameters.AddWithValue("prov", proveedorNombre);
+                    cmdGasto.Parameters.AddWithValue("fact", string.IsNullOrWhiteSpace(numFacturaOrden) ? numOrden : numFacturaOrden);
+                    cmdGasto.Parameters.AddWithValue("catCont", tipoCompraOrden == "alimento" ? "Alimentación" : "Insumos / Farmacia");
+                    cmdGasto.Parameters.AddWithValue("uid", CurrentUserIdDb);
+                    await cmdGasto.ExecuteNonQueryAsync();
+                }
+            }
+
+            // Actualizar estado a recibida_kardex con lote, fecha de vencimiento, bodega y enlace contable
             string sqlUpd = @"
                 UPDATE ordenes_compra 
                 SET estado = 'recibida_kardex',
@@ -7814,7 +8268,8 @@ public partial class AgroPigDataService
                     fecha_recepcion = NOW(),
                     lote_fabricante = @loteFab,
                     fecha_vencimiento = @venc,
-                    bodega_destino = @bodega
+                    bodega_destino = @bodega,
+                    gasto_transaccion_id = COALESCE(gasto_transaccion_id, @gastoId)
                 WHERE id = @id;";
 
             await using (var cmdUpd = new NpgsqlCommand(sqlUpd, conn, tx))
@@ -7824,18 +8279,468 @@ public partial class AgroPigDataService
                 cmdUpd.Parameters.AddWithValue("loteFab", string.IsNullOrWhiteSpace(loteFabricante) ? (object)DBNull.Value : loteFabricante.Trim());
                 cmdUpd.Parameters.AddWithValue("venc", fechaVencimiento.HasValue ? (object)fechaVencimiento.Value : DBNull.Value);
                 cmdUpd.Parameters.AddWithValue("bodega", string.IsNullOrWhiteSpace(bodegaDestino) ? (object)DBNull.Value : bodegaDestino.Trim());
+                cmdUpd.Parameters.Add(new NpgsqlParameter("gastoId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)nuevoGastoId ?? DBNull.Value });
                 await cmdUpd.ExecuteNonQueryAsync();
             }
 
             await tx.CommitAsync();
             InvalidarCachesOperativos();
-            return (true, $"Orden {numOrden} recibida e incorporada al inventario satisfactoriamente ({detalles.Count} renglones ingresados al Kardex).");
+            return (true, $"Orden {numOrden} recibida en Kardex y contabilizada ({detalles.Count} renglones).");
         }
         catch (Exception ex)
         {
             await tx.RollbackAsync();
             _logger.LogError(ex, "Error al recibir orden de compra");
             return (false, "No se pudo recibir la orden en Kardex.");
+        }
+    }
+
+    private static string InferirCodigoCategoria(string? sku, string? nombre, string? unidad)
+    {
+        var txt = $"{sku} {nombre} {unidad}".ToUpperInvariant();
+        if (txt.Contains("MED-") || txt.Contains("VAC") || txt.Contains("IVERMEC") || txt.Contains("CATOSAL")
+            || txt.Contains("DEXA") || txt.Contains("VIT") || txt.Contains("HIERRO") || txt.Contains("ML")
+            || txt.Contains("ANTIB") || txt.Contains("FARM"))
+            return "MED";
+        if (txt.Contains("BIO-") || txt.Contains("DESINF") || txt.Contains("CLOR") || txt.Contains("YODO"))
+            return "BIO";
+        if (txt.Contains("KIT-") || txt.Contains("JERING") || txt.Contains("AGUJ") || txt.Contains("GUANT"))
+            return "KIT";
+        if (txt.Contains("PRE-") || txt.Contains("PREINI") || txt.Contains("ADITIV"))
+            return "PRE";
+        if (txt.Contains("MP-") || txt.Contains("MAIZ") || txt.Contains("SOYA") || txt.Contains("GRANO"))
+            return "MP";
+        return "ALIM";
+    }
+
+    public async Task<(bool Exito, string Mensaje, Guid? OrdenId)> RegistrarCompraDirectaAsync(RegistrarCompraDirectaInput input)
+    {
+        await EnsureBaseEntitiesAsync();
+        const decimal tasaCambio = 36.80m;
+        var tipo = (input.TipoCompra ?? "producto").Trim().ToLowerInvariant();
+        if (tipo is not ("cerdos" or "alimento" or "producto"))
+            tipo = "producto";
+
+        var moneda = string.Equals(input.Moneda, "USD", StringComparison.OrdinalIgnoreCase) ? "USD" : "NIO";
+        var granjaId = Guid.Parse("a0000000-0000-0000-0000-000000000001");
+
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        // Resolver o crear proveedor para el historial de ordenes_compra
+        Guid provId;
+        string provNombre;
+        if (input.ProveedorId.HasValue && input.ProveedorId.Value != Guid.Empty)
+        {
+            await using var cmdP = new NpgsqlCommand("SELECT id, nombre_comercial FROM proveedores WHERE id = @id LIMIT 1;", conn);
+            cmdP.Parameters.AddWithValue("id", input.ProveedorId.Value);
+            await using var rP = await cmdP.ExecuteReaderAsync();
+            if (await rP.ReadAsync())
+            {
+                provId = rP.GetGuid(0);
+                provNombre = rP.GetString(1);
+            }
+            else
+            {
+                return (false, "El proveedor seleccionado no existe.", null);
+            }
+        }
+        else
+        {
+            provNombre = string.IsNullOrWhiteSpace(input.ProveedorNombre) ? "Proveedor General" : input.ProveedorNombre.Trim();
+            await using (var cmdFindP = new NpgsqlCommand("SELECT id, nombre_comercial FROM proveedores WHERE lower(nombre_comercial) = lower(@nom) LIMIT 1;", conn))
+            {
+                cmdFindP.Parameters.AddWithValue("nom", provNombre);
+                await using var rFp = await cmdFindP.ExecuteReaderAsync();
+                if (await rFp.ReadAsync())
+                {
+                    provId = rFp.GetGuid(0);
+                    provNombre = rFp.GetString(1);
+                }
+                else
+                {
+                    provId = Guid.NewGuid();
+                    await rFp.CloseAsync();
+                    var codP = "PRV-" + provId.ToString("N")[..6].ToUpperInvariant();
+                    await using var cmdInsP = new NpgsqlCommand(@"
+                        INSERT INTO proveedores (id, granja_id, codigo, nombre_comercial, condiciones_pago, activo)
+                        VALUES (@id, @granja, @cod, @nom, 'Contado', TRUE);", conn);
+                    cmdInsP.Parameters.AddWithValue("id", provId);
+                    cmdInsP.Parameters.AddWithValue("granja", granjaId);
+                    cmdInsP.Parameters.AddWithValue("cod", codP);
+                    cmdInsP.Parameters.AddWithValue("nom", provNombre);
+                    await cmdInsP.ExecuteNonQueryAsync();
+                }
+            }
+        }
+
+        string prefixNum = tipo == "cerdos" ? "OC-CERD" : (tipo == "alimento" ? "OC-ALIM" : "OC-PROD");
+        string numOrden;
+        await using (var cmdNum = new NpgsqlCommand("SELECT COUNT(*) + 1 FROM ordenes_compra;", conn))
+        {
+            var count = Convert.ToInt64(await cmdNum.ExecuteScalarAsync());
+            numOrden = $"{prefixNum}-{DateTime.Today.Year}-{count:D4}";
+        }
+
+        var recibidoPor = ResolveUserName(null);
+        if (string.IsNullOrWhiteSpace(recibidoPor)) recibidoPor = "Administrador";
+
+        // =====================================================================
+        // CASO 1: COMPRA DE CERDOS (Crea cerdos/lote + orden + gasto contable)
+        // =====================================================================
+        if (tipo == "cerdos")
+        {
+            int cantCerdos = input.CantidadCerdos > 0 ? input.CantidadCerdos : (int)Math.Round(input.Cantidad);
+            if (cantCerdos < 1 || cantCerdos > 200)
+                return (false, "La cantidad de cerdos debe estar entre 1 y 200.", null);
+            if (!input.JaulaCorralId.HasValue || input.JaulaCorralId.Value == Guid.Empty)
+                return (false, "Debes seleccionar la jaula o corral destino para los cerdos comprados.", null);
+
+            decimal costoRaw = input.CostoUnitarioCerdo > 0 ? input.CostoUnitarioCerdo : input.CostoUnitario;
+            if (costoRaw <= 0)
+                return (false, "Ingresa el precio de compra por cerdo.", null);
+
+            decimal unitUsd = moneda == "USD" ? Math.Round(costoRaw, 2) : Math.Round(costoRaw / tasaCambio, 2);
+            decimal unitNio = moneda == "NIO" ? Math.Round(costoRaw, 2) : Math.Round(costoRaw * tasaCambio, 2);
+            decimal totUsd = Math.Round(unitUsd * cantCerdos, 2);
+            decimal totNio = Math.Round(unitNio * cantCerdos, 2);
+
+            var resCerdos = await RegistrarVariosCerdosEnJaulaAsync(new RegistroLoteCerdosJaulaInput
+            {
+                JaulaCorralId = input.JaulaCorralId,
+                LoteCodigo = string.IsNullOrWhiteSpace(input.LoteExistenteCodigo) ? null : input.LoteExistenteCodigo.Trim(),
+                CrearLoteNuevo = string.IsNullOrWhiteSpace(input.LoteExistenteCodigo) && input.CrearLoteNuevo,
+                Cantidad = cantCerdos,
+                PrefijoCrotal = string.IsNullOrWhiteSpace(input.PrefijoCrotal) ? "CMP-" : input.PrefijoCrotal.Trim(),
+                Sexo = string.IsNullOrWhiteSpace(input.Sexo) ? "Mixto" : input.Sexo,
+                FechaNacimiento = input.FechaNacimiento ?? DateTime.Today.AddDays(-30),
+                PesoPromedioKg = input.PesoPromedioKg > 0 ? input.PesoPromedioKg : 12.0m,
+                LineaGenetica = string.IsNullOrWhiteSpace(input.LineaGenetica) ? "Topigs Norsvin 70" : input.LineaGenetica,
+                OrigenIngreso = "compra_externa",
+                ProveedorCompra = provNombre,
+                CostoUnitario = costoRaw,
+                MonedaCosto = moneda,
+                NumeroFacturaCompra = string.IsNullOrWhiteSpace(input.NumeroFactura) ? numOrden : input.NumeroFactura.Trim(),
+                RegistrarGastoFinanzas = input.RegistrarGastoFinanzas,
+                Observaciones = input.Observaciones
+            });
+
+            if (!resCerdos.Ok)
+                return (false, resCerdos.Message, null);
+
+            var ordenId = Guid.NewGuid();
+            await using var txC = await conn.BeginTransactionAsync();
+            try
+            {
+                await using var cmdOrdC = new NpgsqlCommand(@"
+                    INSERT INTO ordenes_compra (
+                        id, granja_id, numero_orden, proveedor_id, fecha_emision, moneda, tasa_cambio, estado,
+                        subtotal_usd, descuento_usd, total_usd, subtotal_nio, descuento_nio, total_nio,
+                        solicitado_por_id, recibido_por, fecha_recepcion, bodega_destino, observaciones,
+                        tipo_compra, numero_factura
+                    ) VALUES (
+                        @id, @granja, @num, @prov, @fecha, @moneda, @tc, 'recibida_kardex',
+                        @totUsd, 0, @totUsd, @totNio, 0, @totNio,
+                        @uid, @recib, NOW(), @bodega, @obs,
+                        'cerdos', @fact
+                    );", conn, txC);
+                cmdOrdC.Parameters.AddWithValue("id", ordenId);
+                cmdOrdC.Parameters.AddWithValue("granja", granjaId);
+                cmdOrdC.Parameters.AddWithValue("num", numOrden);
+                cmdOrdC.Parameters.AddWithValue("prov", provId);
+                cmdOrdC.Parameters.AddWithValue("fecha", (input.FechaCompra ?? DateTime.Today).Date);
+                cmdOrdC.Parameters.AddWithValue("moneda", moneda);
+                cmdOrdC.Parameters.AddWithValue("tc", tasaCambio);
+                cmdOrdC.Parameters.AddWithValue("totUsd", totUsd);
+                cmdOrdC.Parameters.AddWithValue("totNio", totNio);
+                cmdOrdC.Parameters.AddWithValue("uid", CurrentUserIdDb);
+                cmdOrdC.Parameters.AddWithValue("recib", recibidoPor);
+                cmdOrdC.Parameters.AddWithValue("bodega", "Corrales / Jaulas");
+                cmdOrdC.Parameters.AddWithValue("obs", $"{resCerdos.Message} {(input.Observaciones ?? "").Trim()}".Trim());
+                cmdOrdC.Parameters.AddWithValue("fact", string.IsNullOrWhiteSpace(input.NumeroFactura) ? numOrden : input.NumeroFactura.Trim());
+                await cmdOrdC.ExecuteNonQueryAsync();
+
+                await using var cmdDetC = new NpgsqlCommand(@"
+                    INSERT INTO ordenes_compra_detalles (
+                        orden_compra_id, descripcion, cantidad, unidad_medida,
+                        precio_unitario_usd, precio_unitario_nio, subtotal_linea_usd, total_linea_usd, total_linea_nio
+                    ) VALUES (
+                        @ordId, @desc, @cant, 'Cabezas',
+                        @uUsd, @uNio, @totUsd, @totUsd, @totNio
+                    );", conn, txC);
+                cmdDetC.Parameters.AddWithValue("ordId", ordenId);
+                cmdDetC.Parameters.AddWithValue("desc", $"Compra de {cantCerdos} cerdos ({resCerdos.RangoCrotales})");
+                cmdDetC.Parameters.AddWithValue("cant", (decimal)cantCerdos);
+                cmdDetC.Parameters.AddWithValue("uUsd", unitUsd);
+                cmdDetC.Parameters.AddWithValue("uNio", unitNio);
+                cmdDetC.Parameters.AddWithValue("totUsd", totUsd);
+                cmdDetC.Parameters.AddWithValue("totNio", totNio);
+                await cmdDetC.ExecuteNonQueryAsync();
+
+                await txC.CommitAsync();
+                InvalidarCachesOperativos();
+                return (true, $"Compra {numOrden} registrada: {resCerdos.Message}", ordenId);
+            }
+            catch (Exception ex)
+            {
+                await txC.RollbackAsync();
+                _logger.LogError(ex, "Error guardando historial OC para compra de cerdos");
+                return (true, resCerdos.Message + " (Cerdos creados, pero no se pudo enlazar al historial de OC).", null);
+            }
+        }
+
+        // =====================================================================
+        // CASO 2 y 3: COMPRA DE ALIMENTO O PRODUCTOS / FÁRMACOS
+        // =====================================================================
+        if (input.Cantidad <= 0)
+            return (false, "La cantidad comprada debe ser mayor que cero.", null);
+        if (input.CostoUnitario <= 0)
+            return (false, "Ingresa el costo unitario de compra.", null);
+
+        decimal unitPUsd = moneda == "USD" ? Math.Round(input.CostoUnitario, 4) : Math.Round(input.CostoUnitario / tasaCambio, 4);
+        decimal unitPNio = moneda == "NIO" ? Math.Round(input.CostoUnitario, 2) : Math.Round(input.CostoUnitario * tasaCambio, 2);
+        decimal totalUsd = Math.Round(unitPUsd * input.Cantidad, 2);
+        decimal totalNio = Math.Round(unitPNio * input.Cantidad, 2);
+
+        await using var tx = await conn.BeginTransactionAsync();
+        try
+        {
+            Guid insumoId;
+            string insumoNombre;
+            string insumoUnidad;
+            string catCodigo;
+            Guid? siloDestinoId = input.SiloDestinoId.HasValue && input.SiloDestinoId != Guid.Empty ? input.SiloDestinoId : null;
+
+            if (input.InsumoId.HasValue && input.InsumoId.Value != Guid.Empty && !input.CrearNuevoInsumo)
+            {
+                await using var cmdIns = new NpgsqlCommand(@"
+                    SELECT i.id, i.nombre, i.unidad_medida, c.codigo, i.silo_deposito_id
+                    FROM insumos_catalogo i
+                    JOIN categorias_insumos c ON c.id = i.categoria_id
+                    WHERE i.id = @id LIMIT 1;", conn, tx);
+                cmdIns.Parameters.AddWithValue("id", input.InsumoId.Value);
+                await using var rI = await cmdIns.ExecuteReaderAsync();
+                if (!await rI.ReadAsync())
+                    return (false, "El insumo seleccionado no existe en el catálogo.", null);
+                insumoId = rI.GetGuid(0);
+                insumoNombre = rI.GetString(1);
+                insumoUnidad = string.IsNullOrWhiteSpace(input.UnidadMedida) ? rI.GetString(2) : input.UnidadMedida.Trim();
+                catCodigo = rI.GetString(3);
+                if (!siloDestinoId.HasValue && !rI.IsDBNull(4))
+                    siloDestinoId = rI.GetGuid(4);
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(input.NuevoInsumoNombre))
+                    return (false, "Selecciona un insumo existente o escribe el nombre del nuevo insumo a crear.", null);
+
+                catCodigo = string.IsNullOrWhiteSpace(input.NuevoInsumoCategoriaCodigo)
+                    ? (tipo == "alimento" ? "ALIM" : "MED")
+                    : input.NuevoInsumoCategoriaCodigo.Trim().ToUpperInvariant();
+                Guid catId;
+                await using (var cmdCat = new NpgsqlCommand("SELECT id FROM categorias_insumos WHERE codigo = @cod LIMIT 1;", conn, tx))
+                {
+                    cmdCat.Parameters.AddWithValue("cod", catCodigo);
+                    var rC = await cmdCat.ExecuteScalarAsync();
+                    if (rC is Guid gC) catId = gC;
+                    else
+                    {
+                        await using var cmdCatFb = new NpgsqlCommand("SELECT id FROM categorias_insumos ORDER BY codigo LIMIT 1;", conn, tx);
+                        catId = (Guid)(await cmdCatFb.ExecuteScalarAsync())!;
+                    }
+                }
+
+                insumoId = Guid.NewGuid();
+                insumoNombre = input.NuevoInsumoNombre.Trim();
+                insumoUnidad = string.IsNullOrWhiteSpace(input.UnidadMedida) ? (tipo == "alimento" ? "Kg" : "ml") : input.UnidadMedida.Trim();
+                var sku = string.IsNullOrWhiteSpace(input.NuevoInsumoSku)
+                    ? $"{catCodigo}-{insumoId.ToString("N")[..6].ToUpperInvariant()}"
+                    : input.NuevoInsumoSku.Trim().ToUpperInvariant();
+
+                await using var cmdNewIns = new NpgsqlCommand(@"
+                    INSERT INTO insumos_catalogo (
+                        id, granja_id, categoria_id, codigo_sku, nombre, unidad_medida,
+                        stock_actual, stock_minimo_seguridad, costo_unitario_promedio_usd,
+                        silo_deposito_id, estado_stock, descripcion, activo
+                    ) VALUES (
+                        @id, @granja, @cat, @sku, @nom, @um,
+                        0, @minStock, @costo,
+                        @silo, 'optimo', @desc, TRUE
+                    );", conn, tx);
+                cmdNewIns.Parameters.AddWithValue("id", insumoId);
+                cmdNewIns.Parameters.AddWithValue("granja", granjaId);
+                cmdNewIns.Parameters.AddWithValue("cat", catId);
+                cmdNewIns.Parameters.AddWithValue("sku", sku);
+                cmdNewIns.Parameters.AddWithValue("nom", insumoNombre);
+                cmdNewIns.Parameters.AddWithValue("um", insumoUnidad);
+                cmdNewIns.Parameters.AddWithValue("minStock", tipo == "alimento" ? 100m : 10m);
+                cmdNewIns.Parameters.AddWithValue("costo", unitPUsd);
+                cmdNewIns.Parameters.Add(new NpgsqlParameter("silo", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)siloDestinoId ?? DBNull.Value });
+                cmdNewIns.Parameters.AddWithValue("desc", string.IsNullOrWhiteSpace(input.Observaciones) ? $"Creado en compra {numOrden}" : input.Observaciones.Trim());
+                await cmdNewIns.ExecuteNonQueryAsync();
+            }
+
+            string bodegaNom = string.IsNullOrWhiteSpace(input.BodegaDestino) ? (tipo == "alimento" ? "Bodega / Silo" : "Farmacia / Bodega Central") : input.BodegaDestino.Trim();
+            if (siloDestinoId.HasValue)
+            {
+                await using var cmdSN = new NpgsqlCommand("SELECT nombre FROM silos_depositos WHERE id = @sid LIMIT 1;", conn, tx);
+                cmdSN.Parameters.AddWithValue("sid", siloDestinoId.Value);
+                var rSn = await cmdSN.ExecuteScalarAsync();
+                if (rSn is string sNom && !string.IsNullOrWhiteSpace(sNom)) bodegaNom = sNom;
+            }
+
+            // 1. Insertar entrada en Kardex (trigger suma stock_actual y nivel del silo si aplica)
+            await using (var cmdKardex = new NpgsqlCommand(@"
+                INSERT INTO movimientos_kardex (
+                    granja_id, insumo_id, silo_id, tipo_movimiento, fecha_hora, cantidad,
+                    costo_unitario_usd, documento_referencia, proveedor, responsable_id, observaciones
+                ) VALUES (
+                    @granja, @insumo, @silo, 'entrada_compra', @fecha, @cant,
+                    @costo, @doc, @prov, @uid, @obs
+                );", conn, tx))
+            {
+                cmdKardex.Parameters.AddWithValue("granja", granjaId);
+                cmdKardex.Parameters.AddWithValue("insumo", insumoId);
+                cmdKardex.Parameters.Add(new NpgsqlParameter("silo", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)siloDestinoId ?? DBNull.Value });
+                cmdKardex.Parameters.AddWithValue("fecha", input.FechaCompra ?? DateTime.Now);
+                cmdKardex.Parameters.AddWithValue("cant", input.Cantidad);
+                cmdKardex.Parameters.AddWithValue("costo", unitPUsd);
+                cmdKardex.Parameters.AddWithValue("doc", string.IsNullOrWhiteSpace(input.NumeroFactura) ? numOrden : $"OC {numOrden} · Fact {input.NumeroFactura.Trim()}");
+                cmdKardex.Parameters.AddWithValue("prov", provNombre);
+                cmdKardex.Parameters.AddWithValue("uid", CurrentUserIdDb);
+                cmdKardex.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(input.Observaciones) ? DBNull.Value : input.Observaciones.Trim());
+                await cmdKardex.ExecuteNonQueryAsync();
+            }
+
+            // 2. Actualizar costo unitario promedio y estado del insumo
+            await using (var cmdUpdIns = new NpgsqlCommand(@"
+                UPDATE insumos_catalogo
+                SET costo_unitario_promedio_usd = CASE
+                        WHEN costo_unitario_promedio_usd <= 0 THEN @costo
+                        WHEN stock_actual > 0 THEN ROUND((((GREATEST(0, stock_actual - @cant) * costo_unitario_promedio_usd) + (@cant * @costo)) / stock_actual), 4)
+                        ELSE @costo
+                    END,
+                    estado_stock = CASE WHEN stock_actual <= stock_minimo_seguridad THEN 'reabastecer_urgente' ELSE 'optimo' END,
+                    silo_deposito_id = COALESCE(@silo, silo_deposito_id),
+                    updated_at = NOW()
+                WHERE id = @id;", conn, tx))
+            {
+                cmdUpdIns.Parameters.AddWithValue("costo", unitPUsd);
+                cmdUpdIns.Parameters.AddWithValue("cant", input.Cantidad);
+                cmdUpdIns.Parameters.Add(new NpgsqlParameter("silo", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)siloDestinoId ?? DBNull.Value });
+                cmdUpdIns.Parameters.AddWithValue("id", insumoId);
+                await cmdUpdIns.ExecuteNonQueryAsync();
+            }
+
+            // 3. Registrar egreso contable si corresponde
+            Guid? gastoId = null;
+            if (input.RegistrarGastoFinanzas && totalUsd > 0)
+            {
+                var ccCod = catCodigo is "ALIM" or "MP" or "PRE" ? "CC-ALIM" : (catCodigo is "MED" or "BIO" or "KIT" ? "CC-SAN" : "CC-MANT");
+                Guid? ccId = null;
+                await using (var cmdCc = new NpgsqlCommand("SELECT id FROM centros_costo WHERE granja_id = @g ORDER BY (codigo = @cod) DESC, codigo LIMIT 1;", conn, tx))
+                {
+                    cmdCc.Parameters.AddWithValue("g", granjaId);
+                    cmdCc.Parameters.AddWithValue("cod", ccCod);
+                    var rCc = await cmdCc.ExecuteScalarAsync();
+                    if (rCc is Guid gCc) ccId = gCc;
+                }
+                if (ccId.HasValue)
+                {
+                    gastoId = Guid.NewGuid();
+                    await using var cmdGasto = new NpgsqlCommand(@"
+                        INSERT INTO gastos_operativos_transacciones (
+                            id, granja_id, lote_id, centro_costo_id, tipo_movimiento, fecha_contable,
+                            monto_usd, monto_total_usd, concepto_detalle, concepto,
+                            proveedor_factura, proveedor_beneficiario, numero_factura_soporte,
+                            naturaleza_gasto, categoria_contable, es_planificado, registrado_por_id
+                        ) VALUES (
+                            @id, @granja, NULL, @cc, 'egreso_operativo', @fecha,
+                            @monto, @monto, @detalle, @concepto,
+                            @prov, @prov, @fact,
+                            'variable', @catCont, TRUE, @uid
+                        );", conn, tx);
+                    cmdGasto.Parameters.AddWithValue("id", gastoId.Value);
+                    cmdGasto.Parameters.AddWithValue("granja", granjaId);
+                    cmdGasto.Parameters.AddWithValue("cc", ccId.Value);
+                    cmdGasto.Parameters.AddWithValue("fecha", (input.FechaCompra ?? DateTime.Today).Date);
+                    cmdGasto.Parameters.AddWithValue("monto", totalUsd);
+                    cmdGasto.Parameters.AddWithValue("detalle", $"Compra {numOrden}: {insumoNombre} ({input.Cantidad:0.##} {insumoUnidad})");
+                    cmdGasto.Parameters.AddWithValue("concepto", $"Compra {insumoNombre} ({input.Cantidad:0.##} {insumoUnidad})");
+                    cmdGasto.Parameters.AddWithValue("prov", provNombre);
+                    cmdGasto.Parameters.AddWithValue("fact", string.IsNullOrWhiteSpace(input.NumeroFactura) ? numOrden : input.NumeroFactura.Trim());
+                    cmdGasto.Parameters.AddWithValue("catCont", tipo == "alimento" ? "Alimentación" : "Insumos / Farmacia");
+                    cmdGasto.Parameters.AddWithValue("uid", CurrentUserIdDb);
+                    await cmdGasto.ExecuteNonQueryAsync();
+                }
+            }
+
+            // 4. Registrar orden + detalle en Compras
+            var ordenId = Guid.NewGuid();
+            await using (var cmdOrd = new NpgsqlCommand(@"
+                INSERT INTO ordenes_compra (
+                    id, granja_id, numero_orden, proveedor_id, fecha_emision, moneda, tasa_cambio, estado,
+                    subtotal_usd, descuento_usd, total_usd, subtotal_nio, descuento_nio, total_nio,
+                    solicitado_por_id, recibido_por, fecha_recepcion, lote_fabricante, fecha_vencimiento,
+                    bodega_destino, observaciones, tipo_compra, numero_factura, gasto_transaccion_id
+                ) VALUES (
+                    @id, @granja, @num, @prov, @fecha, @moneda, @tc, 'recibida_kardex',
+                    @totUsd, 0, @totUsd, @totNio, 0, @totNio,
+                    @uid, @recib, NOW(), @loteFab, @venc,
+                    @bodega, @obs, @tipo, @fact, @gastoId
+                );", conn, tx))
+            {
+                cmdOrd.Parameters.AddWithValue("id", ordenId);
+                cmdOrd.Parameters.AddWithValue("granja", granjaId);
+                cmdOrd.Parameters.AddWithValue("num", numOrden);
+                cmdOrd.Parameters.AddWithValue("prov", provId);
+                cmdOrd.Parameters.AddWithValue("fecha", (input.FechaCompra ?? DateTime.Today).Date);
+                cmdOrd.Parameters.AddWithValue("moneda", moneda);
+                cmdOrd.Parameters.AddWithValue("tc", tasaCambio);
+                cmdOrd.Parameters.AddWithValue("totUsd", totalUsd);
+                cmdOrd.Parameters.AddWithValue("totNio", totalNio);
+                cmdOrd.Parameters.AddWithValue("uid", CurrentUserIdDb);
+                cmdOrd.Parameters.AddWithValue("recib", recibidoPor);
+                cmdOrd.Parameters.AddWithValue("loteFab", string.IsNullOrWhiteSpace(input.LoteFabricante) ? DBNull.Value : input.LoteFabricante.Trim());
+                cmdOrd.Parameters.AddWithValue("venc", input.FechaVencimiento.HasValue ? (object)input.FechaVencimiento.Value : DBNull.Value);
+                cmdOrd.Parameters.AddWithValue("bodega", bodegaNom);
+                cmdOrd.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(input.Observaciones) ? DBNull.Value : input.Observaciones.Trim());
+                cmdOrd.Parameters.AddWithValue("tipo", tipo);
+                cmdOrd.Parameters.AddWithValue("fact", string.IsNullOrWhiteSpace(input.NumeroFactura) ? numOrden : input.NumeroFactura.Trim());
+                cmdOrd.Parameters.Add(new NpgsqlParameter("gastoId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)gastoId ?? DBNull.Value });
+                await cmdOrd.ExecuteNonQueryAsync();
+            }
+
+            await using (var cmdDet = new NpgsqlCommand(@"
+                INSERT INTO ordenes_compra_detalles (
+                    orden_compra_id, insumo_id, descripcion, cantidad, unidad_medida,
+                    precio_unitario_usd, precio_unitario_nio, subtotal_linea_usd, total_linea_usd, total_linea_nio
+                ) VALUES (
+                    @ordId, @insId, @desc, @cant, @um,
+                    @uUsd, @uNio, @totUsd, @totUsd, @totNio
+                );", conn, tx))
+            {
+                cmdDet.Parameters.AddWithValue("ordId", ordenId);
+                cmdDet.Parameters.AddWithValue("insId", insumoId);
+                cmdDet.Parameters.AddWithValue("desc", insumoNombre);
+                cmdDet.Parameters.AddWithValue("cant", input.Cantidad);
+                cmdDet.Parameters.AddWithValue("um", insumoUnidad);
+                cmdDet.Parameters.AddWithValue("uUsd", Math.Round(unitPUsd, 2));
+                cmdDet.Parameters.AddWithValue("uNio", unitPNio);
+                cmdDet.Parameters.AddWithValue("totUsd", totalUsd);
+                cmdDet.Parameters.AddWithValue("totNio", totalNio);
+                await cmdDet.ExecuteNonQueryAsync();
+            }
+
+            await tx.CommitAsync();
+            InvalidarCachesOperativos();
+            return (true, $"Compra {numOrden} registrada: +{input.Cantidad:0.##} {insumoUnidad} de '{insumoNombre}' ingresados al Kardex" + (gastoId.HasValue ? " y asentados en Finanzas." : "."), ordenId);
+        }
+        catch (Exception ex)
+        {
+            await tx.RollbackAsync();
+            _logger.LogError(ex, "Error en RegistrarCompraDirectaAsync ({Tipo})", tipo);
+            return (false, "No se pudo registrar la compra en PostgreSQL.", null);
         }
     }
 
@@ -8110,6 +9015,7 @@ public class GastoOperativoItem
     public string CategoriaContable { get; set; } = "Operativo General";
     public bool EsPlanificado { get; set; } = true;
     public string NumeroFactura { get; set; } = "";
+    public Guid CentroCostoId { get; set; }
 }
 
 public class LoteSelectorItem
@@ -8850,6 +9756,9 @@ public class SyncOperacionGastoDto
 
     [System.Text.Json.Serialization.JsonPropertyName("aplicarGranjaGeneral")]
     public bool AplicarGranjaGeneral { get; set; } = false;
+
+    [System.Text.Json.Serialization.JsonPropertyName("esEdicion")]
+    public bool EsEdicion { get; set; } = false;
 }
 
 /// <summary>Registro que el servidor no pudo aplicar (se informa a la app para que lo muestre al usuario).</summary>
@@ -9295,7 +10204,20 @@ public class ComprasViewModel
     public List<ProductoCatalogoCompraItem> ProductosCatalogo { get; set; } = new();
     public List<OrdenCompraItem> OrdenesCompra { get; set; } = new();
     public List<string> BodegasSilosDestino { get; set; } = new();
+
+    public List<CompraInsumoOptionItem> InsumosDisponibles { get; set; } = new();
+    public List<CompraCategoriaOptionItem> CategoriasInsumo { get; set; } = new();
+    public List<CompraSiloOptionItem> SilosDisponibles { get; set; } = new();
+    public List<CompraJaulaOptionItem> JaulasDisponibles { get; set; } = new();
+    public List<CompraLoteOptionItem> LotesActivos { get; set; } = new();
+    public List<string> LineasGeneticas { get; set; } = new();
 }
+
+public record CompraInsumoOptionItem(Guid Id, string Sku, string Nombre, string CategoriaCodigo, string CategoriaNombre, string UnidadMedida, decimal StockActual, decimal CostoUnitarioUsd, Guid? SiloId);
+public record CompraCategoriaOptionItem(Guid Id, string Codigo, string Nombre);
+public record CompraSiloOptionItem(Guid Id, string Codigo, string Nombre, decimal NivelActualKg, decimal CapacidadKg);
+public record CompraJaulaOptionItem(Guid Id, string Codigo, string Nombre, string Etapa, int Ocupacion, int Capacidad);
+public record CompraLoteOptionItem(Guid Id, string Codigo, string Etapa, int Cabezas);
 
 public class ProveedorItem
 {
@@ -9331,6 +10253,7 @@ public class ProductoCatalogoCompraItem
     public decimal DescuentoMonetarioNio { get; set; }
     public string NotasPromocion { get; set; } = "";
     public bool Activo { get; set; } = true;
+    public Guid? InsumoId { get; set; }
 
     public string ReglaDescuentoResumen => AplicaDescuento
         ? (TipoDescuento == "porcentaje"
@@ -9364,7 +10287,24 @@ public class OrdenCompraItem
     public string? LoteFabricante { get; set; }
     public DateTime? FechaVencimiento { get; set; }
     public string? BodegaDestino { get; set; }
+    public string TipoCompra { get; set; } = "producto";
+    public string NumeroFactura { get; set; } = "";
+    public Guid? GastoTransaccionId { get; set; }
     public List<OrdenCompraDetalleItem> Detalles { get; set; } = new();
+
+    public string TipoCompraLabel => TipoCompra switch
+    {
+        "cerdos" => "Cerdos / Ganado",
+        "alimento" => "Alimento / Silo",
+        _ => "Productos / Fármacos"
+    };
+
+    public string TipoCompraBadgeClass => TipoCompra switch
+    {
+        "cerdos" => "bg-amber-100 text-amber-900 border-amber-300",
+        "alimento" => "bg-lime-100 text-lime-900 border-lime-300",
+        _ => "bg-teal-100 text-teal-900 border-teal-300"
+    };
 
     public string EstadoBadgeClass => Estado switch
     {
@@ -9435,6 +10375,7 @@ public class GuardarProductoCatalogoInput
 {
     public Guid? Id { get; set; }
     public Guid ProveedorId { get; set; }
+    public Guid? InsumoId { get; set; }
     public string? CodigoProducto { get; set; }
     public string NombreProducto { get; set; } = "";
     public string UnidadMedida { get; set; } = "qq (100 lbs)";
@@ -9447,6 +10388,44 @@ public class GuardarProductoCatalogoInput
     public decimal DescuentoMonetarioUsd { get; set; }
     public decimal DescuentoMonetarioNio { get; set; }
     public string? NotasPromocion { get; set; }
+}
+
+public class RegistrarCompraDirectaInput
+{
+    public string TipoCompra { get; set; } = "producto"; // cerdos | alimento | producto
+    public Guid? ProveedorId { get; set; }
+    public string? ProveedorNombre { get; set; }
+    public string? NumeroFactura { get; set; }
+    public string Moneda { get; set; } = "NIO";
+    public DateTime? FechaCompra { get; set; }
+    public bool RegistrarGastoFinanzas { get; set; } = true;
+    public string? Observaciones { get; set; }
+
+    // Alimento / Productos / Fármacos
+    public Guid? InsumoId { get; set; }
+    public bool CrearNuevoInsumo { get; set; } = false;
+    public string? NuevoInsumoNombre { get; set; }
+    public string? NuevoInsumoSku { get; set; }
+    public string? NuevoInsumoCategoriaCodigo { get; set; }
+    public string? UnidadMedida { get; set; }
+    public decimal Cantidad { get; set; }
+    public decimal CostoUnitario { get; set; }
+    public Guid? SiloDestinoId { get; set; }
+    public string? BodegaDestino { get; set; }
+    public string? LoteFabricante { get; set; }
+    public DateTime? FechaVencimiento { get; set; }
+
+    // Cerdos
+    public int CantidadCerdos { get; set; } = 1;
+    public Guid? JaulaCorralId { get; set; }
+    public string? LoteExistenteCodigo { get; set; }
+    public bool CrearLoteNuevo { get; set; } = false;
+    public string? PrefijoCrotal { get; set; }
+    public string Sexo { get; set; } = "Mixto";
+    public DateTime? FechaNacimiento { get; set; }
+    public decimal PesoPromedioKg { get; set; } = 15.0m;
+    public string? LineaGenetica { get; set; }
+    public decimal CostoUnitarioCerdo { get; set; }
 }
 
 // =========================================================================

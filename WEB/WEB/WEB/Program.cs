@@ -149,10 +149,10 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.PresupuestosGestionar, p => p.RequireRole(AppRoles.Administrador))
     .AddPolicy(Policies.InventarioGestionar, p => p.RequireRole(AppRoles.Administrador))
     .AddPolicy(Policies.KardexRegistrar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Operario))
-    .AddPolicy(Policies.SanidadRegistrar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario))
+    .AddPolicy(Policies.SanidadRegistrar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario, AppRoles.Operario))
     .AddPolicy(Policies.AlimentacionRegistrar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Operario))
     .AddPolicy(Policies.CerdosEditar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario, AppRoles.Operario))
-    .AddPolicy(Policies.CerdosBaja, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario))
+    .AddPolicy(Policies.CerdosBaja, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario, AppRoles.Operario))
     .AddPolicy(Policies.SincronizacionMovil, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario, AppRoles.Operario))
     .AddPolicy(Policies.UsuariosGestionar, p => p.RequireRole(AppRoles.Administrador))
     .AddPolicy(Policies.ComprasGestionar, p => p.RequireRole(AppRoles.Administrador, AppRoles.Veterinario))
@@ -495,11 +495,15 @@ app.MapGet("/api/v1/tareas", async (
     });
 }).RequireAuthorization();
 
-// Crear o actualizar tarea
-app.MapPost("/api/v1/tareas", async (WEB.Services.TareaActividadInputModel input, WEB.Services.AgroPigDataService dataService) =>
+// Crear o actualizar tarea (editar tareas existentes es exclusivo del Administrador)
+app.MapPost("/api/v1/tareas", async (WEB.Services.TareaActividadInputModel input, ClaimsPrincipal user, WEB.Services.AgroPigDataService dataService) =>
 {
     if (string.IsNullOrWhiteSpace(input.Titulo))
         return Results.BadRequest(new { error = "El título de la tarea es obligatorio." });
+
+    var callerRole = AppRoles.Normalizar(user.FindFirstValue(ClaimTypes.Role));
+    if (input.Id.HasValue && input.Id.Value != Guid.Empty && callerRole != AppRoles.Administrador)
+        return Results.Forbid();
 
     var ok = await dataService.GuardarTareaAsync(input);
     return ok ? Results.Ok(new { status = "success", message = "Tarea programada con éxito" })

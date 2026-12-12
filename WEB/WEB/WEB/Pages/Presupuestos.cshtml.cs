@@ -249,6 +249,30 @@ public class PresupuestosModel : PageModel
         return RedirectToPage(new { LoteFiltro, Tab = "fijos" });
     }
 
+    // CRUD: Editar Labor / Gasto Operativo existente (Solo Administrador)
+    [RequierePolitica(Policies.PresupuestosGestionar)]
+    public async Task<IActionResult> OnPostEditarGastoAsync(
+        [FromForm] Guid transaccionId,
+        [FromForm] Guid? loteId,
+        [FromForm] Guid centroCostoId,
+        [FromForm] DateTime fecha,
+        [FromForm] decimal monto,
+        [FromForm] string moneda,
+        [FromForm] string concepto,
+        [FromForm] string? proveedor,
+        [FromForm] string naturalezaGasto = "variable",
+        [FromForm] string categoriaContable = "Operativo General",
+        [FromForm] bool esPlanificado = true,
+        [FromForm] string? numeroFactura = null)
+    {
+        var (ok, msg) = await _dataService.ActualizarGastoOperativoAsync(
+            transaccionId, loteId, centroCostoId, fecha, monto, moneda,
+            concepto, proveedor, naturalezaGasto, categoriaContable, esPlanificado, numeroFactura);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
+        return RedirectToPage(new { LoteFiltro, Tab = "libro" });
+    }
+
     // CRUD: Eliminar o Anular Gasto Operativo Real
     [RequierePolitica(Policies.PresupuestosGestionar)]
     public async Task<IActionResult> OnPostEliminarGastoAsync([FromForm] Guid transaccionId)

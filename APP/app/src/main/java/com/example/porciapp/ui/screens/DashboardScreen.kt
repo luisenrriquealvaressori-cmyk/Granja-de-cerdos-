@@ -204,14 +204,8 @@ fun DashboardScreen(
                 )
             }
         }
-        if (activeRole == UserRole.OPERARIO) {
-            base.filterNot { item ->
-                val c = item.categoriaCodigo.uppercase()
-                val n = item.categoriaNombre.lowercase()
-                c in setOf("MED", "VAC", "BIOL", "FARM") ||
-                    n.contains("medic") || n.contains("vacun") || n.contains("antibiot") || n.contains("farmac")
-            }
-        } else base
+        // Todos los roles de campo ven existencias físicas (costos permanecen ocultos salvo Admin)
+        base
     }
     val lowStockRoleCount = remember(visibleInsumosForRole) {
         visibleInsumosForRole.count { it.stockActual <= it.stockMinimo }
@@ -519,7 +513,7 @@ fun DashboardScreen(
                 )
             )
         }
-        if (activeRole.puedeVerSanidad) {
+        if (activeRole.puedeAplicarTratamientos) {
             tratamientosHoyList.filter { it.fechaAplicacion >= calStart }.forEach {
                 list.add(
                     TodayActivityItem(

@@ -657,6 +657,16 @@ class MainActivity : ComponentActivity() {
                                             farmRepository.saveVentaCampo(venta)
                                             syncAndNotify("Venta ${venta.loteCodigo} (${venta.cabezasVendidas} cab.)")
                                         }
+                                    },
+                                    onEditRecord = { updated ->
+                                        coroutineScope.launch {
+                                            val ok = farmRepository.updateOperacionGasto(updated, activeRole == UserRole.ADMINISTRADOR)
+                                            if (ok) {
+                                                syncAndNotify("Labor/registro actualizado: ${updated.concepto.take(26)}")
+                                            } else {
+                                                snackbarHostState.showSnackbar("Solo el Administrador puede editar labores o registros.")
+                                            }
+                                        }
                                     }
                                 )
                             }

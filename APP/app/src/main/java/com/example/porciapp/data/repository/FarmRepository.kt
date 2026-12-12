@@ -629,7 +629,7 @@ class FarmRepository(private val context: Context) {
         return record.id
     }
 
-    // 4. Guardar Registro de Mano de Obra o Gasto Operativo con Patrón Outbox
+    // 4. Guardar Registro de Mano de Obra, Incidente o Gasto Operativo con Patrón Outbox
     suspend fun saveOperacionGasto(registro: OperacionGastoEntity): String {
         operacionGastoDao.insert(registro)
         val queueItem = SyncQueueEntity(
@@ -643,6 +643,26 @@ class FarmRepository(private val context: Context) {
         )
         syncQueueDao.insert(queueItem)
         return registro.id
+    }
+
+    // 4b. Editar Labor o Gasto Existente (Exclusivo Administrador)
+    suspend fun updateOperacionGasto(registro: OperacionGastoEntity, isAdmin: Boolean): Boolean {
+        if (!isAdmin) return false
+        val edited = registro.copy(sincronizado = false)
+        operacionGastoDao.update(edited)
+        val jsonObj = gson.toJsonTree(edited).asJsonObject
+        jsonObj.addProperty("esEdicion", true)
+        val queueItem = SyncQueueEntity(
+            id = UUID.randomUUID().toString(),
+            recordId = edited.id,
+            entityType = "OPERACION_GASTO",
+            operation = SyncOperation.UPDATE,
+            payloadJson = gson.toJson(jsonObj),
+            timestamp = System.currentTimeMillis(),
+            status = SyncStatus.PENDING
+        )
+        syncQueueDao.insert(queueItem)
+        return true
     }
 
     // 5. Guardar Registro de Baja / Mortalidad Clínica con Patrón Outbox

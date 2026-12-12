@@ -41,60 +41,60 @@ public class CatalogosModel : PageModel
         return RedirectToPage(new { tab });
     }
 
-    // 1. Labores y Conceptos Operativos
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    // 1. Labores y Conceptos Operativos (Solo Administrador puede editar/crear/eliminar)
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostGuardarLaborAsync([FromForm] LaborCatalogoInput input)
         => RedirigirConResultado(await _dataService.GuardarLaborCatalogoAsync(input, _roleService.EsAdmin), "labores");
 
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostToggleLaborAsync([FromForm] Guid id)
     {
         var ok = await _dataService.ToggleLaborCatalogoAsync(id);
         return RedirigirConResultado((ok, ok ? "Estado de la labor actualizado." : "Labor no encontrada."), "labores");
     }
 
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostEliminarLaborAsync([FromForm] Guid id)
         => RedirigirConResultado(await _dataService.EliminarLaborCatalogoAsync(id, _roleService.EsAdmin), "labores");
 
     // 2. Horarios, Turnos y Tomas
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostGuardarHorarioAsync([FromForm] HorarioCatalogoInput input)
         => RedirigirConResultado(await _dataService.GuardarHorarioCatalogoAsync(input), "horarios");
 
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostToggleHorarioAsync([FromForm] Guid id)
     {
         var ok = await _dataService.ToggleHorarioCatalogoAsync(id);
         return RedirigirConResultado((ok, ok ? "Estado del horario actualizado." : "Horario no encontrado."), "horarios");
     }
 
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostEliminarHorarioAsync([FromForm] Guid id)
         => RedirigirConResultado(await _dataService.EliminarHorarioCatalogoAsync(id), "horarios");
 
     // 3. Catálogo Clínico / Sanitario / Mortalidad / Etapas
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostGuardarClinicoAsync([FromForm] ClinicoCatalogoInput input)
         => RedirigirConResultado(await _dataService.GuardarClinicoCatalogoAsync(input), "clinico");
 
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostToggleClinicoAsync([FromForm] Guid id)
     {
         var ok = await _dataService.ToggleClinicoCatalogoAsync(id);
         return RedirigirConResultado((ok, ok ? "Estado del ítem clínico actualizado." : "Ítem no encontrado."), "clinico");
     }
 
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostEliminarClinicoAsync([FromForm] Guid id)
         => RedirigirConResultado(await _dataService.EliminarClinicoCatalogoAsync(id), "clinico");
 
     // 4. Protocolos Sanitarios / Plan Vacunal
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostGuardarProtocoloAsync([FromForm] ProtocoloSanitarioInput input)
         => RedirigirConResultado(await _dataService.GuardarProtocoloSanitarioAsync(input), "clinico");
 
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostEliminarProtocoloAsync([FromForm] Guid id)
         => RedirigirConResultado(await _dataService.EliminarProtocoloSanitarioAsync(id), "clinico");
 
@@ -115,12 +115,12 @@ public class CatalogosModel : PageModel
     public async Task<IActionResult> OnPostEliminarCategoriaAsync([FromForm] Guid id)
         => RedirigirConResultado(await _dataService.EliminarCategoriaInsumoAsync(id), "silos");
 
-    // 6. Líneas Genéticas, Centros de Costo y Granja
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    // 6. Líneas Genéticas, Centros de Costo y Granja (Solo Administrador)
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostGuardarLineaGeneticaAsync([FromForm] LineaGeneticaInput input)
         => RedirigirConResultado(await _dataService.GuardarLineaGeneticaAsync(input), "estructura");
 
-    [RequierePolitica(Policies.CatalogosGestionar)]
+    [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostEliminarLineaGeneticaAsync([FromForm] Guid id)
         => RedirigirConResultado(await _dataService.EliminarLineaGeneticaAsync(id), "estructura");
 

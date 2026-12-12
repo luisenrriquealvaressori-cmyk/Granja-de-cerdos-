@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -63,15 +64,24 @@ fun FieldOperationsScreen(
     operariosCatalog: List<CatOperarioEntity> = emptyList(),
     insumosCatalog: List<CatInsumoEntity> = emptyList(),
     uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol),
-    onSaveVentaCampo: (com.example.porciapp.data.repository.VentaCampoPayload) -> Unit = {}
+    onSaveVentaCampo: (com.example.porciapp.data.repository.VentaCampoPayload) -> Unit = {},
+    onEditRecord: (OperacionGastoEntity) -> Unit = {}
 ) {
     val context = LocalContext.current
     val catalogState by CatalogStore.get(context).catalog.collectAsState()
     val puedeVerCostos = activeProfile.rol.puedeVerCostos
+    val puedeEditarRegistros = activeProfile.rol.puedeEditarRegistros
     val tipoCambio = 36.80
 
-    // 0: Labor de Campo / Turno (todos los roles), 1: Gasto Menor (solo Admin)
+    // 0: Labor de Campo (todos), 2: Incidente (todos), 1: Gasto Menor (solo Admin)
     var selectedSectionTab by remember(puedeVerCostos) { mutableIntStateOf(0) }
+    var editingRecord by remember { mutableStateOf<OperacionGastoEntity?>(null) }
+
+    // Estados para Incidente de Campo (disponible para todos los roles)
+    var incCategoria by remember { mutableStateOf("Sanitario / Síntoma") }
+    var incSeveridad by remember { mutableStateOf("Media") }
+    var incDescripcion by remember { mutableStateOf("") }
+    var incObservaciones by remember { mutableStateOf("") }
 
     // Catálogos maestros desde PostgreSQL / SQLite
     val allLaboresCampo = remember(laboresCatalog, catalogState.labores, activeProfile.rol) {
@@ -403,43 +413,51 @@ fun FieldOperationsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-            if (puedeVerCostos) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(FieldSurfaceContainerHigh)
-                            .border(BorderStroke(1.dp, FieldOutlineVariant), RoundedCornerShape(10.dp))
-                            .padding(4.dp)
-                    ) {
-                        listOf(
-                            0 to "Labor / Jornal",
-                            1 to "Gasto Menor"
-                        ).forEach { (idx, label) ->
-                            val selected = selectedSectionTab == idx
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) FieldPrimary else Color.Transparent)
-                                    .selectable(selected = selected, role = Role.Tab) { selectedSectionTab = idx }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (selected) Color.White else FieldOnSurfaceVariant
+            item {
+                val tabsList = buildList {
+                    add(0 to "Labor / Jornal")
+                    add(2 to "Incidente")
+                    if (puedeVerCostos) add(1 to "Gasto Menor")
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(FieldSurfaceContainerHigh)
+                        .border(BorderStroke(1.dp, FieldOutlineVariant), RoundedCornerShape(10.dp))
+                        .padding(4.dp)
+                ) {
+                    tabsList.forEach { (idx, label) ->
+                        val selected = selectedSectionTab == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    when {
+                                        selected && idx == 2 -> Color(0xFFB45309)
+                                        selected -> FieldPrimary
+                                        else -> Color.Transparent
+                                    }
                                 )
-                            }
+                                .selectable(selected = selected, role = Role.Tab) { selectedSectionTab = idx }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) Color.White else FieldOnSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
             }
 
-            if (selectedSectionTab == 0 || !puedeVerCostos) {
+            if (selectedSectionTab == 0) {
                 item {
                     val laborItems = remember(allLaboresCampo) {
                         allLaboresCampo.map { l ->
@@ -634,6 +652,135 @@ fun FieldOperationsScreen(
                                     montoCordobasLabor = ""
                                     notasLabor = ""
                                     selectedInsumoSku = ""
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            } else if (selectedSectionTab == 2) {
+                // Tab 2: Incidente de Campo (disponible para Operario, Veterinario y Admin)
+                item {
+                    val ubiLaborItem = ubicacionesItems.firstOrNull { it.id == galponLoteLabor }
+                    TactileCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFB45309))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "Reportar Incidente de Campo",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = FieldDarkBorder
+                                    )
+                                    Text(
+                                        text = "Síntomas clínicos, fallas de equipo, fugas o alertas",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = FieldOnSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = "TIPO DE INCIDENTE *",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = FieldOnSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("Sanitario / Síntoma", "Falla Equipo", "Bioseguridad", "Fuga / Pelea", "Otro").forEach { cat ->
+                                    FilterChip(
+                                        selected = incCategoria == cat,
+                                        onClick = { incCategoria = cat },
+                                        label = { Text(cat, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = "SEVERIDAD *",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = FieldOnSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("Media" to Color(0xFFB45309), "Alta / Urgente" to Color(0xFFB91C1C)).forEach { (sev, col) ->
+                                    val selected = incSeveridad == sev
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { incSeveridad = sev },
+                                        label = {
+                                            Text(
+                                                sev,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (selected) col else FieldOnSurfaceVariant
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+
+                            DatabaseSelectorField(
+                                label = "GALPÓN / CORRAL / ÁREA *",
+                                selectedTitle = galponLoteLabor,
+                                selectedSubtitle = ubiLaborItem?.subtitle.orEmpty(),
+                                selectedBadge = ubiLaborItem?.badge.orEmpty(),
+                                placeholder = "Seleccionar ubicación...",
+                                leadingIcon = Icons.Default.Apartment,
+                                onClick = { showUbicacionLaborSheet = true }
+                            )
+
+                            OutlinedTextField(
+                                value = incDescripcion,
+                                onValueChange = { incDescripcion = it },
+                                label = { Text("¿Qué ocurrió? *") },
+                                placeholder = { Text("Ej. Chupón dañado en corral 3 o cerda sin apetito...") },
+                                minLines = 2,
+                                maxLines = 3,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            OutlinedTextField(
+                                value = incObservaciones,
+                                onValueChange = { incObservaciones = it },
+                                label = { Text("Acción inmediata / Detalles (opcional)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            TactileButton(
+                                text = "Enviar Reporte de Incidente",
+                                icon = Icons.Default.ReportProblem,
+                                enabled = incDescripcion.trim().isNotEmpty(),
+                                onClick = {
+                                    val entity = OperacionGastoEntity(
+                                        tipoRegistro = "INCIDENTE_CAMPO",
+                                        concepto = incDescripcion.trim(),
+                                        categoria = incCategoria,
+                                        responsableNombre = activeProfile.nombreCompleto,
+                                        galponLote = galponLoteLabor.ifBlank { "General Granja" },
+                                        montoCordobas = 0.0,
+                                        montoDolares = 0.0,
+                                        horasOJornal = 0.0,
+                                        fechaDisplay = sdfDisplay.format(Date()),
+                                        observaciones = incObservaciones.trim(),
+                                        sincronizado = false,
+                                        naturalezaGasto = "variable",
+                                        categoriaContable = incSeveridad,
+                                        esPlanificado = false
+                                    )
+                                    onSaveRecord(entity)
+                                    incDescripcion = ""
+                                    incObservaciones = ""
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -966,7 +1113,7 @@ fun FieldOperationsScreen(
             }
 
             val registrosVisibles = registrosGuardados.filter {
-                puedeVerCostos || it.tipoRegistro == "LABOR_CAMPO" || it.tipoRegistro == "MANO_OBRA"
+                puedeVerCostos || it.tipoRegistro == "LABOR_CAMPO" || it.tipoRegistro == "MANO_OBRA" || it.tipoRegistro == "INCIDENTE_CAMPO"
             }
 
             if (registrosVisibles.isEmpty()) {
@@ -991,6 +1138,12 @@ fun FieldOperationsScreen(
             } else {
                 items(registrosVisibles) { reg ->
                     val esLabor = reg.tipoRegistro == "LABOR_CAMPO" || reg.tipoRegistro == "MANO_OBRA"
+                    val esIncidente = reg.tipoRegistro == "INCIDENTE_CAMPO"
+                    val iconTint = when {
+                        esIncidente -> Color(0xFFB45309)
+                        esLabor -> FieldPrimary
+                        else -> FieldSecondary
+                    }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = FieldSurfaceContainerLowest),
@@ -1011,13 +1164,17 @@ fun FieldOperationsScreen(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(if (esLabor) FieldPrimary.copy(alpha = 0.15f) else FieldSecondary.copy(alpha = 0.15f)),
+                                        .background(iconTint.copy(alpha = 0.15f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = if (esLabor) Icons.Default.Engineering else Icons.Default.Receipt,
+                                        imageVector = when {
+                                            esIncidente -> Icons.Default.Warning
+                                            esLabor -> Icons.Default.Engineering
+                                            else -> Icons.Default.Receipt
+                                        },
                                         contentDescription = null,
-                                        tint = if (esLabor) FieldPrimary else FieldSecondary,
+                                        tint = iconTint,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -1109,6 +1266,20 @@ fun FieldOperationsScreen(
                                         color = if (reg.sincronizado) FieldGreenPositive else FieldWarning,
                                         fontWeight = FontWeight.Bold
                                     )
+                                }
+                                if (puedeEditarRegistros) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    IconButton(
+                                        onClick = { editingRecord = reg },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Editar registro (Solo Admin)",
+                                            tint = FieldPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1408,6 +1579,126 @@ fun FieldOperationsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showVentaCampoDialog = false }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    if (puedeEditarRegistros && editingRecord != null) {
+        val target = editingRecord!!
+        var editConcepto by remember(target.id) { mutableStateOf(target.concepto) }
+        var editCategoria by remember(target.id) { mutableStateOf(target.categoria) }
+        var editGalpon by remember(target.id) { mutableStateOf(target.galponLote) }
+        var editResp by remember(target.id) { mutableStateOf(target.responsableNombre) }
+        var editHoras by remember(target.id) { mutableStateOf(if (target.horasOJornal > 0.0) target.horasOJornal.toString() else "") }
+        var editMontoNio by remember(target.id) { mutableStateOf(if (target.montoCordobas > 0.0) String.format(Locale.US, "%.2f", target.montoCordobas) else "") }
+        var editComprobante by remember(target.id) { mutableStateOf(target.numeroComprobante) }
+        var editObs by remember(target.id) { mutableStateOf(target.observaciones) }
+        var editNat by remember(target.id) { mutableStateOf(target.naturalezaGasto) }
+
+        AlertDialog(
+            onDismissRequest = { editingRecord = null },
+            title = { Text("Editar Labor / Registro (Admin)", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = editConcepto,
+                        onValueChange = { editConcepto = it },
+                        label = { Text("Concepto / Labor *") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editCategoria,
+                        onValueChange = { editCategoria = it },
+                        label = { Text("Categoría") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editGalpon,
+                        onValueChange = { editGalpon = it },
+                        label = { Text("Galpón / Lote") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editResp,
+                        onValueChange = { editResp = it },
+                        label = { Text("Responsable") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = editHoras,
+                            onValueChange = { editHoras = it },
+                            label = { Text("Jornales") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = editMontoNio,
+                            onValueChange = { editMontoNio = it },
+                            label = { Text("Monto (C$)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("fijo" to "Fijo", "variable" to "Variable").forEach { (k, lbl) ->
+                            FilterChip(selected = editNat.equals(k, true), onClick = { editNat = k }, label = { Text(lbl) })
+                        }
+                    }
+                    OutlinedTextField(
+                        value = editComprobante,
+                        onValueChange = { editComprobante = it },
+                        label = { Text("N° Comprobante / Factura") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editObs,
+                        onValueChange = { editObs = it },
+                        label = { Text("Observaciones") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = editConcepto.trim().isNotEmpty(),
+                    onClick = {
+                        val mNio = editMontoNio.toDecimalOrNull() ?: 0.0
+                        val mUsd = if (mNio > 0.0) mNio / tipoCambio else 0.0
+                        onEditRecord(
+                            target.copy(
+                                concepto = editConcepto.trim(),
+                                categoria = editCategoria.trim().ifBlank { target.categoria },
+                                galponLote = editGalpon.trim().ifBlank { target.galponLote },
+                                responsableNombre = editResp.trim().ifBlank { target.responsableNombre },
+                                horasOJornal = editHoras.toDecimalOrNull() ?: target.horasOJornal,
+                                montoCordobas = mNio,
+                                montoDolares = mUsd,
+                                naturalezaGasto = editNat,
+                                numeroComprobante = editComprobante.trim(),
+                                observaciones = editObs.trim(),
+                                sincronizado = false
+                            )
+                        )
+                        editingRecord = null
+                    }
+                ) { Text("Guardar Cambios") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingRecord = null }) { Text("Cancelar") }
             }
         )
     }

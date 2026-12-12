@@ -247,6 +247,9 @@ interface OperacionGastoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(registro: OperacionGastoEntity)
 
+    @Update
+    suspend fun update(registro: OperacionGastoEntity)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(registros: List<OperacionGastoEntity>)
 

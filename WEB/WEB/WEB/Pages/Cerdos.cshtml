@@ -355,9 +355,12 @@
                                     <button type="button" onclick="verFichaCerdo('@cerdo.Id')" title="Ver Ficha Zootécnica y Sanitaria" class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container text-primary transition-colors">
                                         <span class="material-symbols-outlined text-16px">clinical_notes</span>
                                     </button>
-                                    <button type="button" onclick="editarCerdo('@cerdo.Id')" title="Editar datos del cerdo" class="p-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary transition-colors font-bold">
-                                        <span class="material-symbols-outlined text-16px">edit</span>
-                                    </button>
+                                    @if (RoleService.EsAdmin)
+                                    {
+                                        <button type="button" onclick="editarCerdo('@cerdo.Id')" title="Editar datos del cerdo (Solo Administrador)" class="p-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary transition-colors font-bold">
+                                            <span class="material-symbols-outlined text-16px">edit</span>
+                                        </button>
+                                    }
                                     @if (RoleService.PuedeDarBajaCerdos)
                                     {
                                         <form method="post" asp-page-handler="EliminarCerdo" onsubmit="return confirm('¿Está seguro de dar de baja el cerdo @cerdo.Crotal? Se liberará el cupo en su jaula.')" class="inline">

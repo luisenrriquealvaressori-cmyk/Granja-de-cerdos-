@@ -619,6 +619,7 @@ fun PigManagementScreen(
                                 CerdoCardItem(
                                     cerdo = cerdo,
                                     protocolosVacunales = catalogState.protocolosVacunales,
+                                    puedeEditar = activeProfile.rol.puedeEditarRegistros,
                                     onEditClick = {
                                         editingCerdo = cerdo
                                         showEditDialog = true
@@ -905,6 +906,7 @@ fun PigManagementScreen(
 private fun CerdoCardItem(
     cerdo: CerdoZootecnicoItem,
     protocolosVacunales: List<CatalogProtocoloVacunal> = emptyList(),
+    puedeEditar: Boolean = false,
     onEditClick: () -> Unit,
     onMoveClick: () -> Unit = {},
     onWeighClick: () -> Unit = {},
@@ -1063,8 +1065,10 @@ private fun CerdoCardItem(
                 IconButton(onClick = onMoveClick, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "Mover de Jaula", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
                 }
-                IconButton(onClick = onEditClick, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "Editar", tint = FieldPrimary, modifier = Modifier.size(18.dp))
+                if (puedeEditar) {
+                    IconButton(onClick = onEditClick, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "Editar", tint = FieldPrimary, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
