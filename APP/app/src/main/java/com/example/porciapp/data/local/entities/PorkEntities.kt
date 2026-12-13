@@ -233,7 +233,14 @@ data class CatInsumoEntity(
     val costoUnitarioUsd: Double,
     val siloCodigo: String,
     val categoriaNombre: String = "",
-    val descripcion: String = ""
+    val descripcion: String = "",
+    val calidadAlimento: String = "",
+    val etapaDestino: String = "",
+    val finAlimentacion: String = "",
+    val diaInicioVida: Int = 0,
+    val diaFinVida: Int = 0,
+    val marca: String = "",
+    val proveedorNombre: String = ""
 )
 
 @Entity(tableName = "cat_labores")

@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
         PreferenciaUiEntity::class,
         AsistenciaEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class PorciDatabase : RoomDatabase() {
@@ -207,6 +207,18 @@ abstract class PorciDatabase : RoomDatabase() {
             """.trimIndent())
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE cat_insumos ADD COLUMN calidadAlimento TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cat_insumos ADD COLUMN etapaDestino TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cat_insumos ADD COLUMN finAlimentacion TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cat_insumos ADD COLUMN diaInicioVida INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE cat_insumos ADD COLUMN diaFinVida INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE cat_insumos ADD COLUMN marca TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cat_insumos ADD COLUMN proveedorNombre TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context, scope: CoroutineScope = CoroutineScope(Dispatchers.IO)): PorciDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -216,7 +228,7 @@ abstract class PorciDatabase : RoomDatabase() {
                 )
                     // OJO: la cola Outbox vive aqui. Desde la version 3 todo cambio de esquema debe traer
                     // su Migration; la destruccion solo se tolera para las versiones 1 y 2 (desarrollo).
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
                     .addCallback(DatabaseCallback(scope))
                     .build()

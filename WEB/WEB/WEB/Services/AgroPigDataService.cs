@@ -668,6 +668,8 @@ public partial class AgroPigDataService
                 await EjecutarMigracionSeguraAsync(conn, migracionesCompras[i], $"compras_{i + 1}");
             }
 
+            await EnsureAlimentacionEtapasSchemaAsync(conn);
+
             // 13. Estructura de Galpones y Jaulas: 6 Jaulas por Galpón (5m fondo x 3m ancho = 15m²)
             try
             {
@@ -3316,12 +3318,14 @@ public partial class AgroPigDataService
             SELECT i.id, i.codigo_sku, i.nombre, c.nombre as categoria, 
                    i.unidad_medida, i.stock_actual, i.stock_minimo_seguridad, 
                    i.costo_unitario_promedio_usd, s.nombre as silo_nombre, i.estado_stock,
-                   i.categoria_id, i.silo_deposito_id, COALESCE(i.descripcion, ''), c.codigo
+                   i.categoria_id, i.silo_deposito_id, COALESCE(i.descripcion, ''), c.codigo,
+                   COALESCE(i.calidad_alimento, ''), COALESCE(i.etapa_destino, ''), COALESCE(i.fin_alimentacion, ''),
+                   i.dia_inicio_vida, i.dia_fin_vida, COALESCE(i.marca, ''), COALESCE(i.proveedor_nombre, '')
             FROM insumos_catalogo i
             JOIN categorias_insumos c ON i.categoria_id = c.id
             LEFT JOIN silos_depositos s ON i.silo_deposito_id = s.id
             WHERE i.activo = true {catFilterSql}
-            ORDER BY (i.stock_actual <= i.stock_minimo_seguridad) DESC, i.nombre;", conn))
+            ORDER BY (i.stock_actual <= i.stock_minimo_seguridad) DESC, COALESCE(i.dia_inicio_vida, 9999), i.nombre;", conn))
         await using (var reader = await cmd.ExecuteReaderAsync())
         {
             while (await reader.ReadAsync())
@@ -3341,7 +3345,14 @@ public partial class AgroPigDataService
                     Estado = reader.GetString(9),
                     CategoriaId = reader.GetGuid(10),
                     SiloId = reader.IsDBNull(11) ? null : reader.GetGuid(11),
-                    Descripcion = reader.GetString(12)
+                    Descripcion = reader.GetString(12),
+                    CalidadAlimento = reader.GetString(14),
+                    EtapaDestino = reader.GetString(15),
+                    FinAlimentacion = reader.GetString(16),
+                    DiaInicioVida = reader.IsDBNull(17) ? null : reader.GetInt32(17),
+                    DiaFinVida = reader.IsDBNull(18) ? null : reader.GetInt32(18),
+                    Marca = reader.GetString(19),
+                    ProveedorNombre = reader.GetString(20)
                 };
                 model.Insumos.Add(item);
             }
@@ -3391,11 +3402,14 @@ public partial class AgroPigDataService
             }
         }
 
+        model.LotesActivosEdad = await GetLotesPorEtapaAlimentacionAsync(conn);
+        model.ProveedoresActivos = await GetProveedoresNombresActivosAsync();
+
         return model;
     }
 
     // CRUD: Crear Insumo / Alimento en Catálogo
-    public async Task<bool> CrearInsumoAsync(string sku, string nombre, string categoriaNombre, string unidad, decimal stockMinimo, decimal costoUnitario, string? siloNombre, decimal stockInicial, string? descripcion)
+    public async Task<bool> CrearInsumoAsync(string sku, string nombre, string categoriaNombre, string unidad, decimal stockMinimo, decimal costoUnitario, string? siloNombre, decimal stockInicial, string? descripcion, string? calidadAlimento = null, string? etapaDestino = null, string? finAlimentacion = null, int? diaInicioVida = null, int? diaFinVida = null, string? marca = null, string? proveedorNombre = null)
     {
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -3442,11 +3456,13 @@ public partial class AgroPigDataService
             INSERT INTO insumos_catalogo (
                 id, granja_id, categoria_id, codigo_sku, nombre, unidad_medida, 
                 stock_actual, stock_minimo_seguridad, costo_unitario_promedio_usd, 
-                silo_deposito_id, estado_stock, descripcion, activo
+                silo_deposito_id, estado_stock, descripcion,
+                calidad_alimento, etapa_destino, fin_alimentacion, dia_inicio_vida, dia_fin_vida, marca, proveedor_nombre, activo
             ) VALUES (
                 @id, @granja, @cat, @sku, @nombre, @unidad, 
                 0, @stockMin, @costo, 
-                @silo, @estado, @desc, true
+                @silo, @estado, @desc,
+                @cal, @etapa, @fin, @dIni, @dFin, @marca, @prov, true
             );", conn))
         {
             cmd.Parameters.AddWithValue("id", insumoId);
@@ -3460,6 +3476,13 @@ public partial class AgroPigDataService
             cmd.Parameters.Add(new NpgsqlParameter("silo", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)siloId ?? DBNull.Value });
             cmd.Parameters.AddWithValue("estado", estadoStock);
             cmd.Parameters.AddWithValue("desc", descripcion ?? "");
+            cmd.Parameters.AddWithValue("cal", (calidadAlimento ?? "").Trim());
+            cmd.Parameters.AddWithValue("etapa", (etapaDestino ?? "").Trim());
+            cmd.Parameters.AddWithValue("fin", (finAlimentacion ?? "").Trim());
+            cmd.Parameters.AddWithValue("dIni", diaInicioVida.HasValue && diaInicioVida.Value >= 0 ? (object)diaInicioVida.Value : DBNull.Value);
+            cmd.Parameters.AddWithValue("dFin", diaFinVida.HasValue && diaFinVida.Value >= 0 ? (object)diaFinVida.Value : DBNull.Value);
+            cmd.Parameters.AddWithValue("marca", (marca ?? "").Trim());
+            cmd.Parameters.AddWithValue("prov", (proveedorNombre ?? "").Trim());
             await cmd.ExecuteNonQueryAsync();
         }
 
@@ -3483,7 +3506,7 @@ public partial class AgroPigDataService
     }
 
     // CRUD: Actualizar Insumo
-    public async Task<bool> ActualizarInsumoAsync(Guid id, string nombre, string categoriaNombre, string unidad, decimal stockMinimo, decimal costoUnitario, string? siloNombre, decimal stockActual)
+    public async Task<bool> ActualizarInsumoAsync(Guid id, string nombre, string categoriaNombre, string unidad, decimal stockMinimo, decimal costoUnitario, string? siloNombre, decimal stockActual, string? calidadAlimento = null, string? etapaDestino = null, string? finAlimentacion = null, int? diaInicioVida = null, int? diaFinVida = null, string? marca = null, string? proveedorNombre = null)
     {
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -3508,9 +3531,17 @@ public partial class AgroPigDataService
                 stock_minimo_seguridad = @stockMin,
                 costo_unitario_promedio_usd = @costo,
                 silo_deposito_id = @silo,
-                estado_stock = @estado
+                estado_stock = @estado,
+                calidad_alimento = COALESCE(@cal, calidad_alimento),
+                etapa_destino = COALESCE(@etapa, etapa_destino),
+                fin_alimentacion = COALESCE(@fin, fin_alimentacion),
+                dia_inicio_vida = CASE WHEN @hasDias THEN @dIni ELSE dia_inicio_vida END,
+                dia_fin_vida = CASE WHEN @hasDias THEN @dFin ELSE dia_fin_vida END,
+                marca = COALESCE(@marca, marca),
+                proveedor_nombre = COALESCE(@prov, proveedor_nombre)
             WHERE id = @id;", conn))
         {
+            bool hasDias = diaInicioVida.HasValue || diaFinVida.HasValue;
             cmd.Parameters.AddWithValue("id", id);
             cmd.Parameters.AddWithValue("nom", nombre);
             cmd.Parameters.AddWithValue("unidad", unidad);
@@ -3519,6 +3550,14 @@ public partial class AgroPigDataService
             cmd.Parameters.AddWithValue("costo", costoUnitario);
             cmd.Parameters.Add(new NpgsqlParameter("silo", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)siloId ?? DBNull.Value });
             cmd.Parameters.AddWithValue("estado", estadoStock);
+            cmd.Parameters.AddWithValue("cal", calidadAlimento == null ? (object)DBNull.Value : calidadAlimento.Trim());
+            cmd.Parameters.AddWithValue("etapa", etapaDestino == null ? (object)DBNull.Value : etapaDestino.Trim());
+            cmd.Parameters.AddWithValue("fin", finAlimentacion == null ? (object)DBNull.Value : finAlimentacion.Trim());
+            cmd.Parameters.AddWithValue("hasDias", hasDias);
+            cmd.Parameters.AddWithValue("dIni", diaInicioVida.HasValue && diaInicioVida.Value >= 0 ? (object)diaInicioVida.Value : DBNull.Value);
+            cmd.Parameters.AddWithValue("dFin", diaFinVida.HasValue && diaFinVida.Value >= 0 ? (object)diaFinVida.Value : DBNull.Value);
+            cmd.Parameters.AddWithValue("marca", marca == null ? (object)DBNull.Value : marca.Trim());
+            cmd.Parameters.AddWithValue("prov", proveedorNombre == null ? (object)DBNull.Value : proveedorNombre.Trim());
             await cmd.ExecuteNonQueryAsync();
         }
 
@@ -6119,19 +6158,24 @@ public partial class AgroPigDataService
             await using var cmdInsDet = new NpgsqlCommand(@"
                 SELECT i.id::text, i.codigo_sku, i.nombre, c.codigo, i.unidad_medida,
                        i.stock_actual, i.stock_minimo_seguridad, i.costo_unitario_promedio_usd, COALESCE(s.codigo, ''),
-                       c.nombre, COALESCE(i.descripcion, '')
+                       c.nombre, COALESCE(i.descripcion, ''),
+                       COALESCE(i.calidad_alimento, ''), COALESCE(i.etapa_destino, ''), COALESCE(i.fin_alimentacion, ''),
+                       COALESCE(i.dia_inicio_vida, 0), COALESCE(i.dia_fin_vida, 0),
+                       COALESCE(i.marca, ''), COALESCE(i.proveedor_nombre, '')
                 FROM insumos_catalogo i
                 JOIN categorias_insumos c ON c.id = i.categoria_id
                 LEFT JOIN silos_depositos s ON s.id = i.silo_deposito_id
                 WHERE i.activo = TRUE
-                ORDER BY c.codigo, i.nombre;", conn);
+                ORDER BY c.codigo, COALESCE(i.dia_inicio_vida, 9999), i.nombre;", conn);
             await using var rDet = await cmdInsDet.ExecuteReaderAsync();
             while (await rDet.ReadAsync())
             {
                 cat.InsumosDetalle.Add(new CatalogoInsumoDetalleDto(
                     rDet.GetString(0), rDet.GetString(1), rDet.GetString(2), rDet.GetString(3), rDet.GetString(4),
                     rDet.GetDecimal(5), rDet.GetDecimal(6), esAdmin ? rDet.GetDecimal(7) : 0m, rDet.GetString(8),
-                    rDet.GetString(9), rDet.GetString(10)));
+                    rDet.GetString(9), rDet.GetString(10),
+                    rDet.GetString(11), rDet.GetString(12), rDet.GetString(13),
+                    rDet.GetInt32(14), rDet.GetInt32(15), rDet.GetString(16), rDet.GetString(17)));
             }
         }
         catch { /* Resiliente */ }
@@ -6151,7 +6195,14 @@ public partial class AgroPigDataService
 
         await using (var cmd = new NpgsqlCommand(@"
             SELECT l.codigo_lote, COALESCE(g.nombre, ''), l.etapa_zootecnica, l.cantidad_actual_cabezas,
-                   COALESCE(l.fin_productivo, 'engorde')
+                   COALESCE(l.fin_productivo, 'engorde'),
+                   COALESCE(
+                       (SELECT ROUND(AVG(GREATEST(0, CURRENT_DATE - ci.fecha_nacimiento)))::int
+                        FROM cerdos_individuales ci
+                        WHERE ci.lote_id = l.id AND ci.activo = TRUE),
+                       GREATEST(0, (CURRENT_DATE - l.fecha_inicio)::int),
+                       0
+                   )
             FROM lotes_produccion l
             LEFT JOIN galpones_naves g ON g.id = l.galpon_id
             WHERE l.estado = 'activo'
@@ -6159,7 +6210,7 @@ public partial class AgroPigDataService
         await using (var r = await cmd.ExecuteReaderAsync())
         {
             while (await r.ReadAsync())
-                cat.Lotes.Add(new MovilLote(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetString(4)));
+                cat.Lotes.Add(new MovilLote(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetString(4), r.GetInt32(5)));
         }
 
         // Galpones y Naves reales
@@ -10376,6 +10427,8 @@ public class InventarioPageViewModel
     public List<KardexMovimientoItem> Movimientos { get; set; } = new();
     public List<CategoriaSelectorItem> CategoriasDisponibles { get; set; } = new();
     public List<SiloSelectorItem> SilosDisponibles { get; set; } = new();
+    public List<LoteEdadAlimentacionItem> LotesActivosEdad { get; set; } = new();
+    public List<string> ProveedoresActivos { get; set; } = new();
 }
 
 public class CategoriaSelectorItem
@@ -10408,6 +10461,13 @@ public class InsumoDbItem
     public Guid? SiloId { get; set; }
     public string Estado { get; set; } = "";
     public string Descripcion { get; set; } = "";
+    public string CalidadAlimento { get; set; } = "";
+    public string EtapaDestino { get; set; } = "";
+    public string FinAlimentacion { get; set; } = "";
+    public int? DiaInicioVida { get; set; }
+    public int? DiaFinVida { get; set; }
+    public string Marca { get; set; } = "";
+    public string ProveedorNombre { get; set; } = "";
     public decimal ValorTotal => Math.Round(StockActual * CostoUnitario, 2);
     public bool EsCritico => StockActual <= StockMinimo || Estado == "reabastecer_urgente";
 }
@@ -11030,7 +11090,7 @@ public record SyncRechazo(string Id, string Entidad, string Motivo);
 public record MovilCerda(string Caravana, string Estado, string Jaula, string Galpon, int Paridad);
 public record MovilVerraco(string Codigo, string Nombre);
 public record MovilInsumo(string Nombre, string Unidad, decimal Stock);
-public record MovilLote(string Codigo, string Galpon, string Etapa, int Animales, string FinProductivo = "engorde");
+public record MovilLote(string Codigo, string Galpon, string Etapa, int Animales, string FinProductivo = "engorde", int EdadPromedioDias = 0);
 public record MovilTarea(string Id, string Titulo, string Descripcion, string Prioridad, string TipoActividad, string Estado, string FechaProgramada, string HoraProgramada, string Galpon, string Lote, string AsignadoA, bool EsRecurrente = false, string Frecuencia = "unica", string RutinaId = "", string AsignadoARol = "");
 public record MovilNotificacion(string Id, string Titulo, string Mensaje, string Tipo, string Severidad, long FechaHora, bool Leida);
 public record MovilSilo(string Codigo, string Nombre, decimal CapacidadKg, decimal NivelActualKg, decimal PctOcupacion, string Insumo, int DiasAutonomia);
@@ -11038,7 +11098,7 @@ public record MovilSilo(string Codigo, string Nombre, decimal CapacidadKg, decim
 public record CatalogoGalponMovilDto(string Codigo, string Nombre, string TipoSistema, int Capacidad, decimal TemperaturaC, decimal HumedadPct);
 public record CatalogoJaulaMovilDto(string Codigo, string Nombre, string GalponCodigo, string GalponNombre, string EtapaZootecnica, int CapacidadMaxima, int OcupacionActual);
 public record CatalogoCerdoMovilDto(string Id, string Crotal, string Rfid, string Sexo, long FechaNacimientoMs, decimal PesoKg, string Etapa, string Jaula, string Galpon, string Raza, string EstatusSanitario, string Observaciones);
-public record CatalogoInsumoDetalleDto(string Id, string Sku, string Nombre, string CategoriaCodigo, string UnidadMedida, decimal StockActual, decimal StockMinimo, decimal CostoUnitarioUsd, string SiloCodigo, string CategoriaNombre = "", string Descripcion = "");
+public record CatalogoInsumoDetalleDto(string Id, string Sku, string Nombre, string CategoriaCodigo, string UnidadMedida, decimal StockActual, decimal StockMinimo, decimal CostoUnitarioUsd, string SiloCodigo, string CategoriaNombre = "", string Descripcion = "", string CalidadAlimento = "", string EtapaDestino = "", string FinAlimentacion = "", int DiaInicioVida = 0, int DiaFinVida = 0, string Marca = "", string ProveedorNombre = "");
 public record CatalogoCategoriaInsumoMovilDto(string Codigo, string Nombre, string Descripcion);
 public record MovilRutinaRecurrenteDto(string Id, string Titulo, string Descripcion, string TipoActividad, string Prioridad, string Frecuencia, string DiasSemanaCsv, int IntervaloDias, int DiaMes, string HoraProgramada, string Galpon, string Lote, string AsignadoA, string AsignadoARol, string FechaInicio, string FechaFin, bool Activa);
 public record CatalogoLaborMovilDto(string Codigo, string Nombre, string TipoRegistro, string Categoria, string EtapaSugerida, string GalponSugerido, string DuracionSugerida, decimal TarifaReferenciaNio, string CentroCostoCodigo, string RolSugerido, bool RequiereInsumo);

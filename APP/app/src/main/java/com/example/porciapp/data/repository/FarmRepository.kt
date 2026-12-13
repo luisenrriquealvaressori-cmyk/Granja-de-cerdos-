@@ -850,7 +850,13 @@ class FarmRepository(private val context: Context) {
                 CatJaulaEntity(it.codigo, it.nombre, it.galponCodigo, it.galponNombre, it.etapaZootecnica, it.capacidadMaxima, it.ocupacionActual)
             }
             val insumoEntities = cat.insumosDetalle.map {
-                CatInsumoEntity(it.sku, it.id, it.nombre, it.categoriaCodigo, it.unidadMedida, it.stockActual, it.stockMinimo, it.costoUnitarioUsd, it.siloCodigo, it.categoriaNombre, it.descripcion)
+                CatInsumoEntity(
+                    it.sku, it.id, it.nombre, it.categoriaCodigo, it.unidadMedida,
+                    it.stockActual, it.stockMinimo, it.costoUnitarioUsd, it.siloCodigo,
+                    it.categoriaNombre, it.descripcion,
+                    it.calidadAlimento.orEmpty(), it.etapaDestino.orEmpty(), it.finAlimentacion.orEmpty(),
+                    it.diaInicioVida, it.diaFinVida, it.marca.orEmpty(), it.proveedorNombre.orEmpty()
+                )
             }
             val laborEntities = cat.labores.map {
                 CatLaborEntity(it.codigo, it.nombre, it.tipoRegistro, it.categoria, it.etapaSugerida, it.galponSugerido, it.duracionSugerida, it.tarifaReferenciaNio, it.centroCostoCodigo, it.rolSugerido, it.requiereInsumo)

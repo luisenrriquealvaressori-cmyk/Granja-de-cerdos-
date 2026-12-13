@@ -42,7 +42,14 @@ public class InventarioModel : PageModel
         [FromForm] decimal costoUnitario,
         [FromForm] string? silo,
         [FromForm] decimal stockInicial,
-        [FromForm] string? descripcion)
+        [FromForm] string? descripcion,
+        [FromForm] string? calidadAlimento = null,
+        [FromForm] string? etapaDestino = null,
+        [FromForm] string? finAlimentacion = null,
+        [FromForm] int? diaInicioVida = null,
+        [FromForm] int? diaFinVida = null,
+        [FromForm] string? marca = null,
+        [FromForm] string? proveedorNombre = null)
     {
         if (string.IsNullOrWhiteSpace(sku) || string.IsNullOrWhiteSpace(nombre))
         {
@@ -57,7 +64,8 @@ public class InventarioModel : PageModel
         }
 
         var success = await _dataService.CrearInsumoAsync(
-            sku, nombre, categoria, unidad, stockMinimo, costoUnitario, silo, stockInicial, descripcion);
+            sku, nombre, categoria, unidad, stockMinimo, costoUnitario, silo, stockInicial, descripcion,
+            calidadAlimento, etapaDestino, finAlimentacion, diaInicioVida, diaFinVida, marca, proveedorNombre);
 
         if (success)
         {
@@ -81,7 +89,14 @@ public class InventarioModel : PageModel
         [FromForm] decimal stockMinimo,
         [FromForm] decimal costoUnitario,
         [FromForm] string? silo,
-        [FromForm] decimal stockActual)
+        [FromForm] decimal stockActual,
+        [FromForm] string? calidadAlimento = null,
+        [FromForm] string? etapaDestino = null,
+        [FromForm] string? finAlimentacion = null,
+        [FromForm] int? diaInicioVida = null,
+        [FromForm] int? diaFinVida = null,
+        [FromForm] string? marca = null,
+        [FromForm] string? proveedorNombre = null)
     {
         if (id == Guid.Empty || string.IsNullOrWhiteSpace(nombre))
         {
@@ -90,7 +105,8 @@ public class InventarioModel : PageModel
         }
 
         var success = await _dataService.ActualizarInsumoAsync(
-            id, nombre, categoria, unidad, stockMinimo, costoUnitario, silo, stockActual);
+            id, nombre, categoria, unidad, stockMinimo, costoUnitario, silo, stockActual,
+            calidadAlimento, etapaDestino, finAlimentacion, diaInicioVida, diaFinVida, marca, proveedorNombre);
 
         if (success)
         {

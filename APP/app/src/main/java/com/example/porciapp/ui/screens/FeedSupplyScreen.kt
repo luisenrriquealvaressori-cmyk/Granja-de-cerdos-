@@ -49,8 +49,40 @@ private data class FeedOptionItem(
     val meta: String,
     val siloCodigo: String,
     val categoria: String,
-    val costoUsd: Double
-)
+    val costoUsd: Double,
+    val calidad: String = "",
+    val etapaDestino: String = "",
+    val finAlimentacion: String = "",
+    val diaInicioVida: Int = 0,
+    val diaFinVida: Int = 0,
+    val marca: String = "",
+    val proveedorNombre: String = ""
+) {
+    fun rangoDiasTexto(): String = when {
+        diaInicioVida <= 0 && diaFinVida <= 0 -> ""
+        diaFinVida >= 900 -> "Día $diaInicioVida+ post-nac."
+        diaFinVida > 0 -> "Día $diaInicioVida al $diaFinVida"
+        else -> "Desde Día $diaInicioVida"
+    }
+
+    fun matchesLot(lot: BarnLot?): Boolean {
+        if (lot == null) return false
+        val finLot = lot.finProductivo.lowercase()
+        val finAlim = finAlimentacion.lowercase()
+        val finOk = when {
+            finAlim.isBlank() || finAlim == "engorde_y_reproduccion" || finAlim == "general" -> true
+            finLot == "reproduccion" -> finAlim == "reproduccion"
+            else -> finAlim == "engorde"
+        }
+        if (!finOk) return false
+        if (lot.edadPromedioDias > 0 && diaFinVida > 0 && lot.edadPromedioDias in diaInicioVida..diaFinVida) {
+            return true
+        }
+        val etapaLot = lot.etapa.lowercase()
+        return etapaDestino.isNotBlank() && etapaLot.isNotBlank() &&
+            (etapaDestino.lowercase().contains(etapaLot) || etapaLot.contains(etapaDestino.lowercase().take(6)))
+    }
+}
 
 private data class MixDraftRow(
     val uid: String = UUID.randomUUID().toString(),
@@ -136,7 +168,9 @@ fun FeedSupplyScreen(
                 galponNombre = l.galpon.ifBlank { "Galpón General" },
                 loteNombre = l.codigo,
                 etapa = l.etapa.ifBlank { "Engorde" },
-                animalesCount = if (l.animales > 0) l.animales else 0
+                animalesCount = if (l.animales > 0) l.animales else 0,
+                finProductivo = l.finProductivo.ifBlank { "engorde" },
+                edadPromedioDias = l.edadPromedioDias
             )
         }
     }
@@ -178,7 +212,14 @@ fun FeedSupplyScreen(
                     meta = "${it.stockActual.roundToInt()} ${it.unidadMedida.ifBlank { "Kg" }} disp.",
                     siloCodigo = it.siloCodigo,
                     categoria = it.categoriaNombre.ifBlank { it.categoriaCodigo },
-                    costoUsd = it.costoUnitarioUsd
+                    costoUsd = it.costoUnitarioUsd,
+                    calidad = it.calidadAlimento,
+                    etapaDestino = it.etapaDestino,
+                    finAlimentacion = it.finAlimentacion,
+                    diaInicioVida = it.diaInicioVida,
+                    diaFinVida = it.diaFinVida,
+                    marca = it.marca,
+                    proveedorNombre = it.proveedorNombre
                 )
             }
             fromCatDet.isNotEmpty() -> fromCatDet.map {
@@ -188,7 +229,14 @@ fun FeedSupplyScreen(
                     meta = "${it.stockActual.roundToInt()} ${it.unidadMedida.ifBlank { "Kg" }} disp.",
                     siloCodigo = it.siloCodigo,
                     categoria = it.categoriaNombre.ifBlank { it.categoriaCodigo },
-                    costoUsd = it.costoUnitarioUsd
+                    costoUsd = it.costoUnitarioUsd,
+                    calidad = it.calidadAlimento.orEmpty(),
+                    etapaDestino = it.etapaDestino.orEmpty(),
+                    finAlimentacion = it.finAlimentacion.orEmpty(),
+                    diaInicioVida = it.diaInicioVida,
+                    diaFinVida = it.diaFinVida,
+                    marca = it.marca.orEmpty(),
+                    proveedorNombre = it.proveedorNombre.orEmpty()
                 )
             }
             else -> catalogState.alimentos.map {
@@ -208,19 +256,24 @@ fun FeedSupplyScreen(
         mutableStateOf(availableFeeds.firstOrNull()?.nombre.orEmpty())
     }
 
-    // Auto-sugerir alimento según la etapa del lote seleccionado si coincide
-    LaunchedEffect(currentLot?.etapa, availableFeeds) {
-        val etapaLower = currentLot?.etapa?.lowercase().orEmpty()
-        if (etapaLower.isBlank()) return@LaunchedEffect
-        val match = availableFeeds.firstOrNull { item ->
-            val n = item.nombre.lowercase()
-            (etapaLower.contains("precebo") && (n.contains("precebo") || n.contains("iniciador"))) ||
-            (etapaLower.contains("crecimiento") && (n.contains("crecimiento") || n.contains("levante"))) ||
-            (etapaLower.contains("engorde") && (n.contains("engorde") || n.contains("acabado"))) ||
-            ((etapaLower.contains("maternidad") || etapaLower.contains("gestac")) && (n.contains("lactancia") || n.contains("gestac")))
+    val recommendedFeed = remember(currentLot, availableFeeds) {
+        if (currentLot == null) return@remember null
+        availableFeeds.firstOrNull { it.matchesLot(currentLot) } ?: run {
+            val etapaLower = currentLot.etapa.lowercase()
+            availableFeeds.firstOrNull { item ->
+                val n = item.nombre.lowercase()
+                (etapaLower.contains("precebo") && (n.contains("precebo") || n.contains("pre inicio") || n.contains("iniciador"))) ||
+                    (etapaLower.contains("crecimiento") && (n.contains("crecimiento") || n.contains("inicio") || n.contains("desarrollo"))) ||
+                    (etapaLower.contains("engorde") && (n.contains("engorde") || n.contains("finalizador") || n.contains("desarrollo"))) ||
+                    ((etapaLower.contains("maternidad") || etapaLower.contains("gestac")) && (n.contains("lact") || n.contains("gestac")))
+            }
         }
-        if (match != null) {
-            selectedFeedName = match.nombre
+    }
+
+    // Auto-sugerir alimento según etapa y días de vida del lote seleccionado
+    LaunchedEffect(recommendedFeed?.nombre) {
+        if (recommendedFeed != null) {
+            selectedFeedName = recommendedFeed.nombre
         }
     }
 
@@ -738,10 +791,12 @@ fun FeedSupplyScreen(
                                 }
                             }
                         }
+                        val lotAgeMeta = if (currentLot.edadPromedioDias > 0) " • ${currentLot.edadPromedioDias} días de vida" else ""
+                        val finLabel = if (currentLot.finProductivo.equals("reproduccion", true)) "Cría / Reprod." else "Engorde"
                         DatabaseSelectorField(
                             label = "GALPÓN / LOTE DESTINO *",
                             selectedTitle = "${currentLot.galponNombre} • ${currentLot.loteNombre}",
-                            selectedSubtitle = "${currentLot.etapa} • ${currentLot.animalesCount} animales en nave",
+                            selectedSubtitle = "${currentLot.etapa}$lotAgeMeta • ${currentLot.animalesCount} cerdos ($finLabel)",
                             selectedBadge = currentLot.etapa,
                             leadingIcon = Icons.Default.Store,
                             onClick = { showLotSheet = true }
@@ -820,15 +875,79 @@ fun FeedSupplyScreen(
                     }
 
                     if (!isMixMode) {
+                        if (recommendedFeed != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = FieldPrimaryContainer.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, FieldPrimary.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "DIETA RECOMENDADA PARA ESTE LOTE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = FieldPrimary
+                                        )
+                                        Text(
+                                            text = recommendedFeed.nombre,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = FieldOnSurface
+                                        )
+                                        val recDetalles = listOfNotNull(
+                                            recommendedFeed.calidad.takeIf { it.isNotBlank() },
+                                            recommendedFeed.etapaDestino.takeIf { it.isNotBlank() },
+                                            recommendedFeed.rangoDiasTexto().takeIf { it.isNotBlank() },
+                                            recommendedFeed.proveedorNombre.takeIf { it.isNotBlank() }
+                                        ).joinToString(" • ")
+                                        if (recDetalles.isNotBlank()) {
+                                            Text(
+                                                text = recDetalles,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = FieldOnSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (!selectedFeedName.equals(recommendedFeed.nombre, ignoreCase = true)) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        FilledTonalButton(
+                                            onClick = { selectedFeedName = recommendedFeed.nombre },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(32.dp)
+                                        ) {
+                                            Text("Usar", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val subParts = listOfNotNull(
+                            selectedFeedItem?.calidad?.takeIf { it.isNotBlank() },
+                            selectedFeedItem?.etapaDestino?.takeIf { it.isNotBlank() },
+                            selectedFeedItem?.rangoDiasTexto()?.takeIf { it.isNotBlank() },
+                            selectedFeedItem?.meta?.takeIf { it.isNotBlank() },
+                            listOfNotNull(
+                                selectedFeedItem?.marca?.takeIf { it.isNotBlank() },
+                                selectedFeedItem?.proveedorNombre?.takeIf { it.isNotBlank() }
+                            ).joinToString(" / ").takeIf { it.isNotBlank() },
+                            selectedFeedItem?.siloCodigo?.takeIf { it.isNotBlank() }?.let { "Silo: $it" }
+                        ).joinToString(" • ")
+
                         DatabaseSelectorField(
-                            label = "CONCENTRADO / PREINICIADOR *",
+                            label = "ALIMENTO POR ETAPA *",
                             selectedTitle = selectedFeedItem?.nombre ?: "",
-                            selectedSubtitle = listOfNotNull(
-                                selectedFeedItem?.meta?.takeIf { it.isNotBlank() },
-                                selectedFeedItem?.siloCodigo?.takeIf { it.isNotBlank() }?.let { "Silo: $it" }
-                            ).joinToString(" • "),
-                            selectedBadge = selectedFeedItem?.categoria.orEmpty(),
-                            placeholder = "Seleccionar alimento de catálogo...",
+                            selectedSubtitle = subParts,
+                            selectedBadge = selectedFeedItem?.calidad?.ifBlank { selectedFeedItem.categoria } ?: "",
+                            placeholder = "Elegir alimento...",
                             leadingIcon = Icons.Default.Inventory2,
                             enabled = availableFeeds.isNotEmpty(),
                             onClick = {
@@ -1503,22 +1622,40 @@ fun FeedSupplyScreen(
 
     if (showFeedSheet) {
         val feedItems = availableFeeds.map { f ->
+            val catSheet = when {
+                f.matchesLot(currentLot) -> "Recomendado"
+                f.finAlimentacion.equals("reproduccion", true) -> "Reproducción"
+                f.finAlimentacion.equals("engorde", true) -> "Engorde"
+                f.finAlimentacion.equals("engorde_y_reproduccion", true) -> "Engorde y Cría"
+                else -> f.categoria
+            }
+            val subSheet = listOfNotNull(
+                f.calidad.takeIf { it.isNotBlank() },
+                f.etapaDestino.takeIf { it.isNotBlank() },
+                f.rangoDiasTexto().takeIf { it.isNotBlank() },
+                f.meta.takeIf { it.isNotBlank() },
+                listOfNotNull(
+                    f.marca.takeIf { it.isNotBlank() },
+                    f.proveedorNombre.takeIf { it.isNotBlank() }
+                ).joinToString(" · ").takeIf { it.isNotBlank() },
+                f.siloCodigo.takeIf { it.isNotBlank() }?.let { "Silo: $it" }
+            ).joinToString(" • ")
             CatalogChoiceItem(
                 id = f.nombre,
                 title = f.nombre,
-                subtitle = listOfNotNull(f.meta, f.siloCodigo.takeIf { it.isNotBlank() }?.let { "Silo: $it" }).joinToString(" • "),
-                badge = f.categoria,
-                category = f.categoria
+                subtitle = subSheet,
+                badge = f.calidad.ifBlank { f.categoria },
+                category = catSheet
             )
         }
         val currentSelectedFeed = editingMixRowIndex?.let { idx -> mixRows.getOrNull(idx)?.feedName } ?: selectedFeedName
         SearchableCatalogBottomSheet(
-            title = "Seleccionar Alimento (ALIM / PRE)",
-            subtitle = "Catálogo maestro de alimentos e inventario en bodega",
+            title = "Elegir Alimento por Etapa",
+            subtitle = if (currentLot != null) "Lote ${currentLot.loteNombre} (${currentLot.etapa}${if (currentLot.edadPromedioDias > 0) " · ${currentLot.edadPromedioDias} días" else ""})" else "Alimentos disponibles",
             items = feedItems,
             selectedId = currentSelectedFeed,
-            categories = availableFeeds.map { it.categoria }.distinct(),
-            emptyMessage = "No hay alimentos registrados en el catálogo.",
+            categories = feedItems.map { it.category }.filter { it.isNotBlank() }.distinct(),
+            emptyMessage = "No hay alimentos disponibles. Toca Actualizar en Inicio.",
             onSelect = { item ->
                 val targetIdx = editingMixRowIndex
                 if (targetIdx != null) {

@@ -122,7 +122,9 @@ data class BarnLot(
     val galponNombre: String,
     val loteNombre: String,
     val animalesCount: Int,
-    val etapa: String
+    val etapa: String,
+    val finProductivo: String = "engorde",
+    val edadPromedioDias: Int = 0
 )
 
 data class FeedType(

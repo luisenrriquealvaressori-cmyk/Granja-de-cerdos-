@@ -113,6 +113,11 @@
             <span class="material-symbols-outlined text-[16px]">inventory_2</span>
             <span>Stock de Insumos &amp; Silos (@Model.Data.Insumos.Count)</span>
         </button>
+        <button type="button" id="btn-tab-etapas" onclick="cambiarTabInv('etapas')"
+                class="tab-inv-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 border-transparent text-on-surface-variant hover:text-on-surface flex items-center gap-1.5 whitespace-nowrap">
+            <span class="material-symbols-outlined text-[16px]">restaurant</span>
+            <span>Alimentación por Etapas &amp; Edad</span>
+        </button>
         <button type="button" id="btn-tab-kardex" onclick="cambiarTabInv('kardex')"
                 class="tab-inv-btn px-4 py-2 rounded-t-xl text-xs font-bold border-b-2 border-transparent text-on-surface-variant hover:text-on-surface flex items-center gap-1.5 whitespace-nowrap">
             <span class="material-symbols-outlined text-[16px]">swap_horiz</span>
@@ -206,10 +211,35 @@
                             var isAlert = item.EsCritico;
                             <tr class="hover:bg-surface-container-low/50 transition-colors fila-inventario"
                                 data-cat="@item.CategoriaCodigo.ToUpperInvariant()"
-                                data-search="@($"{item.Sku} {item.Nombre} {item.Categoria} {item.Ubicacion}".ToLowerInvariant())">
+                                data-search="@($"{item.Sku} {item.Nombre} {item.Categoria} {item.Ubicacion} {item.CalidadAlimento} {item.EtapaDestino} {item.Marca} {item.ProveedorNombre}".ToLowerInvariant())">
                                 <td class="py-3 px-4">
                                     <div class="font-bold text-on-surface">@item.Nombre</div>
                                     <div class="text-[10px] font-mono text-outline">@item.Sku</div>
+                                    @if (!string.IsNullOrWhiteSpace(item.EtapaDestino) || !string.IsNullOrWhiteSpace(item.CalidadAlimento) || item.DiaInicioVida.HasValue)
+                                    {
+                                        <div class="flex flex-wrap gap-1 mt-1">
+                                            @if (!string.IsNullOrWhiteSpace(item.CalidadAlimento))
+                                            {
+                                                <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">@item.CalidadAlimento</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.EtapaDestino))
+                                            {
+                                                <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200 text-[10px] font-semibold">@item.EtapaDestino</span>
+                                            }
+                                            @if (item.DiaInicioVida.HasValue && item.DiaFinVida.HasValue && item.DiaFinVida.Value > 0)
+                                            {
+                                                <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200 text-[10px] font-semibold">
+                                                    @(item.DiaFinVida.Value >= 900 ? $"Día {item.DiaInicioVida.Value}+" : $"Día {item.DiaInicioVida.Value} al {item.DiaFinVida.Value}")
+                                                </span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.Marca) || !string.IsNullOrWhiteSpace(item.ProveedorNombre))
+                                            {
+                                                <span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant text-[10px] font-medium">
+                                                    @string.Join(" · ", new[] { item.Marca, item.ProveedorNombre }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                                                </span>
+                                            }
+                                        </div>
+                                    }
                                 </td>
                                 <td class="py-3 px-3">
                                     <span class="px-2 py-0.5 rounded-md bg-surface-container text-on-surface-variant text-[11px] font-medium">
@@ -265,7 +295,23 @@
                                         @if (RoleService.PuedeEditarInsumos)
                                         {
                                             <button type="button"
-                                                    onclick="abrirModalEditarInsumo('@item.Id', '@item.Sku', '@item.Nombre', '@item.Categoria', '@item.Unidad', '@item.StockMinimo', '@item.CostoUnitario', '@item.Ubicacion', '@item.StockActual')"
+                                                    onclick="abrirModalEditarInsumoBtn(this)"
+                                                    data-id="@item.Id"
+                                                    data-sku="@item.Sku"
+                                                    data-nombre="@item.Nombre"
+                                                    data-cat="@item.Categoria"
+                                                    data-unidad="@item.Unidad"
+                                                    data-min="@item.StockMinimo.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                    data-costo="@item.CostoUnitario.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                    data-ubic="@item.Ubicacion"
+                                                    data-stock="@item.StockActual.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                    data-calidad="@item.CalidadAlimento"
+                                                    data-etapa="@item.EtapaDestino"
+                                                    data-fin="@item.FinAlimentacion"
+                                                    data-dini="@(item.DiaInicioVida?.ToString() ?? "")"
+                                                    data-dfin="@(item.DiaFinVida?.ToString() ?? "")"
+                                                    data-marca="@item.Marca"
+                                                    data-prov="@item.ProveedorNombre"
                                                     class="p-1 rounded-lg text-primary hover:bg-primary-fixed transition" title="Editar">
                                                 <span class="material-symbols-outlined text-[16px]">edit</span>
                                             </button>
@@ -285,6 +331,228 @@
                         }
                     </tbody>
                 </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 1B: ALIMENTACIÓN POR ETAPAS, CALIDAD & DÍAS DE VIDA -->
+    <div id="tab-etapas" class="tab-inv-panel hidden space-y-5">
+        @{
+            var alimentosEtapas = Model.Data.Insumos
+                .Where(i => i.CategoriaCodigo.ToUpperInvariant() is "ALIM" or "PRE" or "CONC" or "SUPL"
+                    || !string.IsNullOrWhiteSpace(i.EtapaDestino)
+                    || i.Categoria.Contains("Alimento", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(i => i.DiaInicioVida ?? 9999)
+                .ThenBy(i => i.Nombre)
+                .ToList();
+            var alimentosEngorde = alimentosEtapas
+                .Where(i => i.FinAlimentacion is "engorde" or "engorde_y_reproduccion" || string.IsNullOrWhiteSpace(i.FinAlimentacion))
+                .ToList();
+            var alimentosRepro = alimentosEtapas
+                .Where(i => i.FinAlimentacion is "reproduccion" or "engorde_y_reproduccion")
+                .ToList();
+        }
+
+        <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+                <h2 class="text-sm font-bold font-headline text-on-surface flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-[20px]">restaurant_menu</span>
+                    <span>Plan de Dieta por Etapas y Edad Post-Nacimiento</span>
+                </h2>
+                <p class="text-xs text-on-surface-variant mt-0.5">
+                    Cruza automáticamente la calidad del alimento, el rango de días desde el nacimiento (beneficio nutricional) y los lotes activos que deben consumirlo hoy.
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                <button type="button" onclick="filtrarEtapasFin('ALL', this)" class="fin-etapa-chip px-3 py-1.5 rounded-full font-bold bg-primary text-on-primary">Todas (@alimentosEtapas.Count)</button>
+                <button type="button" onclick="filtrarEtapasFin('engorde', this)" class="fin-etapa-chip px-3 py-1.5 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Engorde (@alimentosEngorde.Count)</button>
+                <button type="button" onclick="filtrarEtapasFin('reproduccion', this)" class="fin-etapa-chip px-3 py-1.5 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Reproducción (@alimentosRepro.Count)</button>
+            </div>
+        </div>
+
+        <div class="etapa-grupo space-y-3" data-grupo="engorde">
+            <div class="flex items-center justify-between">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px]">trending_up</span>
+                    <span>Programa Engorde de Cerdos (Día 5 al Día 154 · Semana 22)</span>
+                </h3>
+                <span class="text-[11px] text-outline">@alimentosEngorde.Count fórmula(s)</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                @foreach (var item in alimentosEngorde)
+                {
+                    var lotesMatch = Model.Data.LotesActivosEdad.Where(l =>
+                        !l.FinProductivo.Equals("reproduccion", StringComparison.OrdinalIgnoreCase) &&
+                        ((item.DiaInicioVida.HasValue && item.DiaFinVida.HasValue && item.DiaFinVida.Value > 0 &&
+                          l.EdadPromedioDias >= item.DiaInicioVida.Value && l.EdadPromedioDias <= item.DiaFinVida.Value) ||
+                         (!string.IsNullOrWhiteSpace(item.EtapaDestino) &&
+                          item.EtapaDestino.Contains(l.Etapa, StringComparison.OrdinalIgnoreCase)))).ToList();
+                    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-3">
+                        <div class="space-y-2">
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <div class="font-bold text-sm text-on-surface">@item.Nombre</div>
+                                    <div class="text-[10px] font-mono text-outline">@item.Sku · @string.Join(" / ", new[] { item.Marca, item.ProveedorNombre }.Where(x => !string.IsNullOrWhiteSpace(x)))</div>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(item.CalidadAlimento))
+                                {
+                                    <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold shrink-0">@item.CalidadAlimento</span>
+                                }
+                            </div>
+                            <div class="flex flex-wrap gap-1.5 text-[11px]">
+                                <span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200 font-semibold">
+                                    @(string.IsNullOrWhiteSpace(item.EtapaDestino) ? "Etapa general" : item.EtapaDestino)
+                                </span>
+                                @if (item.DiaInicioVida.HasValue && item.DiaFinVida.HasValue && item.DiaFinVida.Value > 0)
+                                {
+                                    <span class="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-900 border border-sky-200 font-bold">
+                                        @(item.DiaFinVida.Value >= 900 ? $"Desde Día {item.DiaInicioVida.Value}+ post-nacimiento" : $"Día {item.DiaInicioVida.Value} al {item.DiaFinVida.Value} post-nacimiento")
+                                    </span>
+                                }
+                            </div>
+                            <div class="text-xs text-on-surface-variant flex items-center justify-between pt-1">
+                                <span>Stock: <strong class="@(item.EsCritico ? "text-error" : "text-on-surface")">@item.StockActual.ToString("N1") @item.Unidad</strong></span>
+                                @if (RoleService.EsAdmin)
+                                {
+                                    <span class="font-mono font-bold text-primary">$@item.CostoUnitario.ToString("N2") / @item.Unidad</span>
+                                }
+                            </div>
+                            @if (lotesMatch.Count > 0)
+                            {
+                                <div class="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px]">
+                                    <div class="font-bold text-emerald-900 mb-1">Lotes en esta etapa (@lotesMatch.Sum(x => x.Cabezas) cerdos):</div>
+                                    <div class="flex flex-wrap gap-1">
+                                        @foreach (var l in lotesMatch)
+                                        {
+                                            <span class="px-1.5 py-0.5 rounded bg-white border border-emerald-300 text-emerald-950 font-semibold">@l.CodigoLote (@l.EdadPromedioDias d · @l.Cabezas cab.)</span>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                        <div class="flex items-center justify-end gap-1.5 pt-2 border-t border-outline-variant/60">
+                            @if (RoleService.PuedeRegistrarKardex)
+                            {
+                                <button type="button"
+                                        onclick="cargarInsumoParaEntrada('@item.Sku', '@item.Nombre', '@(RoleService.EsAdmin ? item.CostoUnitario.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")')"
+                                        class="px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white text-[11px] font-bold transition">
+                                    + Ingresar Stock
+                                </button>
+                            }
+                            @if (RoleService.PuedeEditarInsumos)
+                            {
+                                <button type="button"
+                                        onclick="abrirModalEditarInsumoBtn(this)"
+                                        data-id="@item.Id" data-sku="@item.Sku" data-nombre="@item.Nombre"
+                                        data-cat="@item.Categoria" data-unidad="@item.Unidad"
+                                        data-min="@item.StockMinimo.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                        data-costo="@item.CostoUnitario.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                        data-ubic="@item.Ubicacion"
+                                        data-stock="@item.StockActual.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                        data-calidad="@item.CalidadAlimento" data-etapa="@item.EtapaDestino"
+                                        data-fin="@item.FinAlimentacion" data-dini="@(item.DiaInicioVida?.ToString() ?? "")"
+                                        data-dfin="@(item.DiaFinVida?.ToString() ?? "")" data-marca="@item.Marca"
+                                        data-prov="@item.ProveedorNombre"
+                                        class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold hover:bg-surface-container">
+                                    Editar
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="etapa-grupo space-y-3" data-grupo="reproduccion">
+            <div class="flex items-center justify-between">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-teal-900 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px]">pregnant_woman</span>
+                    <span>Programa Reproducción Cerdos (Reemplazos, Gestación, Maternidad y Verracos)</span>
+                </h3>
+                <span class="text-[11px] text-outline">@alimentosRepro.Count fórmula(s)</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                @foreach (var item in alimentosRepro)
+                {
+                    var lotesMatchR = Model.Data.LotesActivosEdad.Where(l =>
+                        l.FinProductivo.Equals("reproduccion", StringComparison.OrdinalIgnoreCase) &&
+                        ((item.DiaInicioVida.HasValue && item.DiaFinVida.HasValue && item.DiaFinVida.Value > 0 &&
+                          l.EdadPromedioDias >= item.DiaInicioVida.Value && l.EdadPromedioDias <= item.DiaFinVida.Value) ||
+                         (!string.IsNullOrWhiteSpace(item.EtapaDestino) &&
+                          item.EtapaDestino.Contains(l.Etapa, StringComparison.OrdinalIgnoreCase)))).ToList();
+                    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-3">
+                        <div class="space-y-2">
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <div class="font-bold text-sm text-on-surface">@item.Nombre</div>
+                                    <div class="text-[10px] font-mono text-outline">@item.Sku · @string.Join(" / ", new[] { item.Marca, item.ProveedorNombre }.Where(x => !string.IsNullOrWhiteSpace(x)))</div>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(item.CalidadAlimento))
+                                {
+                                    <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold shrink-0">@item.CalidadAlimento</span>
+                                }
+                            </div>
+                            <div class="flex flex-wrap gap-1.5 text-[11px]">
+                                <span class="px-2 py-0.5 rounded-lg bg-teal-50 text-teal-900 border border-teal-200 font-semibold">
+                                    @(string.IsNullOrWhiteSpace(item.EtapaDestino) ? "Etapa reproductiva" : item.EtapaDestino)
+                                </span>
+                                @if (item.DiaInicioVida.HasValue && item.DiaFinVida.HasValue && item.DiaFinVida.Value > 0)
+                                {
+                                    <span class="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-900 border border-sky-200 font-bold">
+                                        @(item.DiaFinVida.Value >= 900 ? $"Desde Día {item.DiaInicioVida.Value}+ / Etapa adulta" : $"Día {item.DiaInicioVida.Value} al {item.DiaFinVida.Value} post-nacimiento")
+                                    </span>
+                                }
+                            </div>
+                            <div class="text-xs text-on-surface-variant flex items-center justify-between pt-1">
+                                <span>Stock: <strong class="@(item.EsCritico ? "text-error" : "text-on-surface")">@item.StockActual.ToString("N1") @item.Unidad</strong></span>
+                                @if (RoleService.EsAdmin)
+                                {
+                                    <span class="font-mono font-bold text-primary">$@item.CostoUnitario.ToString("N2") / @item.Unidad</span>
+                                }
+                            </div>
+                            @if (lotesMatchR.Count > 0)
+                            {
+                                <div class="p-2 rounded-xl bg-teal-50/70 border border-teal-200 text-[11px]">
+                                    <div class="font-bold text-teal-900 mb-1">Lotes de reemplazo/cría (@lotesMatchR.Sum(x => x.Cabezas) cab.):</div>
+                                    <div class="flex flex-wrap gap-1">
+                                        @foreach (var l in lotesMatchR)
+                                        {
+                                            <span class="px-1.5 py-0.5 rounded bg-white border border-teal-300 text-teal-950 font-semibold">@l.CodigoLote (@l.EdadPromedioDias d · @l.Cabezas cab.)</span>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                        <div class="flex items-center justify-end gap-1.5 pt-2 border-t border-outline-variant/60">
+                            @if (RoleService.PuedeRegistrarKardex)
+                            {
+                                <button type="button"
+                                        onclick="cargarInsumoParaEntrada('@item.Sku', '@item.Nombre', '@(RoleService.EsAdmin ? item.CostoUnitario.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")')"
+                                        class="px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white text-[11px] font-bold transition">
+                                    + Ingresar Stock
+                                </button>
+                            }
+                            @if (RoleService.PuedeEditarInsumos)
+                            {
+                                <button type="button"
+                                        onclick="abrirModalEditarInsumoBtn(this)"
+                                        data-id="@item.Id" data-sku="@item.Sku" data-nombre="@item.Nombre"
+                                        data-cat="@item.Categoria" data-unidad="@item.Unidad"
+                                        data-min="@item.StockMinimo.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                        data-costo="@item.CostoUnitario.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                        data-ubic="@item.Ubicacion"
+                                        data-stock="@item.StockActual.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                        data-calidad="@item.CalidadAlimento" data-etapa="@item.EtapaDestino"
+                                        data-fin="@item.FinAlimentacion" data-dini="@(item.DiaInicioVida?.ToString() ?? "")"
+                                        data-dfin="@(item.DiaFinVida?.ToString() ?? "")" data-marca="@item.Marca"
+                                        data-prov="@item.ProveedorNombre"
+                                        class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold hover:bg-surface-container">
+                                    Editar
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
             </div>
         </div>
     </div>
@@ -593,6 +861,64 @@
                         }
                     </select>
                 </div>
+                <div class="col-span-2 p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
+                    <div class="text-[11px] font-bold text-emerald-900 uppercase tracking-wider">
+                        Clasificación de Alimento por Calidad, Etapa y Edad (Opcional para medicinas/otros)
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Calidad del Alimento</label>
+                            <select name="calidadAlimento" class="w-full h-9 px-2 rounded-lg border border-outline-variant bg-white text-xs">
+                                <option value="">— No aplica —</option>
+                                <option value="Super Premium">Super Premium</option>
+                                <option value="Premium">Premium</option>
+                                <option value="Estándar">Estándar</option>
+                                <option value="Económico">Económico</option>
+                                <option value="Medicado">Medicado</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Fin / Destino</label>
+                            <select name="finAlimentacion" id="new-fin-alim" class="w-full h-9 px-2 rounded-lg border border-outline-variant bg-white text-xs">
+                                <option value="">General</option>
+                                <option value="engorde_y_reproduccion">Engorde y Reproducción</option>
+                                <option value="engorde">Solo Engorde</option>
+                                <option value="reproduccion">Solo Reproducción</option>
+                            </select>
+                        </div>
+                        <div class="col-span-2">
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Etapa Específica Destinada</label>
+                            <select name="etapaDestino" onchange="autocompletarDiasEtapa('new', this.value)" class="w-full h-9 px-2 rounded-lg border border-outline-variant bg-white text-xs font-semibold">
+                                <option value="">— Sin etapa específica —</option>
+                                <option value="Pre-Inicio 1 (Día 5 al 28)">Pre-Inicio 1 (Día 5 al 28)</option>
+                                <option value="Pre-Inicio 2 (Día 29 al 70)">Pre-Inicio 2 (Día 29 al 70)</option>
+                                <option value="Inicio Cerdos (Semana 11 a 14)">Inicio Cerdos (Semana 11 a 14 · Día 71 al 98)</option>
+                                <option value="Superdesarrollo (Semana 15 a 18)">Superdesarrollo (Semana 15 a 18 · Día 99 al 126)</option>
+                                <option value="Finalizador (Semana 19 a 22)">Finalizador (Semana 19 a 22 · Día 127 al 154)</option>
+                                <option value="Reemplazo / Primerizas (Semana 15 a Monta)">Reemplazo / Primerizas (Semana 15 a Monta)</option>
+                                <option value="Gestación (Monta y Gestación)">Gestación (Monta y Gestación)</option>
+                                <option value="Lactancia (Pre-Parto y Maternidad)">Lactancia (Pre-Parto y Maternidad)</option>
+                                <option value="Verracos / Maternidad (Pre-Parto y Maternidad)">Verracos / Maternidad</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Desde día de nacido</label>
+                            <input type="number" min="0" name="diaInicioVida" id="new-dini" placeholder="Ej: 5" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white text-xs font-mono" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Hasta día de nacido</label>
+                            <input type="number" min="0" name="diaFinVida" id="new-dfin" placeholder="Ej: 28 (999=adulto)" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white text-xs font-mono" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Marca</label>
+                            <input type="text" name="marca" placeholder="Ej: CAPASA" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white text-xs" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Proveedor / Distribuidor</label>
+                            <input type="text" name="proveedorNombre" list="lista-proveedores-inv" placeholder="Ej: VELACSA" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white text-xs" />
+                        </div>
+                    </div>
+                </div>
                 <div class="col-span-2">
                     <label class="block text-xs font-semibold text-on-surface mb-1">Descripción / Ficha</label>
                     <textarea name="descripcion" rows="2" class="w-full p-2.5 rounded-lg border border-outline-variant text-xs"></textarea>
@@ -652,6 +978,64 @@
                         }
                     </select>
                 </div>
+                <div class="col-span-2 p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
+                    <div class="text-[11px] font-bold text-emerald-900 uppercase tracking-wider">
+                        Calidad, Etapa y Días Post-Nacimiento
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Calidad</label>
+                            <select name="calidadAlimento" id="edit-calidad" class="w-full h-9 px-2 rounded-lg border border-outline-variant bg-white text-xs">
+                                <option value="">— No aplica —</option>
+                                <option value="Super Premium">Super Premium</option>
+                                <option value="Premium">Premium</option>
+                                <option value="Estándar">Estándar</option>
+                                <option value="Económico">Económico</option>
+                                <option value="Medicado">Medicado</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Fin / Destino</label>
+                            <select name="finAlimentacion" id="edit-fin" class="w-full h-9 px-2 rounded-lg border border-outline-variant bg-white text-xs">
+                                <option value="">General</option>
+                                <option value="engorde_y_reproduccion">Engorde y Reproducción</option>
+                                <option value="engorde">Solo Engorde</option>
+                                <option value="reproduccion">Solo Reproducción</option>
+                            </select>
+                        </div>
+                        <div class="col-span-2">
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Etapa Específica</label>
+                            <select name="etapaDestino" id="edit-etapa" onchange="autocompletarDiasEtapa('edit', this.value)" class="w-full h-9 px-2 rounded-lg border border-outline-variant bg-white text-xs font-semibold">
+                                <option value="">— Sin etapa específica —</option>
+                                <option value="Pre-Inicio 1 (Día 5 al 28)">Pre-Inicio 1 (Día 5 al 28)</option>
+                                <option value="Pre-Inicio 2 (Día 29 al 70)">Pre-Inicio 2 (Día 29 al 70)</option>
+                                <option value="Inicio Cerdos (Semana 11 a 14)">Inicio Cerdos (Semana 11 a 14 · Día 71 al 98)</option>
+                                <option value="Superdesarrollo (Semana 15 a 18)">Superdesarrollo (Semana 15 a 18 · Día 99 al 126)</option>
+                                <option value="Finalizador (Semana 19 a 22)">Finalizador (Semana 19 a 22 · Día 127 al 154)</option>
+                                <option value="Reemplazo / Primerizas (Semana 15 a Monta)">Reemplazo / Primerizas (Semana 15 a Monta)</option>
+                                <option value="Gestación (Monta y Gestación)">Gestación (Monta y Gestación)</option>
+                                <option value="Lactancia (Pre-Parto y Maternidad)">Lactancia (Pre-Parto y Maternidad)</option>
+                                <option value="Verracos / Maternidad (Pre-Parto y Maternidad)">Verracos / Maternidad</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Desde día de nacido</label>
+                            <input type="number" min="0" name="diaInicioVida" id="edit-dini" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white text-xs font-mono" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Hasta día de nacido</label>
+                            <input type="number" min="0" name="diaFinVida" id="edit-dfin" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white text-xs font-mono" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Marca</label>
+                            <input type="text" name="marca" id="edit-marca" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white text-xs" />
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold text-on-surface mb-1">Proveedor</label>
+                            <input type="text" name="proveedorNombre" id="edit-prov" list="lista-proveedores-inv" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white text-xs" />
+                        </div>
+                    </div>
+                </div>
             </div>
             <div class="pt-3 border-t border-outline-variant flex justify-end gap-2">
                 <button type="button" onclick="cerrarModalEditarInsumo()" class="px-4 py-2 rounded-xl border border-outline-variant text-xs font-semibold">Cancelar</button>
@@ -662,6 +1046,13 @@
 </div>
 
 <!-- MODAL RECARGA RÁPIDA DE SILO -->
+<datalist id="lista-proveedores-inv">
+    <option value="VELACSA" />
+    @foreach (var pv in Model.Data.ProveedoresActivos)
+    {
+        <option value="@pv" />
+    }
+</datalist>
 <div id="modal-recarga-silo-inv" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
     <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
         <div class="flex items-center justify-between border-b border-outline-variant pb-2">
@@ -865,19 +1256,70 @@
             const m = document.getElementById('modal-nuevo-insumo');
             if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
         }
-        function abrirModalEditarInsumo(id, sku, nombre, cat, unidad, minStock, costo, ubicacion, stockActual) {
-            document.getElementById('edit-id').value = id;
-            document.getElementById('edit-categoria').value = cat;
-            document.getElementById('label-edit-sku').innerText = 'SKU: ' + sku;
-            document.getElementById('edit-nombre').value = nombre;
-            document.getElementById('edit-unidad').value = unidad;
-            document.getElementById('edit-costo').value = costo;
-            document.getElementById('edit-stock-actual').value = stockActual;
-            document.getElementById('edit-stock-minimo').value = minStock;
+        function abrirModalEditarInsumoBtn(btn) {
+            const d = btn.dataset;
+            document.getElementById('edit-id').value = d.id || '';
+            document.getElementById('edit-categoria').value = d.cat || '';
+            document.getElementById('label-edit-sku').innerText = 'SKU: ' + (d.sku || '');
+            document.getElementById('edit-nombre').value = d.nombre || '';
+            document.getElementById('edit-unidad').value = d.unidad || '';
+            document.getElementById('edit-costo').value = d.costo || '0';
+            document.getElementById('edit-stock-actual').value = d.stock || '0';
+            document.getElementById('edit-stock-minimo').value = d.min || '0';
             const selSilo = document.getElementById('edit-silo');
-            if (selSilo && ubicacion) selSilo.value = ubicacion;
+            if (selSilo && d.ubic) selSilo.value = d.ubic;
+            document.getElementById('edit-calidad').value = d.calidad || '';
+            document.getElementById('edit-fin').value = d.fin || '';
+            const selEtapa = document.getElementById('edit-etapa');
+            if (selEtapa) {
+                if (d.etapa && !Array.from(selEtapa.options).some(o => o.value === d.etapa)) {
+                    const opt = document.createElement('option');
+                    opt.value = d.etapa;
+                    opt.textContent = d.etapa;
+                    selEtapa.appendChild(opt);
+                }
+                selEtapa.value = d.etapa || '';
+            }
+            document.getElementById('edit-dini').value = d.dini || '';
+            document.getElementById('edit-dfin').value = d.dfin || '';
+            document.getElementById('edit-marca').value = d.marca || '';
+            document.getElementById('edit-prov').value = d.prov || '';
             const m = document.getElementById('modal-editar-insumo');
             if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+        }
+        function autocompletarDiasEtapa(prefix, etapa) {
+            const mapa = {
+                'Pre-Inicio 1 (Día 5 al 28)': [5, 28, 'engorde_y_reproduccion'],
+                'Pre-Inicio 2 (Día 29 al 70)': [29, 70, 'engorde_y_reproduccion'],
+                'Inicio Cerdos (Semana 11 a 14)': [71, 98, 'engorde_y_reproduccion'],
+                'Superdesarrollo (Semana 15 a 18)': [99, 126, 'engorde_y_reproduccion'],
+                'Finalizador (Semana 19 a 22)': [127, 154, 'engorde'],
+                'Reemplazo / Primerizas (Semana 15 a Monta)': [99, 240, 'reproduccion'],
+                'Gestación (Monta y Gestación)': [240, 999, 'reproduccion'],
+                'Lactancia (Pre-Parto y Maternidad)': [240, 999, 'reproduccion'],
+                'Verracos / Maternidad (Pre-Parto y Maternidad)': [240, 999, 'reproduccion']
+            };
+            const cfg = mapa[etapa];
+            if (!cfg) return;
+            const dIniEl = document.getElementById(prefix + '-dini');
+            const dFinEl = document.getElementById(prefix + '-dfin');
+            const finEl = document.getElementById(prefix === 'new' ? 'new-fin-alim' : 'edit-fin');
+            if (dIniEl) dIniEl.value = cfg[0];
+            if (dFinEl) dFinEl.value = cfg[1];
+            if (finEl) finEl.value = cfg[2];
+        }
+        function filtrarEtapasFin(fin, btnEl) {
+            document.querySelectorAll('.fin-etapa-chip').forEach(b => {
+                b.classList.remove('bg-primary', 'text-on-primary', 'font-bold');
+                b.classList.add('bg-surface-container-low', 'text-on-surface-variant', 'font-semibold');
+            });
+            if (btnEl) {
+                btnEl.classList.add('bg-primary', 'text-on-primary', 'font-bold');
+                btnEl.classList.remove('bg-surface-container-low', 'text-on-surface-variant', 'font-semibold');
+            }
+            document.querySelectorAll('.etapa-grupo').forEach(g => {
+                g.style.display = (fin === 'ALL' || g.dataset.grupo === fin) ? '' : 'none';
+            });
         }
         function cerrarModalEditarInsumo() {
             const m = document.getElementById('modal-editar-insumo');
