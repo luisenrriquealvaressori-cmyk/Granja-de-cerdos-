@@ -4142,7 +4142,8 @@ public partial class AgroPigDataService
             if (rG is Guid gId) granjaId = gId;
         }
 
-        if (input.Id.HasValue && input.Id.Value != Guid.Empty)
+        bool esEdicion = input.Id.HasValue && input.Id.Value != Guid.Empty;
+        if (esEdicion)
         {
             await using var cmdUp = new NpgsqlCommand(@"
                 UPDATE gastos_fijos_plantillas
@@ -4162,7 +4163,7 @@ public partial class AgroPigDataService
                     observaciones = @obs,
                     activo = @act
                 WHERE id = @id;", conn);
-            cmdUp.Parameters.AddWithValue("id", input.Id.Value);
+            cmdUp.Parameters.AddWithValue("id", input.Id!.Value);
             cmdUp.Parameters.AddWithValue("cc", input.CentroCostoId);
             cmdUp.Parameters.AddWithValue("lote", loteEf.HasValue ? (object)loteEf.Value : DBNull.Value);
             cmdUp.Parameters.AddWithValue("nom", input.Nombre.Trim());
@@ -4180,6 +4181,13 @@ public partial class AgroPigDataService
             cmdUp.Parameters.AddWithValue("act", input.Activo);
             var rows = await cmdUp.ExecuteNonQueryAsync();
             if (rows == 0) return (false, "Plantilla de gasto fijo no encontrada.");
+
+            await using var cmdAud = new NpgsqlCommand(@"
+                INSERT INTO audit_log (usuario_id, accion, entidad, detalle)
+                VALUES (@uid, 'PLANTILLA_FIJA_EDITADA', 'gastos_fijos_plantillas', @det);", conn);
+            cmdAud.Parameters.AddWithValue("uid", CurrentUserIdDb);
+            cmdAud.Parameters.AddWithValue("det", $"id={input.Id.Value}; nombre={input.Nombre.Trim()}; monto_usd={montoUsd}; freq={freqClean}; dia={dia}");
+            await cmdAud.ExecuteNonQueryAsync();
         }
         else
         {
@@ -4212,14 +4220,22 @@ public partial class AgroPigDataService
             await cmdIn.ExecuteNonQueryAsync();
         }
 
-        // Mantener sincronizado el presupuesto pendiente del mes en curso para pagos aún no procesados
+        // Al editar, por defecto se aplica solo desde hoy hacia adelante (a menos que el Administrador autorice ajustar pendientes pasadas)
+        bool permitirPasadas = esEdicion && input.AplicarAPendientesPasadas && IsCurrentUserAdmin;
+        bool soloDesdeHoy = esEdicion && !permitirPasadas;
         if (cargarMesActual)
         {
             var mesActual = DateTime.Today.ToString("yyyy-MM");
-            await CargarPresupuestoFijosMesAsync(mesActual, actualizarPendientesDePlantilla: true);
+            await CargarPresupuestoFijosMesAsync(mesActual, actualizarPendientesDePlantilla: true, soloDesdeHoy: soloDesdeHoy);
         }
 
         InvalidarCachesOperativos();
+        if (esEdicion)
+        {
+            return (true, permitirPasadas
+                ? $"Costo fijo '{input.Nombre.Trim()}' actualizado (Administrador: incluye cuotas pendientes anteriores)."
+                : $"Costo fijo '{input.Nombre.Trim()}' actualizado desde hoy ({DateTime.Today:dd/MM/yyyy}) en adelante sin alterar días anteriores.");
+        }
         return (true, $"Plantilla de gasto fijo '{input.Nombre.Trim()}' guardada ({monClean} {input.MontoOriginal:N2} = ${montoUsd:N2} USD).");
     }
 
@@ -4243,19 +4259,44 @@ public partial class AgroPigDataService
     {
         if (id == Guid.Empty) return (false, "Identificador inválido.");
         await EnsureBaseEntitiesAsync();
+        bool esAdmin = IsCurrentUserAdmin;
+
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
-        await using (var cmdDelAgenda = new NpgsqlCommand(@"
+        if (!esAdmin)
+        {
+            await using var cmdHist = new NpgsqlCommand(@"
+                SELECT COUNT(*) FROM gastos_fijos_cuotas_mensuales
+                WHERE plantilla_id = @id AND (fecha_programada < CURRENT_DATE OR estado = 'pagado');", conn);
+            cmdHist.Parameters.AddWithValue("id", id);
+            var cntHist = Convert.ToInt32(await cmdHist.ExecuteScalarAsync() ?? 0);
+            if (cntHist > 0)
+            {
+                return (false, "Esta plantilla tiene historial de días anteriores. Solo un Administrador puede eliminarla; puedes pausarla para detener cobros futuros.");
+            }
+        }
+
+        await using (var cmdDelAgenda = new NpgsqlCommand($@"
             DELETE FROM tareas_actividades_granja
             WHERE estado <> 'completada'
               AND id IN (
                   SELECT tarea_agenda_id FROM gastos_fijos_cuotas_mensuales
                   WHERE plantilla_id = @id AND tarea_agenda_id IS NOT NULL
+                    {(esAdmin ? "" : "AND fecha_programada >= CURRENT_DATE")}
               );", conn))
         {
             cmdDelAgenda.Parameters.AddWithValue("id", id);
             await cmdDelAgenda.ExecuteNonQueryAsync();
+        }
+
+        await using (var cmdAud = new NpgsqlCommand(@"
+            INSERT INTO audit_log (usuario_id, accion, entidad, detalle)
+            VALUES (@uid, 'PLANTILLA_FIJA_ELIMINADA', 'gastos_fijos_plantillas', @det);", conn))
+        {
+            cmdAud.Parameters.AddWithValue("uid", CurrentUserIdDb);
+            cmdAud.Parameters.AddWithValue("det", $"id={id}; admin={esAdmin}");
+            await cmdAud.ExecuteNonQueryAsync();
         }
 
         await using var cmd = new NpgsqlCommand("DELETE FROM gastos_fijos_plantillas WHERE id = @id;", conn);
@@ -4410,7 +4451,8 @@ public partial class AgroPigDataService
         string? periodoMes,
         bool soloSiMesVacio = false,
         bool actualizarPendientesDePlantilla = false,
-        bool sincronizarAgenda = true)
+        bool sincronizarAgenda = true,
+        bool soloDesdeHoy = false)
     {
         await EnsureBaseEntitiesAsync();
         var mesNorm = NormalizarPeriodoMes(periodoMes);
@@ -4458,13 +4500,15 @@ public partial class AgroPigDataService
 
             if (actualizarPendientesDePlantilla)
             {
-                await using (var cmdDelAgenda = new NpgsqlCommand(@"
+                var fechaFilterSql = soloDesdeHoy ? "AND fecha_programada >= CURRENT_DATE" : "";
+                await using (var cmdDelAgenda = new NpgsqlCommand($@"
                     DELETE FROM tareas_actividades_granja
                     WHERE estado <> 'completada'
                       AND id IN (
                           SELECT tarea_agenda_id FROM gastos_fijos_cuotas_mensuales
                           WHERE plantilla_id = @pid AND periodo_mes = @mes AND estado = 'pendiente'
                             AND numero_cuota > @tot AND tarea_agenda_id IS NOT NULL
+                            {fechaFilterSql}
                       );", conn))
                 {
                     cmdDelAgenda.Parameters.AddWithValue("pid", p.Id);
@@ -4473,9 +4517,10 @@ public partial class AgroPigDataService
                     await cmdDelAgenda.ExecuteNonQueryAsync();
                 }
 
-                await using var cmdDelPend = new NpgsqlCommand(@"
+                await using var cmdDelPend = new NpgsqlCommand($@"
                     DELETE FROM gastos_fijos_cuotas_mensuales
-                    WHERE plantilla_id = @pid AND periodo_mes = @mes AND estado = 'pendiente' AND numero_cuota > @tot;", conn);
+                    WHERE plantilla_id = @pid AND periodo_mes = @mes AND estado = 'pendiente'
+                      AND numero_cuota > @tot {fechaFilterSql};", conn);
                 cmdDelPend.Parameters.AddWithValue("pid", p.Id);
                 cmdDelPend.Parameters.AddWithValue("mes", mesNorm);
                 cmdDelPend.Parameters.AddWithValue("tot", fechas.Count);
@@ -4484,8 +4529,11 @@ public partial class AgroPigDataService
 
             for (int i = 0; i < fechas.Count; i++)
             {
+                if (soloDesdeHoy && fechas[i].Date < DateTime.Today)
+                    continue;
+
                 var sqlUpsert = actualizarPendientesDePlantilla
-                    ? @"
+                    ? $@"
                         INSERT INTO gastos_fijos_cuotas_mensuales (
                             granja_id, plantilla_id, periodo_mes, numero_cuota, total_cuotas,
                             fecha_programada, monto_presupuestado_usd, monto_presupuestado_orig, moneda_original, estado
@@ -4499,7 +4547,8 @@ public partial class AgroPigDataService
                             monto_presupuestado_usd = EXCLUDED.monto_presupuestado_usd,
                             monto_presupuestado_orig = EXCLUDED.monto_presupuestado_orig,
                             moneda_original = EXCLUDED.moneda_original
-                        WHERE gastos_fijos_cuotas_mensuales.estado = 'pendiente';"
+                        WHERE gastos_fijos_cuotas_mensuales.estado = 'pendiente'
+                          {(soloDesdeHoy ? "AND gastos_fijos_cuotas_mensuales.fecha_programada >= CURRENT_DATE" : "")};"
                     : @"
                         INSERT INTO gastos_fijos_cuotas_mensuales (
                             granja_id, plantilla_id, periodo_mes, numero_cuota, total_cuotas,
@@ -4818,6 +4867,8 @@ public partial class AgroPigDataService
     {
         if (cuotaId == Guid.Empty) return (false, "Cuota de gasto fijo no válida.");
         if (montoReal <= 0) return (false, "El monto real pagado debe ser mayor que cero.");
+        if (fechaPagoReal.Date < DateTime.Today && !IsCurrentUserAdmin)
+            return (false, "Solo un Administrador puede registrar un pago con fecha de días anteriores.");
 
         await EnsureBaseEntitiesAsync();
         await using var conn = CreateConnection();
@@ -4928,14 +4979,17 @@ public partial class AgroPigDataService
     {
         if (cuotaId == Guid.Empty) return (false, "Identificador de cuota inválido.");
         await EnsureBaseEntitiesAsync();
+        bool esAdmin = IsCurrentUserAdmin;
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
         Guid? txId = null;
         string nombre = "";
         string periodoMes = "";
+        DateTime fechaProg = DateTime.Today;
+        DateTime? fechaPagoReal = null;
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT c.transaccion_id, gf.nombre, c.periodo_mes
+            SELECT c.transaccion_id, gf.nombre, c.periodo_mes, c.fecha_programada, c.fecha_pago_real
             FROM gastos_fijos_cuotas_mensuales c
             JOIN gastos_fijos_plantillas gf ON gf.id = c.plantilla_id
             WHERE c.id = @id LIMIT 1;", conn))
@@ -4946,10 +5000,18 @@ public partial class AgroPigDataService
             txId = r.IsDBNull(0) ? null : r.GetGuid(0);
             nombre = r.GetString(1);
             periodoMes = r.GetString(2);
+            fechaProg = r.GetDateTime(3);
+            fechaPagoReal = r.IsDBNull(4) ? null : r.GetDateTime(4);
         }
 
+        if ((fechaPagoReal ?? fechaProg).Date < DateTime.Today && !esAdmin)
+            return (false, "No se puede revertir un pago de días anteriores. Solo un Administrador puede modificar registros históricos.");
+
         if (txId.HasValue)
-            await EliminarGastoOperativoAsync(txId.Value);
+        {
+            var resDel = await EliminarGastoOperativoConResultadoAsync(txId.Value, esAdminOverride: esAdmin);
+            if (!resDel.Ok) return resDel;
+        }
 
         await using (var cmdUp = new NpgsqlCommand(@"
             UPDATE gastos_fijos_cuotas_mensuales
@@ -4971,6 +5033,219 @@ public partial class AgroPigDataService
 
         InvalidarCachesOperativos();
         return (true, $"Pago de '{nombre}' revertido a estado Pendiente (y anulado del Libro Diario).");
+    }
+
+    public async Task<(bool Ok, string Message)> ActualizarCuotaFijaAsync(
+        Guid cuotaId,
+        DateTime fechaProgramada,
+        decimal montoPresupuestado,
+        string? moneda,
+        decimal? montoPagadoReal = null,
+        DateTime? fechaPagoReal = null,
+        string? numeroFactura = null,
+        string? observaciones = null)
+    {
+        if (cuotaId == Guid.Empty) return (false, "Identificador de cuota inválido.");
+        if (montoPresupuestado <= 0) return (false, "El monto presupuestado debe ser mayor que cero.");
+
+        await EnsureBaseEntitiesAsync();
+        bool esAdmin = IsCurrentUserAdmin;
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        Guid? txId;
+        string nombre, periodoMes, estado;
+        DateTime oldFechaProg;
+        DateTime? oldFechaPago;
+        await using (var cmdGet = new NpgsqlCommand(@"
+            SELECT c.transaccion_id, gf.nombre, c.periodo_mes, c.estado, c.fecha_programada, c.fecha_pago_real
+            FROM gastos_fijos_cuotas_mensuales c
+            JOIN gastos_fijos_plantillas gf ON gf.id = c.plantilla_id
+            WHERE c.id = @id LIMIT 1;", conn))
+        {
+            cmdGet.Parameters.AddWithValue("id", cuotaId);
+            await using var r = await cmdGet.ExecuteReaderAsync();
+            if (!await r.ReadAsync()) return (false, "Cuota programada no encontrada.");
+            txId = r.IsDBNull(0) ? null : r.GetGuid(0);
+            nombre = r.GetString(1);
+            periodoMes = r.GetString(2);
+            estado = r.GetString(3);
+            oldFechaProg = r.GetDateTime(4);
+            oldFechaPago = r.IsDBNull(5) ? null : r.GetDateTime(5);
+        }
+
+        bool esPagado = string.Equals(estado, "pagado", StringComparison.OrdinalIgnoreCase);
+        DateTime fechaRefExistente = esPagado ? (oldFechaPago ?? oldFechaProg) : oldFechaProg;
+        bool tocaHistorico = fechaRefExistente.Date < DateTime.Today
+            || fechaProgramada.Date < DateTime.Today
+            || (esPagado && fechaPagoReal.HasValue && fechaPagoReal.Value.Date < DateTime.Today);
+
+        if (tocaHistorico && !esAdmin)
+            return (false, "No se pueden editar cuotas o pagos de días anteriores al día de hoy. Solo un Administrador puede modificar registros históricos.");
+
+        const decimal tc = 36.80m;
+        var monClean = string.Equals(moneda, "USD", StringComparison.OrdinalIgnoreCase) ? "USD" : "NIO";
+        var presUsd = monClean == "USD" ? Math.Round(montoPresupuestado, 2) : Math.Round(montoPresupuestado / tc, 2);
+        var presOrig = Math.Round(montoPresupuestado, 2);
+
+        decimal? pagUsd = null;
+        decimal? pagOrig = null;
+        DateTime? fPagoEf = esPagado ? (fechaPagoReal ?? oldFechaPago ?? fechaProgramada).Date : null;
+        if (esPagado && montoPagadoReal.HasValue && montoPagadoReal.Value > 0)
+        {
+            pagOrig = Math.Round(montoPagadoReal.Value, 2);
+            pagUsd = monClean == "USD" ? pagOrig.Value : Math.Round(pagOrig.Value / tc, 2);
+        }
+
+        await using (var cmdUp = new NpgsqlCommand(@"
+            UPDATE gastos_fijos_cuotas_mensuales
+            SET fecha_programada = @fprog,
+                moneda_original = @mon,
+                monto_presupuestado_usd = @pusd,
+                monto_presupuestado_orig = @porig,
+                fecha_pago_real = CASE WHEN estado = 'pagado' THEN COALESCE(@fpago, fecha_pago_real) ELSE fecha_pago_real END,
+                monto_pagado_usd = CASE WHEN estado = 'pagado' AND @mpusd IS NOT NULL THEN @mpusd ELSE monto_pagado_usd END,
+                monto_pagado_orig = CASE WHEN estado = 'pagado' AND @mporig IS NOT NULL THEN @mporig ELSE monto_pagado_orig END,
+                numero_factura = CASE WHEN estado = 'pagado' THEN @fac ELSE numero_factura END,
+                observaciones_pago = CASE WHEN estado = 'pagado' THEN @obs ELSE observaciones_pago END
+            WHERE id = @id;", conn))
+        {
+            cmdUp.Parameters.AddWithValue("id", cuotaId);
+            cmdUp.Parameters.AddWithValue("fprog", fechaProgramada.Date);
+            cmdUp.Parameters.AddWithValue("mon", monClean);
+            cmdUp.Parameters.AddWithValue("pusd", presUsd);
+            cmdUp.Parameters.AddWithValue("porig", presOrig);
+            cmdUp.Parameters.Add(new NpgsqlParameter("fpago", NpgsqlTypes.NpgsqlDbType.Date) { Value = fPagoEf.HasValue ? (object)fPagoEf.Value : DBNull.Value });
+            cmdUp.Parameters.Add(new NpgsqlParameter("mpusd", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = pagUsd.HasValue ? (object)pagUsd.Value : DBNull.Value });
+            cmdUp.Parameters.Add(new NpgsqlParameter("mporig", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = pagOrig.HasValue ? (object)pagOrig.Value : DBNull.Value });
+            cmdUp.Parameters.AddWithValue("fac", string.IsNullOrWhiteSpace(numeroFactura) ? (object)DBNull.Value : numeroFactura.Trim());
+            cmdUp.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(observaciones) ? (object)DBNull.Value : observaciones.Trim());
+            await cmdUp.ExecuteNonQueryAsync();
+        }
+
+        // Si ya estaba pagado y ligado a una transacción contable, reflejar el cambio en Libro Diario y presupuesto
+        if (esPagado && txId.HasValue && pagOrig.HasValue && pagOrig.Value > 0 && fPagoEf.HasValue)
+        {
+            Guid? txLoteId = null;
+            Guid txCcId = Guid.Empty;
+            string txConc = nombre, txProv = "Granja Principal", txCat = "Servicios Básicos", txTipo = "gasto_fijo_granja";
+            bool txPlan = true;
+            bool txFound = false;
+
+            await using (var cmdTx = new NpgsqlCommand(@"
+                SELECT lote_id, centro_costo_id, COALESCE(concepto_detalle, ''), COALESCE(proveedor_beneficiario, 'Granja Principal'),
+                       COALESCE(categoria_contable, 'Servicios Básicos'), COALESCE(es_planificado, TRUE), COALESCE(tipo_movimiento, 'gasto_fijo_granja')
+                FROM gastos_operativos_transacciones WHERE id = @tid LIMIT 1;", conn))
+            {
+                cmdTx.Parameters.AddWithValue("tid", txId.Value);
+                await using var rTx = await cmdTx.ExecuteReaderAsync();
+                if (await rTx.ReadAsync())
+                {
+                    txFound = true;
+                    txLoteId = rTx.IsDBNull(0) ? null : rTx.GetGuid(0);
+                    txCcId = rTx.GetGuid(1);
+                    txConc = string.IsNullOrWhiteSpace(rTx.GetString(2)) ? nombre : rTx.GetString(2);
+                    txProv = rTx.GetString(3);
+                    txCat = rTx.GetString(4);
+                    txPlan = rTx.GetBoolean(5);
+                    txTipo = rTx.GetString(6);
+                }
+            }
+
+            if (txFound && txCcId != Guid.Empty)
+            {
+                await ActualizarGastoOperativoAsync(
+                    txId.Value, txLoteId, txCcId, fPagoEf.Value, pagOrig.Value, monClean,
+                    txConc, txProv, "fijo", txCat, txPlan, numeroFactura, txTipo, esAdminOverride: esAdmin);
+            }
+        }
+
+        await using (var cmdAud = new NpgsqlCommand(@"
+            INSERT INTO audit_log (usuario_id, accion, entidad, detalle)
+            VALUES (@uid, @acc, 'gastos_fijos_cuotas_mensuales', @det);", conn))
+        {
+            cmdAud.Parameters.AddWithValue("uid", CurrentUserIdDb);
+            cmdAud.Parameters.AddWithValue("acc", tocaHistorico ? "CUOTA_FIJA_HISTORICA_EDITADA_ADMIN" : "CUOTA_FIJA_EDITADA");
+            cmdAud.Parameters.AddWithValue("det", $"cuota_id={cuotaId}; nombre={nombre}; fprog={fechaProgramada:yyyy-MM-dd}; pres_usd={presUsd}; pag_usd={pagUsd}");
+            await cmdAud.ExecuteNonQueryAsync();
+        }
+
+        await SincronizarCuotasFijasEnAgendaMesAsync(conn, periodoMes, asegurarPresupuestoSiVacio: false);
+        InvalidarCachesOperativos();
+        return (true, tocaHistorico
+            ? $"Cuota histórica de '{nombre}' actualizada por Administrador y registrada en auditoría."
+            : $"Cuota de '{nombre}' actualizada correctamente.");
+    }
+
+    public async Task<(bool Ok, string Message)> EliminarCuotaFijaAsync(Guid cuotaId)
+    {
+        if (cuotaId == Guid.Empty) return (false, "Identificador de cuota inválido.");
+        await EnsureBaseEntitiesAsync();
+        bool esAdmin = IsCurrentUserAdmin;
+
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        Guid? txId, tareaId;
+        string nombre, periodoMes, estado;
+        DateTime fechaProg;
+        DateTime? fechaPago;
+        await using (var cmdGet = new NpgsqlCommand(@"
+            SELECT c.transaccion_id, c.tarea_agenda_id, gf.nombre, c.periodo_mes, c.estado, c.fecha_programada, c.fecha_pago_real
+            FROM gastos_fijos_cuotas_mensuales c
+            JOIN gastos_fijos_plantillas gf ON gf.id = c.plantilla_id
+            WHERE c.id = @id LIMIT 1;", conn))
+        {
+            cmdGet.Parameters.AddWithValue("id", cuotaId);
+            await using var r = await cmdGet.ExecuteReaderAsync();
+            if (!await r.ReadAsync()) return (false, "Cuota programada no encontrada.");
+            txId = r.IsDBNull(0) ? null : r.GetGuid(0);
+            tareaId = r.IsDBNull(1) ? null : r.GetGuid(1);
+            nombre = r.GetString(2);
+            periodoMes = r.GetString(3);
+            estado = r.GetString(4);
+            fechaProg = r.GetDateTime(5);
+            fechaPago = r.IsDBNull(6) ? null : r.GetDateTime(6);
+        }
+
+        bool esPagado = string.Equals(estado, "pagado", StringComparison.OrdinalIgnoreCase);
+        DateTime fechaRef = esPagado ? (fechaPago ?? fechaProg) : fechaProg;
+        bool esHistorico = fechaRef.Date < DateTime.Today;
+        if (esHistorico && !esAdmin)
+            return (false, "No se pueden eliminar cuotas o pagos de días anteriores al día de hoy. Solo un Administrador puede anular registros históricos.");
+
+        if (txId.HasValue)
+        {
+            var resTx = await EliminarGastoOperativoConResultadoAsync(txId.Value, esAdminOverride: esAdmin);
+            if (!resTx.Ok) return resTx;
+        }
+
+        if (tareaId.HasValue)
+        {
+            await using var cmdDelAg = new NpgsqlCommand(
+                "DELETE FROM tareas_actividades_granja WHERE id = @tid;", conn);
+            cmdDelAg.Parameters.AddWithValue("tid", tareaId.Value);
+            await cmdDelAg.ExecuteNonQueryAsync();
+        }
+
+        await using (var cmdDel = new NpgsqlCommand("DELETE FROM gastos_fijos_cuotas_mensuales WHERE id = @id;", conn))
+        {
+            cmdDel.Parameters.AddWithValue("id", cuotaId);
+            await cmdDel.ExecuteNonQueryAsync();
+        }
+
+        await using (var cmdAud = new NpgsqlCommand(@"
+            INSERT INTO audit_log (usuario_id, accion, entidad, detalle)
+            VALUES (@uid, @acc, 'gastos_fijos_cuotas_mensuales', @det);", conn))
+        {
+            cmdAud.Parameters.AddWithValue("uid", CurrentUserIdDb);
+            cmdAud.Parameters.AddWithValue("acc", esHistorico ? "CUOTA_FIJA_HISTORICA_ELIMINADA_ADMIN" : "CUOTA_FIJA_ELIMINADA");
+            cmdAud.Parameters.AddWithValue("det", $"cuota_id={cuotaId}; nombre={nombre}; periodo={periodoMes}; fecha={fechaRef:yyyy-MM-dd}");
+            await cmdAud.ExecuteNonQueryAsync();
+        }
+
+        InvalidarCachesOperativos();
+        return (true, $"Cuota programada '{nombre}' eliminada correctamente" + (txId.HasValue ? " (incluyendo su asiento en Libro Diario)." : "."));
     }
 
     public async Task<(bool Ok, string Message)> ProcesarTodasCuotasPendientesMesAsync(string? periodoMes)
@@ -5705,4 +5980,5 @@ public class GastoFijoPlantillaInput
     public string? Proveedor { get; set; }
     public string? Observaciones { get; set; }
     public bool Activo { get; set; } = true;
+    public bool AplicarAPendientesPasadas { get; set; } = false;
 }

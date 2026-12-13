@@ -5,6 +5,11 @@
     var inv = System.Globalization.CultureInfo.InvariantCulture;
     var centrosJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.BarrasCentroCosto);
     var flujoJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.BarrasMensuales);
+    var defaultTab = !string.IsNullOrWhiteSpace(Model.Tab)
+        ? Model.Tab.Trim().ToLowerInvariant()
+        : (Model.Data.PlantillasGastosFijos.Count > 0 || Model.Data.CuotasFijosMes.Count > 0
+            ? "fijos"
+            : (Model.Data.GastosRecientes.Count > 0 ? "libro" : "matriz"));
 }
 
 <div class="p-4 sm:p-6 max-w-[1440px] mx-auto flex flex-col gap-5">
@@ -162,7 +167,11 @@
                 <div class="bg-amber-500 h-3 transition-all" style="width: @pctVar.ToString(inv)%"></div>
             </div>
             <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="activarTabP('fijos')" class="text-[11px] font-bold text-indigo-800 hover:underline">Gestionar Fijos Recurrentes →</button>
+                <button type="button" onclick="activarTabP('fijos')" class="text-[11px] font-bold text-indigo-800 hover:underline">Ver / Editar Costos Fijos →</button>
+                <span class="text-outline">·</span>
+                <button type="button" onclick="activarTabP('libro')" class="text-[11px] font-bold text-primary hover:underline">CRUD Costos (Libro Diario)</button>
+                <span class="text-outline">·</span>
+                <button type="button" onclick="activarTabP('centros')" class="text-[11px] font-bold text-on-surface-variant hover:underline">Centros de Costo</button>
                 <span class="text-outline">·</span>
                 <button type="button" onclick="abrirModalGasto('variable')" class="text-[11px] font-bold text-amber-900 hover:underline">+ Registrar Compra Imprevista</button>
             </div>
@@ -199,14 +208,17 @@
     <!-- Pestañas de Gestión -->
     <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-xs overflow-hidden">
         <div class="border-b border-outline-variant bg-surface-container-low px-4 pt-3 flex gap-2 overflow-x-auto" role="tablist">
-            <button type="button" onclick="activarTabP('matriz')" id="tab-btn-matriz" class="px-4 py-2 text-xs font-bold rounded-t-xl border border-b-0 border-outline-variant bg-surface-container-lowest text-primary">
-                Matriz Presupuestaria (@Model.Data.Presupuestos.Count)
-            </button>
-            <button type="button" onclick="activarTabP('fijos')" id="tab-btn-fijos" class="px-4 py-2 text-xs font-bold rounded-t-xl text-on-surface-variant hover:text-on-surface">
+            <button type="button" onclick="activarTabP('fijos')" id="tab-btn-fijos" class="px-4 py-2 text-xs font-bold rounded-t-xl border border-b-0 border-outline-variant bg-surface-container-lowest text-primary">
                 Gastos Fijos / Estáticos (@Model.Data.PlantillasGastosFijos.Count)
             </button>
             <button type="button" onclick="activarTabP('libro')" id="tab-btn-libro" class="px-4 py-2 text-xs font-bold rounded-t-xl text-on-surface-variant hover:text-on-surface">
-                Libro Diario &amp; Labores (@Model.Data.GastosRecientes.Count)
+                CRUD Costos / Libro Diario (@Model.Data.GastosRecientes.Count)
+            </button>
+            <button type="button" onclick="activarTabP('matriz')" id="tab-btn-matriz" class="px-4 py-2 text-xs font-bold rounded-t-xl text-on-surface-variant hover:text-on-surface">
+                Matriz Presupuestaria (@Model.Data.Presupuestos.Count)
+            </button>
+            <button type="button" onclick="activarTabP('centros')" id="tab-btn-centros" class="px-4 py-2 text-xs font-bold rounded-t-xl text-on-surface-variant hover:text-on-surface">
+                Centros de Costo (@Model.Data.ListaCentrosCosto.Count)
             </button>
             <button type="button" onclick="activarTabP('clinica')" id="tab-btn-clinica" class="px-4 py-2 text-xs font-bold rounded-t-xl text-on-surface-variant hover:text-on-surface">
                 Auditoría Sanitaria (@Model.Data.TratamientosAuditoria.Count)
@@ -403,136 +415,36 @@
                 </div>
             </div>
 
-            <!-- Cronograma Consecutivo de Pagos del Mes -->
-            <div class="border border-outline-variant rounded-xl overflow-hidden">
-                <div class="px-3.5 py-2.5 bg-surface-container-low border-b border-outline-variant flex items-center justify-between text-xs">
-                    <span class="font-bold text-on-surface flex items-center gap-1.5">
-                        <span class="material-symbols-outlined text-[16px] text-primary">receipt_long</span>
-                        <span>Pagos Programados &amp; Procesamiento del Mes (@mesLabel)</span>
+            <!-- Política de Corte Diario y Protección Histórica -->
+            <div class="px-3.5 py-2.5 rounded-xl border text-[11px] flex flex-wrap items-center justify-between gap-2 @(Model.EsAdmin ? "bg-emerald-50/70 border-emerald-200 text-emerald-950" : "bg-amber-50/80 border-amber-200 text-amber-950")">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[16px]">@(Model.EsAdmin ? "admin_panel_settings" : "lock_clock")</span>
+                    <span>
+                        @if (Model.EsAdmin)
+                        {
+                            <strong>Corte diario activo (Modo Administrador):</strong>
+                            <span>al editar un costo fijo se actualiza desde hoy (<strong>@DateTime.Today.ToString("dd/MM/yyyy")</strong>) en adelante sin alterar días anteriores; como Administrador puedes editar o anular registros históricos con respaldo en auditoría.</span>
+                        }
+                        else
+                        {
+                            <strong>Regla de corte diario:</strong>
+                            <span>los costos y pagos de días anteriores quedan bloqueados; únicamente un Administrador puede modificar o anular registros históricos.</span>
+                        }
                     </span>
-                    <span class="text-[11px] text-outline">Procesa cada fecha con su monto real de factura/planilla</span>
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-left border-collapse text-xs">
-                        <thead>
-                            <tr class="bg-surface-container-high font-bold border-b border-outline-variant">
-                                <th class="p-2.5">Fecha Prog.</th>
-                                <th class="p-2.5">Concepto / Cuota</th>
-                                <th class="p-2.5">Categoría · Centro</th>
-                                <th class="p-2.5 text-right">Pensado (Presup.)</th>
-                                <th class="p-2.5 text-right">Pagado Real</th>
-                                <th class="p-2.5 text-right">Desvío (+/-)</th>
-                                <th class="p-2.5 text-center">Estado</th>
-                                <th class="p-2.5 text-center">Acción</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-outline-variant/60">
-                            @foreach (var c in Model.Data.CuotasFijosMes)
-                            {
-                                var pagado = c.Estado == "pagado";
-                                var symC = c.MonedaOriginal == "USD" ? "$ " : "C$ ";
-                                var badgeEstado = pagado
-                                    ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                                    : (c.EsVencida ? "bg-red-100 text-red-800 border-red-300" : "bg-amber-100 text-amber-900 border-amber-300");
-                                var txtEstado = pagado
-                                    ? $"Pagado {(c.FechaPagoReal?.ToString("dd/MM") ?? "")}"
-                                    : (c.EsVencida ? "Vencido" : "Pendiente");
-                                <tr class="hover:bg-surface-container-low/50">
-                                    <td class="p-2.5 font-mono font-bold whitespace-nowrap">
-                                        @c.FechaProgramada.ToString("dd/MM/yyyy")
-                                    </td>
-                                    <td class="p-2.5">
-                                        <div class="font-bold text-on-surface">
-                                            @c.PlantillaNombre
-                                            @if (c.TotalCuotas > 1)
-                                            {
-                                                <span class="ml-1 px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono text-[10px]">Cuota @c.NumeroCuota/@c.TotalCuotas</span>
-                                            }
-                                        </div>
-                                        <div class="text-[10px] text-outline">@c.Proveedor @(string.IsNullOrWhiteSpace(c.NumeroFactura) ? "" : $"· Fact: {c.NumeroFactura}")</div>
-                                    </td>
-                                    <td class="p-2.5">
-                                        <div class="text-[11px] font-semibold">@c.CategoriaContable</div>
-                                        <div class="text-[10px] text-outline">@c.CentroCostoCodigo · @c.LoteCodigo</div>
-                                    </td>
-                                    <td class="p-2.5 text-right font-mono font-bold tabular-nums">
-                                        <div>@symC@c.MontoPresupuestadoOrig.ToString("N2")</div>
-                                        <div class="text-[10px] text-outline">$ @c.MontoPresupuestadoUsd.ToString("N2") USD</div>
-                                    </td>
-                                    <td class="p-2.5 text-right font-mono font-extrabold tabular-nums">
-                                        @if (pagado)
-                                        {
-                                            <div class="text-primary">@symC@c.MontoPagadoOrig.ToString("N2")</div>
-                                            <div class="text-[10px] text-outline">$ @c.MontoPagadoUsd.ToString("N2") USD</div>
-                                        }
-                                        else
-                                        {
-                                            <span class="text-outline">—</span>
-                                        }
-                                    </td>
-                                    <td class="p-2.5 text-right font-mono font-bold tabular-nums">
-                                        @if (pagado)
-                                        {
-                                            var colDif = c.DiferenciaOrig < 0 ? "text-emerald-700" : (c.DiferenciaOrig > 0 ? "text-red-700" : "text-teal-700");
-                                            var lblDif = c.DiferenciaOrig < 0 ? "Menos (Ahorro)" : (c.DiferenciaOrig > 0 ? "Más (Exceso)" : "Exacto");
-                                            <div class="@colDif">@(c.DiferenciaOrig >= 0 ? "+" : "-")@symC@Math.Abs(c.DiferenciaOrig).ToString("N2")</div>
-                                            <div class="text-[9px] @colDif">@lblDif</div>
-                                        }
-                                        else
-                                        {
-                                            <span class="text-outline">—</span>
-                                        }
-                                    </td>
-                                    <td class="p-2.5 text-center whitespace-nowrap">
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border @badgeEstado">@txtEstado</span>
-                                    </td>
-                                    <td class="p-2.5 text-center whitespace-nowrap">
-                                        @if (!pagado)
-                                        {
-                                            <button type="button" onclick="abrirProcesarCuotaFija(this)"
-                                                    data-id="@c.Id"
-                                                    data-nombre="@c.PlantillaNombre"
-                                                    data-cuota="@(c.TotalCuotas > 1 ? $"Cuota {c.NumeroCuota}/{c.TotalCuotas}" : "Pago único")"
-                                                    data-fecha="@c.FechaProgramada.ToString("yyyy-MM-dd")"
-                                                    data-moneda="@c.MonedaOriginal"
-                                                    data-presorig="@c.MontoPresupuestadoOrig.ToString("0.00", inv)"
-                                                    data-presusd="@c.MontoPresupuestadoUsd.ToString("0.00", inv)"
-                                                    class="px-2.5 py-1 rounded-lg bg-primary text-on-primary text-[11px] font-bold hover:bg-secondary">
-                                                Procesar Pago
-                                            </button>
-                                        }
-                                        else
-                                        {
-                                            <form method="post" asp-page-handler="RevertirPagoCuotaFija" class="inline"
-                                                  onsubmit="return confirm('¿Revertir este pago a Pendiente y eliminarlo del Libro Diario?');">
-                                                <input type="hidden" name="cuotaId" value="@c.Id" />
-                                                <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
-                                                <input type="hidden" name="mesFijos" value="@mesActualStr" />
-                                                <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container">
-                                                    Revertir
-                                                </button>
-                                            </form>
-                                        }
-                                    </td>
-                                </tr>
-                            }
-                            @if (Model.Data.CuotasFijosMes.Count == 0)
-                            {
-                                <tr>
-                                    <td colspan="8" class="p-6 text-center text-on-surface-variant">
-                                        No hay pagos programados en @mesLabel. Crea un Gasto Fijo o pulsa <strong>Cargar Presupuesto del Mes</strong>.
-                                    </td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
                 </div>
             </div>
 
-            <!-- Tabla de Plantillas Base Consecutivas -->
+            <!-- Tabla Principal de Costos Fijos / Estáticos (Ver, Editar, Pausar, Eliminar) -->
             <div class="border border-outline-variant rounded-xl overflow-hidden">
-                <div class="px-3.5 py-2 bg-surface-container-low border-b border-outline-variant text-xs font-bold text-on-surface">
-                    Plantillas Consecutivas Activas &amp; Balance del Mes por Concepto
+                <div class="px-3.5 py-2.5 bg-surface-container-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="font-bold text-on-surface flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px] text-indigo-700">settings_applications</span>
+                        <span>Catálogo de Costos Fijos / Estáticos (@Model.Data.PlantillasGastosFijos.Count) — Ver, Editar, Pausar o Eliminar</span>
+                    </span>
+                    <button type="button" onclick="abrirModalPlantillaFija()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-700 text-white text-[11px] font-bold hover:bg-indigo-800">
+                        <span class="material-symbols-outlined text-[14px]">add</span>
+                        <span>+ Nuevo Costo Fijo</span>
+                    </button>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left border-collapse text-xs">
@@ -621,8 +533,9 @@
                                                     data-prov="@pf.Proveedor"
                                                     data-obs="@pf.Observaciones"
                                                     data-activo="@(pf.Activo ? "true" : "false")"
-                                                    class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container-low text-primary" title="Editar plantilla">
-                                                <span class="material-symbols-outlined text-[15px]">edit</span>
+                                                    class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-outline-variant hover:bg-surface-container-low text-primary font-bold text-[10px]" title="Editar costo fijo">
+                                                <span class="material-symbols-outlined text-[14px]">edit</span>
+                                                <span>Editar</span>
                                             </button>
                                             <form method="post" asp-page-handler="TogglePlantillaFija" class="inline">
                                                 <input type="hidden" name="id" value="@pf.Id" />
@@ -633,11 +546,11 @@
                                                     @(pf.Activo ? "Pausar" : "Activar")
                                                 </button>
                                             </form>
-                                            <form method="post" asp-page-handler="EliminarPlantillaFija" class="inline" onsubmit="return confirm('¿Eliminar esta plantilla de gasto fijo? Se conservarán las transacciones ya asentadas en el Libro Diario.');">
+                                            <form method="post" asp-page-handler="EliminarPlantillaFija" class="inline" onsubmit="return confirm('¿Eliminar este costo fijo estático? Las cuotas ya pagadas en días anteriores conservan su respaldo contable.');">
                                                 <input type="hidden" name="id" value="@pf.Id" />
                                                 <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
                                                 <input type="hidden" name="mesFijos" value="@mesActualStr" />
-                                                <button type="submit" class="p-1.5 rounded-lg border border-error/30 hover:bg-error-container text-error" title="Eliminar plantilla">
+                                                <button type="submit" class="p-1.5 rounded-lg border border-error/30 hover:bg-error-container text-error" title="Eliminar costo fijo">
                                                     <span class="material-symbols-outlined text-[15px]">delete</span>
                                                 </button>
                                             </form>
@@ -649,7 +562,174 @@
                             {
                                 <tr>
                                     <td colspan="7" class="p-8 text-center text-on-surface-variant">
-                                        Aún no hay gastos fijos estáticos configurados. Haz clic en <strong>+ Nuevo Gasto Fijo</strong> para registrar energía eléctrica, agua, planilla o alquiler.
+                                        Aún no hay gastos fijos estáticos configurados. Haz clic en <strong>+ Nuevo Costo Fijo</strong> para registrar energía eléctrica, agua, planilla o alquiler.
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Cronograma Consecutivo de Pagos y Cuotas del Mes -->
+            <div class="border border-outline-variant rounded-xl overflow-hidden">
+                <div class="px-3.5 py-2.5 bg-surface-container-low border-b border-outline-variant flex items-center justify-between text-xs">
+                    <span class="font-bold text-on-surface flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px] text-primary">receipt_long</span>
+                        <span>Pagos Programados &amp; Procesamiento del Mes (@mesLabel)</span>
+                    </span>
+                    <span class="text-[11px] text-outline">Procesa, edita o elimina cuotas; las fechas anteriores al día de hoy requieren rol Administrador</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-surface-container-high font-bold border-b border-outline-variant">
+                                <th class="p-2.5">Fecha Prog.</th>
+                                <th class="p-2.5">Concepto / Cuota</th>
+                                <th class="p-2.5">Categoría · Centro</th>
+                                <th class="p-2.5 text-right">Pensado (Presup.)</th>
+                                <th class="p-2.5 text-right">Pagado Real</th>
+                                <th class="p-2.5 text-right">Desvío (+/-)</th>
+                                <th class="p-2.5 text-center">Estado</th>
+                                <th class="p-2.5 text-center">Acción</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-outline-variant/60">
+                            @foreach (var c in Model.Data.CuotasFijosMes)
+                            {
+                                var pagado = c.Estado == "pagado";
+                                var fechaRefC = (pagado ? (c.FechaPagoReal ?? c.FechaProgramada) : c.FechaProgramada).Date;
+                                var esHistCuota = fechaRefC < DateTime.Today;
+                                var puedeEditarCuota = !esHistCuota || Model.EsAdmin;
+                                var symC = c.MonedaOriginal == "USD" ? "$ " : "C$ ";
+                                var badgeEstado = pagado
+                                    ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                    : (c.EsVencida ? "bg-red-100 text-red-800 border-red-300" : "bg-amber-100 text-amber-900 border-amber-300");
+                                var txtEstado = pagado
+                                    ? $"Pagado {(c.FechaPagoReal?.ToString("dd/MM") ?? "")}"
+                                    : (c.EsVencida ? "Vencido" : "Pendiente");
+                                <tr class="hover:bg-surface-container-low/50">
+                                    <td class="p-2.5 font-mono font-bold whitespace-nowrap">
+                                        <div>@c.FechaProgramada.ToString("dd/MM/yyyy")</div>
+                                        @if (esHistCuota)
+                                        {
+                                            <span class="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-stone-100 text-stone-700 border border-stone-300 text-[9px] font-sans font-bold">Histórico</span>
+                                        }
+                                    </td>
+                                    <td class="p-2.5">
+                                        <div class="font-bold text-on-surface">
+                                            @c.PlantillaNombre
+                                            @if (c.TotalCuotas > 1)
+                                            {
+                                                <span class="ml-1 px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono text-[10px]">Cuota @c.NumeroCuota/@c.TotalCuotas</span>
+                                            }
+                                        </div>
+                                        <div class="text-[10px] text-outline">@c.Proveedor @(string.IsNullOrWhiteSpace(c.NumeroFactura) ? "" : $"· Fact: {c.NumeroFactura}")</div>
+                                    </td>
+                                    <td class="p-2.5">
+                                        <div class="text-[11px] font-semibold">@c.CategoriaContable</div>
+                                        <div class="text-[10px] text-outline">@c.CentroCostoCodigo · @c.LoteCodigo</div>
+                                    </td>
+                                    <td class="p-2.5 text-right font-mono font-bold tabular-nums">
+                                        <div>@symC@c.MontoPresupuestadoOrig.ToString("N2")</div>
+                                        <div class="text-[10px] text-outline">$ @c.MontoPresupuestadoUsd.ToString("N2") USD</div>
+                                    </td>
+                                    <td class="p-2.5 text-right font-mono font-extrabold tabular-nums">
+                                        @if (pagado)
+                                        {
+                                            <div class="text-primary">@symC@c.MontoPagadoOrig.ToString("N2")</div>
+                                            <div class="text-[10px] text-outline">$ @c.MontoPagadoUsd.ToString("N2") USD</div>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-outline">—</span>
+                                        }
+                                    </td>
+                                    <td class="p-2.5 text-right font-mono font-bold tabular-nums">
+                                        @if (pagado)
+                                        {
+                                            var colDif = c.DiferenciaOrig < 0 ? "text-emerald-700" : (c.DiferenciaOrig > 0 ? "text-red-700" : "text-teal-700");
+                                            var lblDif = c.DiferenciaOrig < 0 ? "Menos (Ahorro)" : (c.DiferenciaOrig > 0 ? "Más (Exceso)" : "Exacto");
+                                            <div class="@colDif">@(c.DiferenciaOrig >= 0 ? "+" : "-")@symC@Math.Abs(c.DiferenciaOrig).ToString("N2")</div>
+                                            <div class="text-[9px] @colDif">@lblDif</div>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-outline">—</span>
+                                        }
+                                    </td>
+                                    <td class="p-2.5 text-center whitespace-nowrap">
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border @badgeEstado">@txtEstado</span>
+                                    </td>
+                                    <td class="p-2.5 text-center whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1">
+                                            @if (!pagado)
+                                            {
+                                                <button type="button" onclick="abrirProcesarCuotaFija(this)"
+                                                        data-id="@c.Id"
+                                                        data-nombre="@c.PlantillaNombre"
+                                                        data-cuota="@(c.TotalCuotas > 1 ? $"Cuota {c.NumeroCuota}/{c.TotalCuotas}" : "Pago único")"
+                                                        data-fecha="@c.FechaProgramada.ToString("yyyy-MM-dd")"
+                                                        data-moneda="@c.MonedaOriginal"
+                                                        data-presorig="@c.MontoPresupuestadoOrig.ToString("0.00", inv)"
+                                                        data-presusd="@c.MontoPresupuestadoUsd.ToString("0.00", inv)"
+                                                        class="px-2 py-1 rounded-lg bg-primary text-on-primary text-[10px] font-bold hover:bg-secondary">
+                                                    Procesar
+                                                </button>
+                                            }
+                                            else if (puedeEditarCuota)
+                                            {
+                                                <form method="post" asp-page-handler="RevertirPagoCuotaFija" class="inline"
+                                                      onsubmit="return confirm('¿Revertir este pago a Pendiente y eliminarlo del Libro Diario?');">
+                                                    <input type="hidden" name="cuotaId" value="@c.Id" />
+                                                    <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+                                                    <input type="hidden" name="mesFijos" value="@mesActualStr" />
+                                                    <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container">
+                                                        Revertir
+                                                    </button>
+                                                </form>
+                                            }
+
+                                            @if (puedeEditarCuota)
+                                            {
+                                                <button type="button" onclick="abrirEditarCuotaFija(this)"
+                                                        data-id="@c.Id"
+                                                        data-nombre="@c.PlantillaNombre"
+                                                        data-estado="@c.Estado"
+                                                        data-hist="@(esHistCuota ? "1" : "0")"
+                                                        data-fprog="@c.FechaProgramada.ToString("yyyy-MM-dd")"
+                                                        data-fpago="@((c.FechaPagoReal ?? c.FechaProgramada).ToString("yyyy-MM-dd"))"
+                                                        data-moneda="@c.MonedaOriginal"
+                                                        data-presorig="@c.MontoPresupuestadoOrig.ToString("0.00", inv)"
+                                                        data-pagorig="@c.MontoPagadoOrig.ToString("0.00", inv)"
+                                                        data-factura="@c.NumeroFactura"
+                                                        data-obs="@c.ObservacionesPago"
+                                                        class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container-low text-primary" title="Editar cuota programada">
+                                                    <span class="material-symbols-outlined text-[14px]">edit</span>
+                                                </button>
+                                                <form method="post" asp-page-handler="EliminarCuotaFija" class="inline"
+                                                      onsubmit="return confirm('¿Eliminar esta cuota de @c.PlantillaNombre? @(pagado ? "También se anulará su asiento en el Libro Diario." : "")');">
+                                                    <input type="hidden" name="cuotaId" value="@c.Id" />
+                                                    <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+                                                    <input type="hidden" name="mesFijos" value="@mesActualStr" />
+                                                    <button type="submit" class="p-1.5 rounded-lg border border-error/30 hover:bg-error-container text-error" title="Eliminar cuota">
+                                                        <span class="material-symbols-outlined text-[14px]">delete</span>
+                                                    </button>
+                                                </form>
+                                            }
+                                            else
+                                            {
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-600 border border-stone-300" title="Solo Administrador puede modificar cuotas anteriores a hoy">🔒 Solo Admin</span>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                            @if (Model.Data.CuotasFijosMes.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="8" class="p-6 text-center text-on-surface-variant">
+                                        No hay pagos programados en @mesLabel. Crea un Gasto Fijo o pulsa <strong>Cargar Presupuesto del Mes</strong>.
                                     </td>
                                 </tr>
                             }
@@ -659,99 +739,215 @@
             </div>
         </div>
 
-        <!-- Tab 2: Libro Diario & Labores Imputadas -->
-        <div id="tab-libro" class="hidden p-4 overflow-x-auto">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 pb-3 border-b border-outline-variant/60">
+        <!-- Tab 2: CRUD Costos / Libro Diario & Labores Imputadas -->
+        <div id="tab-libro" class="hidden p-4 flex flex-col gap-3">
+            <div class="px-3.5 py-2.5 rounded-xl border text-[11px] flex flex-wrap items-center justify-between gap-2 @(Model.EsAdmin ? "bg-emerald-50/70 border-emerald-200 text-emerald-950" : "bg-amber-50/80 border-amber-200 text-amber-950")">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[16px]">@(Model.EsAdmin ? "verified_user" : "lock")</span>
+                    <span>
+                        @if (Model.EsAdmin)
+                        {
+                            <strong>CRUD Completo de Costos (Administrador):</strong>
+                            <span>puedes crear, consultar, editar y anular costos de hoy y de días anteriores (los cambios históricos quedan registrados en auditoría).</span>
+                        }
+                        else
+                        {
+                            <strong>Corte Diario de Costos:</strong>
+                            <span>solo puedes editar o eliminar costos del día de hoy (<strong>@DateTime.Today.ToString("dd/MM/yyyy")</strong>). Los días anteriores están bloqueados para tu rol.</span>
+                        }
+                    </span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="abrirModalGasto('fijo')" class="px-2.5 py-1 rounded-lg bg-indigo-700 text-white font-bold text-[11px] hover:bg-indigo-800">+ Nuevo Fijo</button>
+                    <button type="button" onclick="abrirModalGasto('variable')" class="px-2.5 py-1 rounded-lg bg-primary text-on-primary font-bold text-[11px] hover:bg-secondary">+ Nuevo Costo</button>
+                </div>
+            </div>
+
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pb-3 border-b border-outline-variant/60">
                 <div class="flex flex-wrap items-center gap-1.5 text-xs">
                     <button type="button" onclick="filtrarLibroDiario('todos', this)" class="libro-filtro-btn px-3 py-1 rounded-full font-bold bg-primary text-on-primary">Todos</button>
                     <button type="button" onclick="filtrarLibroDiario('fijo', this)" class="libro-filtro-btn px-3 py-1 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container">Fijos / Estáticos</button>
                     <button type="button" onclick="filtrarLibroDiario('variable', this)" class="libro-filtro-btn px-3 py-1 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container">Variables / Variados</button>
                     <button type="button" onclick="filtrarLibroDiario('no_planificado', this)" class="libro-filtro-btn px-3 py-1 rounded-full font-bold bg-surface-container-low text-on-surface-variant hover:bg-surface-container">No Planificados</button>
+                    <span class="text-outline px-1">|</span>
+                    <button type="button" onclick="filtrarPeriodoLibro('todos', this)" class="libro-per-btn px-2.5 py-1 rounded-full font-bold bg-stone-800 text-white text-[11px]">Todas las fechas</button>
+                    <button type="button" onclick="filtrarPeriodoLibro('vigente', this)" class="libro-per-btn px-2.5 py-1 rounded-full font-bold bg-surface-container-low text-on-surface-variant text-[11px]">Hoy / Futuros</button>
+                    <button type="button" onclick="filtrarPeriodoLibro('historico', this)" class="libro-per-btn px-2.5 py-1 rounded-full font-bold bg-surface-container-low text-on-surface-variant text-[11px]">Históricos (&lt; Hoy)</button>
                 </div>
-                <input type="text" id="libro-buscar" oninput="aplicarFiltroLibroDiario()" placeholder="Buscar por concepto, proveedor, factura..." class="w-full sm:w-72 rounded-xl border border-outline-variant bg-surface px-3 py-1.5 text-xs" />
+                <input type="text" id="libro-buscar" oninput="aplicarFiltroLibroDiario()" placeholder="Buscar por concepto, proveedor, factura..." class="w-full lg:w-72 rounded-xl border border-outline-variant bg-surface px-3 py-1.5 text-xs" />
             </div>
-            <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                    <tr class="bg-surface-container-high font-bold border-b border-outline-variant">
-                        <th class="p-3">Fecha</th>
-                        <th class="p-3">Lote / Centro</th>
-                        <th class="p-3">Naturaleza &amp; Tipo</th>
-                        <th class="p-3">Concepto</th>
-                        <th class="p-3">Proveedor / Factura</th>
-                        <th class="p-3 text-right">Monto</th>
-                        <th class="p-3 text-center">Acciones</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-outline-variant/60">
-                    @foreach (var g in Model.Data.GastosRecientes)
-                    {
-                        var esFijoRow = string.Equals(g.NaturalezaGasto, "fijo", StringComparison.OrdinalIgnoreCase);
-                        var natKey = esFijoRow ? "fijo" : (g.EsPlanificado ? "variable" : "no_planificado");
-                        var searchTxt = $"{g.LoteCodigo} {g.CentroCosto} {g.Concepto} {g.Proveedor} {g.NumeroFactura} {g.CategoriaContable} {g.TipoMovimiento}".ToLowerInvariant();
-                        <tr class="libro-row hover:bg-surface-container-low/50" data-nat="@natKey" data-esfijo="@(esFijoRow ? "1" : "0")" data-search="@searchTxt">
-                            <td class="p-3 whitespace-nowrap tabular-nums">@g.Fecha.ToString("dd/MM/yyyy")</td>
-                            <td class="p-3">
-                                <div class="font-bold">@g.LoteCodigo</div>
-                                <div class="text-[10px] text-outline">@g.CentroCosto</div>
-                            </td>
-                            <td class="p-3">
-                                <div class="flex flex-wrap items-center gap-1">
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border @(esFijoRow ? "bg-indigo-50 text-indigo-800 border-indigo-200" : "bg-stone-100 text-stone-800 border-stone-300")">
-                                        @(esFijoRow ? "FIJO" : "VARIABLE")
-                                    </span>
-                                    @if (!esFijoRow && !g.EsPlanificado)
-                                    {
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">NO PLANIFICADO</span>
-                                    }
-                                </div>
-                                <div class="text-[10px] text-outline mt-0.5">@g.CategoriaContable · @g.TipoMovimiento</div>
-                            </td>
-                            <td class="p-3 font-medium">@g.Concepto</td>
-                            <td class="p-3 text-on-surface-variant">
-                                <div>@(!string.IsNullOrWhiteSpace(g.Proveedor) ? g.Proveedor : g.RegistradoPor)</div>
-                                @if (!string.IsNullOrWhiteSpace(g.NumeroFactura))
-                                {
-                                    <div class="text-[10px] text-outline">Fact: @g.NumeroFactura</div>
-                                }
-                            </td>
-                            <td class="p-3 text-right font-extrabold tabular-nums">
-                                <span class="money-val" data-usd="@g.MontoUsd.ToString(inv)">$ @g.MontoUsd.ToString("N2")</span>
-                                <div class="text-[10px] text-outline">C$ @((g.MontoUsd * 36.80m).ToString("N2"))</div>
-                            </td>
-                            <td class="p-3 text-center whitespace-nowrap">
-                                <div class="inline-flex items-center gap-1">
-                                    <button type="button" onclick="abrirEditarGasto(this)"
-                                            data-id="@g.Id"
-                                            data-lote="@(g.LoteId?.ToString() ?? "")"
-                                            data-cc="@g.CentroCostoId"
-                                            data-fecha="@g.Fecha.ToString("yyyy-MM-dd")"
-                                            data-monto="@g.MontoUsd.ToString("0.00", inv)"
-                                            data-concepto="@g.Concepto"
-                                            data-prov="@g.Proveedor"
-                                            data-factura="@g.NumeroFactura"
-                                            data-nat="@g.NaturalezaGasto"
-                                            data-cat="@g.CategoriaContable"
-                                            data-planif="@(g.EsPlanificado ? "true" : "false")"
-                                            class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container-low text-primary" title="Editar labor / movimiento">
-                                        <span class="material-symbols-outlined text-[16px]">edit</span>
-                                    </button>
-                                    <form method="post" asp-page-handler="EliminarGasto" class="inline" onsubmit="return confirm('¿Anular y revertir esta transacción?');">
-                                        <input type="hidden" name="transaccionId" value="@g.Id" />
-                                        <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
-                                        <button type="submit" class="p-1.5 rounded-lg border border-error/30 hover:bg-error-container text-error" title="Anular gasto">
-                                            <span class="material-symbols-outlined text-[16px]">delete</span>
-                                        </button>
-                                    </form>
-                                </div>
-                            </td>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-high font-bold border-b border-outline-variant">
+                            <th class="p-3">Fecha</th>
+                            <th class="p-3">Lote / Centro</th>
+                            <th class="p-3">Naturaleza &amp; Tipo</th>
+                            <th class="p-3">Concepto</th>
+                            <th class="p-3">Proveedor / Factura</th>
+                            <th class="p-3 text-right">Monto</th>
+                            <th class="p-3 text-center">Acciones</th>
                         </tr>
-                    }
-                    @if (Model.Data.GastosRecientes.Count == 0)
-                    {
-                        <tr><td colspan="7" class="p-8 text-center text-on-surface-variant">Sin transacciones recientes.</td></tr>
-                    }
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody class="divide-y divide-outline-variant/60">
+                        @foreach (var g in Model.Data.GastosRecientes)
+                        {
+                            var esFijoRow = string.Equals(g.NaturalezaGasto, "fijo", StringComparison.OrdinalIgnoreCase);
+                            var natKey = esFijoRow ? "fijo" : (g.EsPlanificado ? "variable" : "no_planificado");
+                            var puedeEditarRow = !g.EsHistorico || Model.EsAdmin;
+                            var searchTxt = $"{g.LoteCodigo} {g.CentroCosto} {g.Concepto} {g.Proveedor} {g.NumeroFactura} {g.CategoriaContable} {g.TipoMovimiento}".ToLowerInvariant();
+                            <tr class="libro-row hover:bg-surface-container-low/50" data-nat="@natKey" data-esfijo="@(esFijoRow ? "1" : "0")" data-hist="@(g.EsHistorico ? "1" : "0")" data-search="@searchTxt">
+                                <td class="p-3 whitespace-nowrap tabular-nums">
+                                    <div class="font-semibold">@g.Fecha.ToString("dd/MM/yyyy")</div>
+                                    <span class="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold border @(g.EsHistorico ? "bg-stone-100 text-stone-700 border-stone-300" : "bg-emerald-50 text-emerald-800 border-emerald-200")">
+                                        @(g.EsHistorico ? "Histórico" : "Hoy / Vigente")
+                                    </span>
+                                </td>
+                                <td class="p-3">
+                                    <div class="font-bold">@g.LoteCodigo</div>
+                                    <div class="text-[10px] text-outline">@g.CentroCosto</div>
+                                </td>
+                                <td class="p-3">
+                                    <div class="flex flex-wrap items-center gap-1">
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border @(esFijoRow ? "bg-indigo-50 text-indigo-800 border-indigo-200" : "bg-stone-100 text-stone-800 border-stone-300")">
+                                            @(esFijoRow ? "FIJO" : "VARIABLE")
+                                        </span>
+                                        @if (!esFijoRow && !g.EsPlanificado)
+                                        {
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">NO PLANIFICADO</span>
+                                        }
+                                    </div>
+                                    <div class="text-[10px] text-outline mt-0.5">@g.CategoriaContable · @g.TipoMovimiento</div>
+                                </td>
+                                <td class="p-3 font-medium">@g.Concepto</td>
+                                <td class="p-3 text-on-surface-variant">
+                                    <div>@(!string.IsNullOrWhiteSpace(g.Proveedor) ? g.Proveedor : g.RegistradoPor)</div>
+                                    @if (!string.IsNullOrWhiteSpace(g.NumeroFactura))
+                                    {
+                                        <div class="text-[10px] text-outline">Fact: @g.NumeroFactura</div>
+                                    }
+                                </td>
+                                <td class="p-3 text-right font-extrabold tabular-nums">
+                                    <span class="money-val" data-usd="@g.MontoUsd.ToString(inv)">$ @g.MontoUsd.ToString("N2")</span>
+                                    <div class="text-[10px] text-outline">C$ @((g.MontoUsd * 36.80m).ToString("N2"))</div>
+                                </td>
+                                <td class="p-3 text-center whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        <button type="button" onclick="abrirVerGasto(this)"
+                                                data-lote="@g.LoteCodigo"
+                                                data-cc="@g.CentroCosto"
+                                                data-fecha="@g.Fecha.ToString("dd/MM/yyyy")"
+                                                data-montousd="@g.MontoUsd.ToString("N2", inv)"
+                                                data-montonio="@((g.MontoUsd * 36.80m).ToString("N2", inv))"
+                                                data-concepto="@g.Concepto"
+                                                data-prov="@g.Proveedor"
+                                                data-factura="@g.NumeroFactura"
+                                                data-nat="@(esFijoRow ? "Fijo / Estático" : "Variable / Operativo")"
+                                                data-cat="@g.CategoriaContable"
+                                                data-tipo="@g.TipoMovimiento"
+                                                data-regpor="@g.RegistradoPor"
+                                                data-planif="@(g.EsPlanificado ? "Sí (Planificado)" : "No (Imprevisto)")"
+                                                data-hist="@(g.EsHistorico ? "Histórico (< Hoy)" : "Vigente (Hoy / Futuro)")"
+                                                class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container-low text-on-surface-variant" title="Ver detalle del costo">
+                                            <span class="material-symbols-outlined text-[15px]">visibility</span>
+                                        </button>
+                                        @if (puedeEditarRow)
+                                        {
+                                            <button type="button" onclick="abrirEditarGasto(this)"
+                                                    data-id="@g.Id"
+                                                    data-lote="@(g.LoteId?.ToString() ?? "")"
+                                                    data-cc="@g.CentroCostoId"
+                                                    data-fecha="@g.Fecha.ToString("yyyy-MM-dd")"
+                                                    data-monto="@g.MontoUsd.ToString("0.00", inv)"
+                                                    data-concepto="@g.Concepto"
+                                                    data-prov="@g.Proveedor"
+                                                    data-factura="@g.NumeroFactura"
+                                                    data-nat="@g.NaturalezaGasto"
+                                                    data-cat="@g.CategoriaContable"
+                                                    data-tipo="@g.TipoMovimiento"
+                                                    data-planif="@(g.EsPlanificado ? "true" : "false")"
+                                                    data-hist="@(g.EsHistorico ? "1" : "0")"
+                                                    class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container-low text-primary" title="Editar labor / costo">
+                                                <span class="material-symbols-outlined text-[16px]">edit</span>
+                                            </button>
+                                            <form method="post" asp-page-handler="EliminarGasto" class="inline" onsubmit="return confirm('@(g.EsHistorico ? "⚠️ Registro HISTÓRICO: ¿confirmas anular esta transacción como Administrador?" : "¿Anular y revertir esta transacción?")');">
+                                                <input type="hidden" name="transaccionId" value="@g.Id" />
+                                                <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+                                                <button type="submit" class="p-1.5 rounded-lg border border-error/30 hover:bg-error-container text-error" title="Anular gasto">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        }
+                                        else
+                                        {
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-600 border border-stone-300" title="Los costos de días anteriores solo pueden editarse o eliminarse por un Administrador">🔒 Solo Admin</span>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                        @if (Model.Data.GastosRecientes.Count == 0)
+                        {
+                            <tr><td colspan="7" class="p-8 text-center text-on-surface-variant">Sin transacciones recientes.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Tab 3: Centros de Costo (CRUD) -->
+        <div id="tab-centros" class="hidden p-4 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline-variant/60">
+                <div>
+                    <h3 class="font-headline text-sm font-extrabold text-on-surface">Catálogo de Centros de Costo Contables</h3>
+                    <p class="text-[11px] text-on-surface-variant">Administra los códigos de imputación y su peso presupuestal (% objetivo).</p>
+                </div>
+                <button type="button" onclick="abrirModalCentroCosto()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary">
+                    <span class="material-symbols-outlined text-[16px]">add</span>
+                    <span>+ Nuevo Centro de Costo</span>
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-high font-bold border-b border-outline-variant">
+                            <th class="p-3">Código</th>
+                            <th class="p-3">Nombre del Centro de Costo</th>
+                            <th class="p-3 text-right">Peso Presupuestal (%)</th>
+                            <th class="p-3 text-center">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-outline-variant/60">
+                        @foreach (var cc in Model.Data.ListaCentrosCosto)
+                        {
+                            <tr class="hover:bg-surface-container-low/50">
+                                <td class="p-3 font-mono font-extrabold text-primary">@cc.Codigo</td>
+                                <td class="p-3 font-semibold">@cc.Nombre</td>
+                                <td class="p-3 text-right font-mono tabular-nums">@cc.PorcentajePesoPresupuestal.ToString("N2")%</td>
+                                <td class="p-3 text-center whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        <button type="button" onclick="abrirEditarCentroCosto(this)"
+                                                data-id="@cc.Id"
+                                                data-codigo="@cc.Codigo"
+                                                data-nombre="@cc.Nombre"
+                                                data-peso="@cc.PorcentajePesoPresupuestal.ToString("0.##", inv)"
+                                                class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container-low text-primary" title="Editar centro de costo">
+                                            <span class="material-symbols-outlined text-[15px]">edit</span>
+                                        </button>
+                                        <form method="post" asp-page-handler="EliminarCentroCosto" class="inline" onsubmit="return confirm('¿Eliminar el centro de costo @cc.Codigo? Solo se permite si no tiene transacciones o presupuestos vinculados.');">
+                                            <input type="hidden" name="id" value="@cc.Id" />
+                                            <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+                                            <button type="submit" class="p-1.5 rounded-lg border border-error/30 hover:bg-error-container text-error" title="Eliminar centro de costo">
+                                                <span class="material-symbols-outlined text-[15px]">delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <!-- Tab 3: Auditoría Sanitaria Sincronizada -->
@@ -1067,12 +1263,16 @@
     </div>
 </div>
 
-<!-- Modal Editar Labor / Movimiento Contable (Solo Admin) -->
+<!-- Modal Editar Labor / Movimiento Contable (Corte diario: históricos solo Administrador) -->
 <div id="modal-editar-gasto" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
     <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div class="flex items-center justify-between border-b border-outline-variant pb-3 mb-3">
             <h2 class="font-headline text-base font-extrabold">Editar Labor o Movimiento Contable</h2>
             <button type="button" onclick="cerrarModal('modal-editar-gasto')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div id="eg-hist-aviso" class="hidden mb-3 p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-[11px] flex items-center gap-2">
+            <span class="material-symbols-outlined text-[16px]">admin_panel_settings</span>
+            <span>Registro histórico (anterior al día de hoy): solo el Administrador puede modificarlo y quedará auditado.</span>
         </div>
         <form method="post" asp-page-handler="EditarGasto" class="flex flex-col gap-3 text-xs">
             <input type="hidden" name="transaccionId" id="eg-id" />
@@ -1108,10 +1308,23 @@
                         }
                     </select>
                 </div>
-            </div>
-            <div>
-                <label class="block font-bold mb-1">Categoría Contable</label>
-                <input type="text" name="categoriaContable" id="eg-cat" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                <div>
+                    <label class="block font-bold mb-1">Categoría Contable</label>
+                    <input type="text" name="categoriaContable" id="eg-cat" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Tipo Movimiento</label>
+                    <select name="tipoMovimiento" id="eg-tipo" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                        <option value="servicio_basico">Servicios Básicos</option>
+                        <option value="mano_obra">Mano de Obra / Planilla</option>
+                        <option value="gasto_fijo_granja">Gasto Fijo General</option>
+                        <option value="compra_variada_imprevista">Compra No Planificada / Imprevisto</option>
+                        <option value="mantenimiento">Mantenimiento / Repuesto</option>
+                        <option value="compra_alimento">Compra Alimento</option>
+                        <option value="sanitario">Insumo Veterinario</option>
+                        <option value="egreso_operativo">Egreso Operativo / Labor</option>
+                    </select>
+                </div>
             </div>
             <div>
                 <label class="block font-bold mb-1">Concepto / Detalle de Labor o Gasto *</label>
@@ -1148,6 +1361,35 @@
                 <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Guardar Cambios</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- Modal Ver Detalle de Costo / Transacción -->
+<div id="modal-ver-gasto" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3">
+            <h2 class="font-headline text-base font-extrabold">Detalle Contable del Costo</h2>
+            <button type="button" onclick="cerrarModal('modal-ver-gasto')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5 bg-surface-container-low p-3 rounded-xl border border-outline-variant/70">
+            <div><span class="text-[10px] text-outline block">Fecha</span><strong id="vg-fecha"></strong></div>
+            <div><span class="text-[10px] text-outline block">Estado temporal</span><strong id="vg-hist"></strong></div>
+            <div><span class="text-[10px] text-outline block">Monto USD / NIO</span><strong class="text-primary" id="vg-monto"></strong></div>
+            <div><span class="text-[10px] text-outline block">Naturaleza</span><strong id="vg-nat"></strong></div>
+            <div><span class="text-[10px] text-outline block">Centro de Costo</span><strong id="vg-cc"></strong></div>
+            <div><span class="text-[10px] text-outline block">Lote</span><strong id="vg-lote"></strong></div>
+            <div><span class="text-[10px] text-outline block">Categoría / Tipo</span><strong id="vg-cat"></strong></div>
+            <div><span class="text-[10px] text-outline block">Planificación</span><strong id="vg-planif"></strong></div>
+            <div><span class="text-[10px] text-outline block">Proveedor</span><strong id="vg-prov"></strong></div>
+            <div><span class="text-[10px] text-outline block">Factura / Reg. por</span><strong id="vg-fac"></strong></div>
+        </div>
+        <div>
+            <span class="text-[10px] text-outline block mb-1">Concepto / Detalle completo</span>
+            <div id="vg-concepto" class="p-2.5 rounded-xl border border-outline-variant bg-surface font-medium"></div>
+        </div>
+        <div class="flex justify-end pt-2 border-t border-outline-variant">
+            <button type="button" onclick="cerrarModal('modal-ver-gasto')" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Cerrar</button>
+        </div>
     </div>
 </div>
 
@@ -1268,9 +1510,118 @@
                 <label class="block font-bold mb-1">Observaciones</label>
                 <input type="text" name="Observaciones" id="pf-obs" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
             </div>
+            <div id="pf-edit-corte-aviso" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] space-y-1.5">
+                <div class="font-bold flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[15px]">schedule</span>
+                    <span>Corte diario al editar: los cambios rigen desde hoy (@DateTime.Today.ToString("dd/MM/yyyy")) en adelante sin modificar días anteriores.</span>
+                </div>
+                @if (Model.EsAdmin)
+                {
+                    <label class="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                        <input type="checkbox" name="AplicarAPendientesPasadas" id="pf-aplicar-pasadas" value="true" class="rounded text-amber-800" />
+                        <span>(Solo Admin) Aplicar también a cuotas aún pendientes de días anteriores</span>
+                    </label>
+                }
+            </div>
             <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
                 <button type="button" onclick="cerrarModal('modal-plantilla-fija')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
                 <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-700 text-white font-bold hover:bg-indigo-800">Guardar Plantilla Fija</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Editar Cuota Programada / Pagada de Gasto Fijo -->
+<div id="modal-editar-cuota-fija" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
+        <div class="flex items-start justify-between border-b border-outline-variant pb-3">
+            <div>
+                <h2 class="font-headline text-base font-extrabold" id="ecf-titulo">Editar Cuota Fija</h2>
+                <p class="text-[11px] text-outline mt-0.5" id="ecf-subtitulo">Ajusta fecha programada o montos de la cuota</p>
+            </div>
+            <button type="button" onclick="cerrarModal('modal-editar-cuota-fija')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div id="ecf-hist-aviso" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-[11px] flex items-center gap-2">
+            <span class="material-symbols-outlined text-[15px]">admin_panel_settings</span>
+            <span>Cuota histórica (&lt; hoy): edición autorizada solo para Administrador y auditada.</span>
+        </div>
+        <form method="post" asp-page-handler="EditarCuotaFija" class="flex flex-col gap-3">
+            <input type="hidden" name="cuotaId" id="ecf-id" />
+            <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+            <input type="hidden" name="mesFijos" value="@Model.Data.PeriodoMesFijos" />
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Fecha Programada *</label>
+                    <input type="date" name="fechaProgramada" id="ecf-fprog" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Moneda</label>
+                    <select name="moneda" id="ecf-moneda" class="w-full rounded-lg border border-outline-variant bg-surface px-2 py-2 font-bold">
+                        <option value="NIO">C$ NIO</option>
+                        <option value="USD">$ USD</option>
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Monto Presupuestado (Pensado) *</label>
+                <input type="number" step="0.01" min="0.01" name="montoPresupuestado" id="ecf-pres" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-mono font-bold" />
+            </div>
+            <div id="ecf-wrap-pagado" class="hidden p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2">
+                <div class="font-bold text-emerald-950">Datos del Pago Procesado (Libro Diario)</div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block font-bold mb-1">Monto Real Pagado</label>
+                        <input type="number" step="0.01" min="0.01" name="montoPagadoReal" id="ecf-pag" class="w-full rounded-lg border border-outline-variant bg-white px-2.5 py-1.5 font-mono font-bold text-primary" />
+                    </div>
+                    <div>
+                        <label class="block font-bold mb-1">Fecha Pago Real</label>
+                        <input type="date" name="fechaPagoReal" id="ecf-fpago" class="w-full rounded-lg border border-outline-variant bg-white px-2.5 py-1.5 font-mono" />
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block font-bold mb-1">N° Factura</label>
+                        <input type="text" name="numeroFactura" id="ecf-fac" class="w-full rounded-lg border border-outline-variant bg-white px-2.5 py-1.5 font-mono" />
+                    </div>
+                    <div>
+                        <label class="block font-bold mb-1">Observaciones</label>
+                        <input type="text" name="observaciones" id="ecf-obs" class="w-full rounded-lg border border-outline-variant bg-white px-2.5 py-1.5" />
+                    </div>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModal('modal-editar-cuota-fija')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Guardar Cambios</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Crear / Editar Centro de Costo -->
+<div id="modal-centro-costo" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3">
+            <h2 class="font-headline text-base font-extrabold" id="cc-modal-titulo">Nuevo Centro de Costo</h2>
+            <button type="button" onclick="cerrarModal('modal-centro-costo')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form method="post" asp-page-handler="GuardarCentroCosto" class="flex flex-col gap-3">
+            <input type="hidden" name="Id" id="cc-id" />
+            <input type="hidden" name="LoteFiltro" value="@Model.LoteFiltro" />
+            <div>
+                <label class="block font-bold mb-1">Código *</label>
+                <input type="text" name="Codigo" id="cc-codigo" required placeholder="Ej. CC-ENERGIA" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-mono uppercase font-bold" />
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Nombre *</label>
+                <input type="text" name="Nombre" id="cc-nombre" required placeholder="Ej. Energía y Combustibles" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold" />
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Peso Presupuestal (%) *</label>
+                <input type="number" step="0.01" min="0" max="100" name="PorcentajePesoPresupuestal" id="cc-peso" value="0" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-mono font-bold" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModal('modal-centro-costo')" class="px-3 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold">Guardar Centro</button>
             </div>
         </form>
     </div>
@@ -1713,6 +2064,9 @@
             document.getElementById('pf-dia').value = String(hoy.getDate());
             document.getElementById('pf-diasem').value = String(hoy.getDay());
             document.getElementById('pf-distribuir').checked = true;
+            document.getElementById('pf-edit-corte-aviso')?.classList.add('hidden');
+            const chkPas = document.getElementById('pf-aplicar-pasadas');
+            if (chkPas) chkPas.checked = false;
             onCambiarFrecuenciaPlantilla();
             abrirModal('modal-plantilla-fija');
         }
@@ -1735,11 +2089,15 @@
             document.getElementById('pf-prov').value = d.prov || '';
             document.getElementById('pf-obs').value = d.obs || '';
             document.getElementById('pf-activo').value = d.activo || 'true';
+            document.getElementById('pf-edit-corte-aviso')?.classList.remove('hidden');
+            const chkPas = document.getElementById('pf-aplicar-pasadas');
+            if (chkPas) chkPas.checked = false;
             onCambiarFrecuenciaPlantilla();
             abrirModal('modal-plantilla-fija');
         }
 
         let filtroNatActivo = 'todos';
+        let filtroPerActivo = 'todos';
         function filtrarLibroDiario(nat, btn) {
             filtroNatActivo = nat;
             document.querySelectorAll('.libro-filtro-btn').forEach(b => {
@@ -1748,17 +2106,29 @@
             if (btn) btn.className = 'libro-filtro-btn px-3 py-1 rounded-full font-bold bg-primary text-on-primary';
             aplicarFiltroLibroDiario();
         }
+        function filtrarPeriodoLibro(per, btn) {
+            filtroPerActivo = per;
+            document.querySelectorAll('.libro-per-btn').forEach(b => {
+                b.className = 'libro-per-btn px-2.5 py-1 rounded-full font-bold bg-surface-container-low text-on-surface-variant text-[11px]';
+            });
+            if (btn) btn.className = 'libro-per-btn px-2.5 py-1 rounded-full font-bold bg-stone-800 text-white text-[11px]';
+            aplicarFiltroLibroDiario();
+        }
         function aplicarFiltroLibroDiario() {
             const q = (document.getElementById('libro-buscar')?.value || '').trim().toLowerCase();
             document.querySelectorAll('.libro-row').forEach(r => {
                 const nat = r.dataset.nat || '';
                 const esFijo = r.dataset.esfijo === '1';
+                const esHist = r.dataset.hist === '1';
                 const matchNat = filtroNatActivo === 'todos'
                     || (filtroNatActivo === 'fijo' && esFijo)
                     || (filtroNatActivo === 'variable' && !esFijo)
                     || (filtroNatActivo === 'no_planificado' && nat === 'no_planificado');
+                const matchPer = filtroPerActivo === 'todos'
+                    || (filtroPerActivo === 'historico' && esHist)
+                    || (filtroPerActivo === 'vigente' && !esHist);
                 const matchQ = !q || (r.dataset.search || '').includes(q);
-                r.classList.toggle('hidden', !(matchNat && matchQ));
+                r.classList.toggle('hidden', !(matchNat && matchPer && matchQ));
             });
         }
         function abrirEditarRubro(id, nombre, monto) {
@@ -1770,24 +2140,82 @@
 
         function abrirEditarGasto(btn) {
             const d = btn.dataset;
+            const usd = parseFloat(d.monto || '0') || 0;
+            const enNio = pMoneda === 'NIO';
             document.getElementById('eg-id').value = d.id || '';
             document.getElementById('eg-fecha').value = d.fecha || '';
             document.getElementById('eg-nat').value = d.nat === 'fijo' ? 'fijo' : 'variable';
             document.getElementById('eg-cc').value = d.cc || '';
             document.getElementById('eg-lote').value = d.lote || '';
             document.getElementById('eg-cat').value = d.cat || '';
+            const selTipo = document.getElementById('eg-tipo');
+            if (selTipo && d.tipo) selTipo.value = d.tipo;
             document.getElementById('eg-concepto').value = d.concepto || '';
             document.getElementById('eg-prov').value = d.prov || '';
             document.getElementById('eg-factura').value = d.factura || '';
-            document.getElementById('eg-moneda').value = 'USD';
-            document.getElementById('eg-monto').value = d.monto || '0.00';
+            document.getElementById('eg-moneda').value = enNio ? 'NIO' : 'USD';
+            document.getElementById('eg-monto').value = enNio ? (usd * TASA).toFixed(2) : usd.toFixed(2);
             document.getElementById('eg-planif').checked = d.planif === 'true';
+            document.getElementById('eg-hist-aviso')?.classList.toggle('hidden', d.hist !== '1');
             actualizarHintEditarGasto();
             abrirModal('modal-editar-gasto');
         }
 
+        function abrirVerGasto(btn) {
+            const d = btn.dataset;
+            document.getElementById('vg-fecha').textContent = d.fecha || '';
+            document.getElementById('vg-hist').textContent = d.hist || '';
+            document.getElementById('vg-monto').textContent = `$ ${d.montousd || '0.00'} USD / C$ ${d.montonio || '0.00'}`;
+            document.getElementById('vg-nat').textContent = d.nat || '';
+            document.getElementById('vg-cc').textContent = d.cc || '';
+            document.getElementById('vg-lote').textContent = d.lote || '';
+            document.getElementById('vg-cat').textContent = `${d.cat || ''} (${d.tipo || ''})`;
+            document.getElementById('vg-planif').textContent = d.planif || '';
+            document.getElementById('vg-prov').textContent = d.prov || '—';
+            document.getElementById('vg-fac').textContent = `${d.factura || 'S/F'} · ${d.regpor || ''}`;
+            document.getElementById('vg-concepto').textContent = d.concepto || '';
+            abrirModal('modal-ver-gasto');
+        }
+
+        function abrirEditarCuotaFija(btn) {
+            const d = btn.dataset;
+            const esPag = (d.estado || '').toLowerCase() === 'pagado';
+            document.getElementById('ecf-id').value = d.id || '';
+            document.getElementById('ecf-titulo').textContent = `Editar Cuota: ${d.nombre || ''}`;
+            document.getElementById('ecf-subtitulo').textContent = esPag ? 'Cuota ya pagada (también actualizará su asiento contable)' : 'Cuota programada pendiente';
+            document.getElementById('ecf-fprog').value = d.fprog || '';
+            document.getElementById('ecf-moneda').value = d.moneda || 'NIO';
+            document.getElementById('ecf-pres').value = d.presorig || '0.00';
+            document.getElementById('ecf-pag').value = d.pagorig || d.presorig || '0.00';
+            document.getElementById('ecf-fpago').value = d.fpago || d.fprog || '';
+            document.getElementById('ecf-fac').value = d.factura || '';
+            document.getElementById('ecf-obs').value = d.obs || '';
+            document.getElementById('ecf-wrap-pagado')?.classList.toggle('hidden', !esPag);
+            document.getElementById('ecf-hist-aviso')?.classList.toggle('hidden', d.hist !== '1');
+            abrirModal('modal-editar-cuota-fija');
+        }
+
+        function abrirModalCentroCosto() {
+            document.getElementById('cc-modal-titulo').textContent = 'Nuevo Centro de Costo';
+            document.getElementById('cc-id').value = '';
+            document.getElementById('cc-codigo').value = '';
+            document.getElementById('cc-nombre').value = '';
+            document.getElementById('cc-peso').value = '0';
+            abrirModal('modal-centro-costo');
+        }
+
+        function abrirEditarCentroCosto(btn) {
+            const d = btn.dataset;
+            document.getElementById('cc-modal-titulo').textContent = 'Editar Centro: ' + (d.codigo || '');
+            document.getElementById('cc-id').value = d.id || '';
+            document.getElementById('cc-codigo').value = d.codigo || '';
+            document.getElementById('cc-nombre').value = d.nombre || '';
+            document.getElementById('cc-peso').value = d.peso || '0';
+            abrirModal('modal-centro-costo');
+        }
+
         function activarTabP(tab) {
-            ['matriz', 'fijos', 'libro', 'clinica'].forEach(t => {
+            ['fijos', 'libro', 'matriz', 'centros', 'clinica'].forEach(t => {
                 const el = document.getElementById('tab-' + t);
                 const btn = document.getElementById('tab-btn-' + t);
                 if (el) el.classList.toggle('hidden', t !== tab);
@@ -1846,9 +2274,11 @@
         }
         document.addEventListener('DOMContentLoaded', () => {
             renderPCharts();
-            const tabReq = '@(Model.Tab ?? "")' || new URLSearchParams(window.location.search).get('tab') || new URLSearchParams(window.location.search).get('Tab');
-            if (tabReq && ['matriz', 'fijos', 'libro', 'clinica'].includes(tabReq.toLowerCase())) {
+            const tabReq = '@defaultTab' || new URLSearchParams(window.location.search).get('tab') || new URLSearchParams(window.location.search).get('Tab');
+            if (tabReq && ['fijos', 'libro', 'matriz', 'centros', 'clinica'].includes(tabReq.toLowerCase())) {
                 activarTabP(tabReq.toLowerCase());
+            } else {
+                activarTabP('fijos');
             }
         });
 

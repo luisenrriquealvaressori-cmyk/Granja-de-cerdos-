@@ -52,6 +52,8 @@ public partial class AgroPigDataService
     private string ResolveRole(string? rolRaw)
         => AppRoles.Normalizar(rolRaw ?? _http.HttpContext?.User?.FindFirstValue(ClaimTypes.Role)) ?? AppRoles.Operario;
 
+    private bool IsCurrentUserAdmin => ResolveRole(null) == AppRoles.Administrador;
+
     private string ResolveUserName(string? nombreUsuario)
         => !string.IsNullOrWhiteSpace(nombreUsuario)
             ? nombreUsuario.Trim()
@@ -1423,7 +1425,7 @@ public partial class AgroPigDataService
         }
 
         // 2.2 Lista de Centros de Costo (Alimento, Mano de Obra, Servicios, etc.)
-        await using (var cmd = new NpgsqlCommand("SELECT id, codigo, nombre FROM centros_costo ORDER BY codigo;", conn))
+        await using (var cmd = new NpgsqlCommand("SELECT id, codigo, nombre, COALESCE(porcentaje_peso_presupuestal, 0) FROM centros_costo ORDER BY codigo;", conn))
         await using (var reader = await cmd.ExecuteReaderAsync())
         {
             while (await reader.ReadAsync())
@@ -1432,7 +1434,8 @@ public partial class AgroPigDataService
                 {
                     Id = reader.GetGuid(0),
                     Codigo = reader.GetString(1),
-                    Nombre = reader.GetString(2)
+                    Nombre = reader.GetString(2),
+                    PorcentajePesoPresupuestal = reader.GetDecimal(3)
                 });
             }
         }
@@ -2139,83 +2142,133 @@ public partial class AgroPigDataService
         return createdId;
     }
 
-    // CRUD: Eliminar o Anular Gasto Operativo
+    // CRUD: Eliminar o Anular Gasto Operativo (Respeta corte diario: días anteriores solo Administrador)
     public async Task<bool> EliminarGastoOperativoAsync(Guid transaccionId)
+        => (await EliminarGastoOperativoConResultadoAsync(transaccionId)).Ok;
+
+    public async Task<(bool Ok, string Message)> EliminarGastoOperativoConResultadoAsync(Guid transaccionId, bool? esAdminOverride = null)
     {
-        using var tx = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
-        await using var conn = CreateConnection();
-        await conn.OpenAsync();
+        if (transaccionId == Guid.Empty)
+            return (false, "Identificador de transacción inválido.");
 
-        Guid? loteId;
-        Guid centroCostoId;
-        decimal monto;
+        await EnsureBaseEntitiesAsync();
+        bool esAdmin = esAdminOverride ?? IsCurrentUserAdmin;
+        string? periodoCuotaRevertida = null;
+        DateTime fechaContable;
 
-        await using (var cmd = new NpgsqlCommand(@"
-            SELECT lote_id, centro_costo_id, monto_usd 
-            FROM gastos_operativos_transacciones 
-            WHERE id = @id;", conn))
+        using (var tx = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled))
         {
-            cmd.Parameters.AddWithValue("id", transaccionId);
-            await using var reader = await cmd.ExecuteReaderAsync();
-            if (!await reader.ReadAsync()) return false;
-            loteId = reader.IsDBNull(0) ? null : reader.GetGuid(0);
-            centroCostoId = reader.GetGuid(1);
-            monto = reader.GetDecimal(2);
-        }
+            await using var conn = CreateConnection();
+            await conn.OpenAsync();
 
-        // Evidencia del registro anulado (el DELETE es físico; el detalle queda en audit_log)
-        await using (var cmd = new NpgsqlCommand(@"
-            INSERT INTO audit_log (usuario_id, accion, entidad, detalle)
-            VALUES (@uid, 'GASTO_ANULADO', 'gastos_operativos_transacciones', @detalle);", conn))
-        {
-            cmd.Parameters.AddWithValue("uid", CurrentUserIdDb);
-            cmd.Parameters.AddWithValue("detalle", $"id={transaccionId}; lote={loteId?.ToString() ?? "general"}; centro_costo={centroCostoId}; monto_usd={monto}");
-            await cmd.ExecuteNonQueryAsync();
-        }
+            Guid? loteId;
+            Guid centroCostoId;
+            decimal monto;
 
-        // Eliminar transacción
-        await using (var cmd = new NpgsqlCommand("DELETE FROM gastos_operativos_transacciones WHERE id = @id;", conn))
-        {
-            cmd.Parameters.AddWithValue("id", transaccionId);
-            await cmd.ExecuteNonQueryAsync();
-        }
-
-        if (loteId.HasValue)
-        {
-            // Descontar de presupuestos_lote
             await using (var cmd = new NpgsqlCommand(@"
-                UPDATE presupuestos_lote 
-                SET monto_ejecutado_usd = GREATEST(0, monto_ejecutado_usd - @monto),
-                    porcentaje_desviacion = CASE WHEN monto_estimado_usd > 0 
-                        THEN ROUND(((GREATEST(0, monto_ejecutado_usd - @monto) - monto_estimado_usd) / monto_estimado_usd) * 100, 2)
-                        ELSE 0 END,
-                    updated_at = NOW()
-                WHERE lote_id = @lote AND centro_costo_id = @cc;", conn))
+                SELECT lote_id, centro_costo_id, monto_usd, fecha_contable 
+                FROM gastos_operativos_transacciones 
+                WHERE id = @id;", conn))
             {
-                cmd.Parameters.AddWithValue("monto", monto);
-                cmd.Parameters.AddWithValue("lote", loteId.Value);
-                cmd.Parameters.AddWithValue("cc", centroCostoId);
+                cmd.Parameters.AddWithValue("id", transaccionId);
+                await using var reader = await cmd.ExecuteReaderAsync();
+                if (!await reader.ReadAsync()) return (false, "No se encontró el gasto o costo especificado.");
+                loteId = reader.IsDBNull(0) ? null : reader.GetGuid(0);
+                centroCostoId = reader.GetGuid(1);
+                monto = reader.GetDecimal(2);
+                fechaContable = reader.GetDateTime(3);
+            }
+
+            bool esHistorico = fechaContable.Date < DateTime.Today;
+            if (esHistorico && !esAdmin)
+            {
+                return (false, "No se pueden eliminar costos de días anteriores al día de hoy. Solo un Administrador puede anular registros históricos.");
+            }
+
+            // Si la transacción provenía de una cuota fija pagada, revertir la cuota a pendiente antes de borrar
+            await using (var cmdRevCuota = new NpgsqlCommand(@"
+                UPDATE gastos_fijos_cuotas_mensuales
+                SET estado = 'pendiente',
+                    fecha_pago_real = NULL,
+                    monto_pagado_usd = 0,
+                    monto_pagado_orig = 0,
+                    numero_factura = NULL,
+                    observaciones_pago = NULL,
+                    transaccion_id = NULL
+                WHERE transaccion_id = @id
+                RETURNING periodo_mes;", conn))
+            {
+                cmdRevCuota.Parameters.AddWithValue("id", transaccionId);
+                var rPer = await cmdRevCuota.ExecuteScalarAsync();
+                if (rPer is string perStr && !string.IsNullOrWhiteSpace(perStr))
+                    periodoCuotaRevertida = perStr;
+            }
+
+            // Evidencia del registro anulado (el DELETE es físico; el detalle queda en audit_log)
+            await using (var cmd = new NpgsqlCommand(@"
+                INSERT INTO audit_log (usuario_id, accion, entidad, detalle)
+                VALUES (@uid, @acc, 'gastos_operativos_transacciones', @detalle);", conn))
+            {
+                cmd.Parameters.AddWithValue("uid", CurrentUserIdDb);
+                cmd.Parameters.AddWithValue("acc", esHistorico ? "GASTO_HISTORICO_ANULADO_ADMIN" : "GASTO_ANULADO");
+                cmd.Parameters.AddWithValue("detalle", $"id={transaccionId}; fecha={fechaContable:yyyy-MM-dd}; lote={loteId?.ToString() ?? "general"}; centro_costo={centroCostoId}; monto_usd={monto}");
                 await cmd.ExecuteNonQueryAsync();
             }
 
-            // Descontar de lotes_produccion
-            await using (var cmd = new NpgsqlCommand(@"
-                UPDATE lotes_produccion 
-                SET costo_acumulado_usd = GREATEST(0, costo_acumulado_usd - @monto)
-                WHERE id = @lote;", conn))
+            // Eliminar transacción
+            await using (var cmd = new NpgsqlCommand("DELETE FROM gastos_operativos_transacciones WHERE id = @id;", conn))
             {
-                cmd.Parameters.AddWithValue("monto", monto);
-                cmd.Parameters.AddWithValue("lote", loteId.Value);
+                cmd.Parameters.AddWithValue("id", transaccionId);
                 await cmd.ExecuteNonQueryAsync();
             }
+
+            if (loteId.HasValue)
+            {
+                // Descontar de presupuestos_lote
+                await using (var cmd = new NpgsqlCommand(@"
+                    UPDATE presupuestos_lote 
+                    SET monto_ejecutado_usd = GREATEST(0, monto_ejecutado_usd - @monto),
+                        porcentaje_desviacion = CASE WHEN monto_estimado_usd > 0 
+                            THEN ROUND(((GREATEST(0, monto_ejecutado_usd - @monto) - monto_estimado_usd) / monto_estimado_usd) * 100, 2)
+                            ELSE 0 END,
+                        updated_at = NOW()
+                    WHERE lote_id = @lote AND centro_costo_id = @cc;", conn))
+                {
+                    cmd.Parameters.AddWithValue("monto", monto);
+                    cmd.Parameters.AddWithValue("lote", loteId.Value);
+                    cmd.Parameters.AddWithValue("cc", centroCostoId);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                // Descontar de lotes_produccion
+                await using (var cmd = new NpgsqlCommand(@"
+                    UPDATE lotes_produccion 
+                    SET costo_acumulado_usd = GREATEST(0, costo_acumulado_usd - @monto)
+                    WHERE id = @lote;", conn))
+                {
+                    cmd.Parameters.AddWithValue("monto", monto);
+                    cmd.Parameters.AddWithValue("lote", loteId.Value);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+            }
+
+            tx.Complete();
         }
 
-        tx.Complete();
+        if (!string.IsNullOrWhiteSpace(periodoCuotaRevertida))
+        {
+            await using var connAg = CreateConnection();
+            await connAg.OpenAsync();
+            await SincronizarCuotasFijasEnAgendaMesAsync(connAg, periodoCuotaRevertida, asegurarPresupuestoSiVacio: false);
+        }
+
         InvalidarCachesOperativos();
-        return true;
+        return (true, fechaContable.Date < DateTime.Today
+            ? "Costo histórico anulado por Administrador y registrado en auditoría."
+            : "Gasto operativo anulado y revertido correctamente del presupuesto y lote.");
     }
 
-    // CRUD: Actualizar Labor / Gasto Operativo existente (Exclusivo Administrador)
+    // CRUD: Actualizar Labor / Gasto Operativo existente (Respeta corte diario: días anteriores solo Administrador)
     public async Task<(bool Ok, string Message)> ActualizarGastoOperativoAsync(
         Guid transaccionId,
         Guid? loteId,
@@ -2228,12 +2281,16 @@ public partial class AgroPigDataService
         string naturalezaGasto,
         string categoriaContable,
         bool esPlanificado,
-        string? numeroFactura)
+        string? numeroFactura,
+        string? tipoMovimiento = null,
+        bool? esAdminOverride = null)
     {
         if (transaccionId == Guid.Empty || centroCostoId == Guid.Empty || string.IsNullOrWhiteSpace(concepto) || monto < 0)
             return (false, "Datos inválidos para actualizar el movimiento o labor.");
 
         await EnsureBaseEntitiesAsync();
+        bool esAdmin = esAdminOverride ?? IsCurrentUserAdmin;
+
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
@@ -2243,8 +2300,9 @@ public partial class AgroPigDataService
             Guid? oldLoteId;
             Guid oldCcId;
             decimal oldMontoUsd;
+            DateTime oldFecha;
             await using (var cmdGet = new NpgsqlCommand(@"
-                SELECT lote_id, centro_costo_id, monto_usd
+                SELECT lote_id, centro_costo_id, monto_usd, fecha_contable
                 FROM gastos_operativos_transacciones
                 WHERE id = @id FOR UPDATE;", conn, tx))
             {
@@ -2255,6 +2313,18 @@ public partial class AgroPigDataService
                 oldLoteId = r.IsDBNull(0) ? null : r.GetGuid(0);
                 oldCcId = r.GetGuid(1);
                 oldMontoUsd = r.GetDecimal(2);
+                oldFecha = r.GetDateTime(3);
+            }
+
+            if (oldFecha.Date < DateTime.Today && !esAdmin)
+            {
+                await tx.RollbackAsync();
+                return (false, "No se pueden editar costos de días anteriores al día de hoy. Solo un Administrador puede modificar registros históricos.");
+            }
+            if (fecha.Date < DateTime.Today && !esAdmin)
+            {
+                await tx.RollbackAsync();
+                return (false, "Solo un Administrador puede asignar una fecha anterior al día de hoy.");
             }
 
             const decimal tc = 36.80m;
@@ -2267,6 +2337,7 @@ public partial class AgroPigDataService
             var catClean = string.IsNullOrWhiteSpace(categoriaContable) ? "Operativo General" : categoriaContable.Trim();
             var concClean = concepto.Trim();
             var provClean = string.IsNullOrWhiteSpace(proveedor) ? "Granja Principal" : proveedor.Trim();
+            var tipoClean = string.IsNullOrWhiteSpace(tipoMovimiento) ? "" : tipoMovimiento.Trim();
 
             await using (var cmdUpd = new NpgsqlCommand(@"
                 UPDATE gastos_operativos_transacciones
@@ -2282,7 +2353,8 @@ public partial class AgroPigDataService
                     numero_factura_soporte = @fact,
                     naturaleza_gasto = @nat,
                     categoria_contable = @cat,
-                    es_planificado = @planif
+                    es_planificado = @planif,
+                    tipo_movimiento = COALESCE(NULLIF(@tipoMov, ''), tipo_movimiento)
                 WHERE id = @id;", conn, tx))
             {
                 cmdUpd.Parameters.AddWithValue("id", transaccionId);
@@ -2297,7 +2369,24 @@ public partial class AgroPigDataService
                 cmdUpd.Parameters.AddWithValue("nat", natClean);
                 cmdUpd.Parameters.AddWithValue("cat", catClean);
                 cmdUpd.Parameters.AddWithValue("planif", natClean == "fijo" || esPlanificado);
+                cmdUpd.Parameters.AddWithValue("tipoMov", tipoClean);
                 await cmdUpd.ExecuteNonQueryAsync();
+            }
+
+            // Si está vinculado a una cuota fija mensual pagada, mantener sincronizados fecha, monto real y factura
+            await using (var cmdSyncCuota = new NpgsqlCommand(@"
+                UPDATE gastos_fijos_cuotas_mensuales
+                SET fecha_pago_real = @fecha,
+                    monto_pagado_usd = @monto,
+                    monto_pagado_orig = CASE WHEN moneda_original = 'USD' THEN @monto ELSE ROUND(@monto * 36.80, 2) END,
+                    numero_factura = @fact
+                WHERE transaccion_id = @id;", conn, tx))
+            {
+                cmdSyncCuota.Parameters.AddWithValue("id", transaccionId);
+                cmdSyncCuota.Parameters.AddWithValue("fecha", fecha.Date);
+                cmdSyncCuota.Parameters.AddWithValue("monto", newMontoUsd);
+                cmdSyncCuota.Parameters.AddWithValue("fact", string.IsNullOrWhiteSpace(numeroFactura) ? (object)DBNull.Value : numeroFactura.Trim());
+                await cmdSyncCuota.ExecuteNonQueryAsync();
             }
 
             if (oldLoteId.HasValue && oldMontoUsd > 0)
@@ -2359,18 +2448,22 @@ public partial class AgroPigDataService
                 }
             }
 
+            bool toqueHistorico = oldFecha.Date < DateTime.Today || fecha.Date < DateTime.Today;
             await using (var cmdAud = new NpgsqlCommand(@"
                 INSERT INTO audit_log (usuario_id, accion, entidad, detalle)
-                VALUES (@uid, 'GASTO_EDITADO', 'gastos_operativos_transacciones', @det);", conn, tx))
+                VALUES (@uid, @acc, 'gastos_operativos_transacciones', @det);", conn, tx))
             {
                 cmdAud.Parameters.AddWithValue("uid", CurrentUserIdDb);
-                cmdAud.Parameters.AddWithValue("det", $"id={transaccionId}; old_usd={oldMontoUsd}; new_usd={newMontoUsd}; concepto={concClean}");
+                cmdAud.Parameters.AddWithValue("acc", toqueHistorico ? "GASTO_HISTORICO_EDITADO_ADMIN" : "GASTO_EDITADO");
+                cmdAud.Parameters.AddWithValue("det", $"id={transaccionId}; old_fecha={oldFecha:yyyy-MM-dd}; new_fecha={fecha:yyyy-MM-dd}; old_usd={oldMontoUsd}; new_usd={newMontoUsd}; concepto={concClean}");
                 await cmdAud.ExecuteNonQueryAsync();
             }
 
             await tx.CommitAsync();
             InvalidarCachesOperativos();
-            return (true, "Registro contable / labor actualizado correctamente.");
+            return (true, toqueHistorico
+                ? "Registro histórico actualizado por Administrador y guardado en auditoría."
+                : "Registro contable / labor actualizado correctamente.");
         }
         catch (Exception ex)
         {
@@ -9913,6 +10006,7 @@ public class GastoOperativoItem
     public bool EsPlanificado { get; set; } = true;
     public string NumeroFactura { get; set; } = "";
     public Guid CentroCostoId { get; set; }
+    public bool EsHistorico => Fecha.Date < DateTime.Today;
 }
 
 public class LoteSelectorItem
@@ -9933,6 +10027,7 @@ public class CentroCostoSelectorItem
     public Guid Id { get; set; }
     public string Codigo { get; set; } = "";
     public string Nombre { get; set; } = "";
+    public decimal PorcentajePesoPresupuestal { get; set; }
 }
 
 public class LotesPageViewModel

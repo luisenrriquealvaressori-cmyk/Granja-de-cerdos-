@@ -18,6 +18,7 @@ public class PresupuestosModel : PageModel
 
     public PresupuestosViewModel Data { get; set; } = new();
     public CatalogosFormularioWebViewModel Catalogos { get; set; } = new();
+    public bool EsAdmin => _roleService.EsAdmin;
 
     [BindProperty(SupportsGet = true)]
     public string? LoteFiltro { get; set; }
@@ -164,6 +165,12 @@ public class PresupuestosModel : PageModel
         if (centroCostoId == Guid.Empty)
         {
             MensajeError = "Debes seleccionar un centro de costo contable.";
+            return RedirectToPage(new { LoteFiltro, Tab = "libro" });
+        }
+
+        if (!_roleService.EsAdmin && fecha.Date < DateTime.Today)
+        {
+            MensajeError = "Solo un Administrador puede registrar costos con fecha de días anteriores.";
             return RedirectToPage(new { LoteFiltro, Tab = "libro" });
         }
 
@@ -329,9 +336,11 @@ public class PresupuestosModel : PageModel
     public async Task<IActionResult> OnPostGuardarPlantillaFijaAsync([FromForm] GastoFijoPlantillaInput input, [FromForm] string? mesFijos = null)
     {
         var mesNorm = AgroPigDataService.NormalizarPeriodoMes(mesFijos);
+        bool esEdicion = input.Id.HasValue && input.Id.Value != Guid.Empty;
+        bool soloDesdeHoy = esEdicion && !(input.AplicarAPendientesPasadas && _roleService.EsAdmin);
         var (ok, msg) = await _dataService.GuardarPlantillaGastoFijoAsync(input);
         if (ok && mesNorm != DateTime.Today.ToString("yyyy-MM"))
-            await _dataService.CargarPresupuestoFijosMesAsync(mesNorm, actualizarPendientesDePlantilla: true);
+            await _dataService.CargarPresupuestoFijosMesAsync(mesNorm, actualizarPendientesDePlantilla: true, soloDesdeHoy: soloDesdeHoy);
         if (ok) MensajeExito = msg;
         else MensajeError = msg;
         return RedirectToPage(new { LoteFiltro, Tab = "fijos", MesFijos = mesNorm });
@@ -420,7 +429,61 @@ public class PresupuestosModel : PageModel
         return RedirectToPage(new { LoteFiltro, Tab = "fijos", MesFijos = mesNorm });
     }
 
-    // CRUD: Editar Labor / Gasto Operativo existente (Solo Administrador)
+    [RequierePolitica(Policies.PresupuestosGestionar)]
+    public async Task<IActionResult> OnPostEditarCuotaFijaAsync(
+        [FromForm] Guid cuotaId,
+        [FromForm] DateTime fechaProgramada,
+        [FromForm] decimal montoPresupuestado,
+        [FromForm] string moneda,
+        [FromForm] decimal? montoPagadoReal,
+        [FromForm] DateTime? fechaPagoReal,
+        [FromForm] string? numeroFactura,
+        [FromForm] string? observaciones,
+        [FromForm] string? mesFijos)
+    {
+        var mesNorm = AgroPigDataService.NormalizarPeriodoMes(mesFijos);
+        var (ok, msg) = await _dataService.ActualizarCuotaFijaAsync(
+            cuotaId, fechaProgramada, montoPresupuestado, moneda,
+            montoPagadoReal, fechaPagoReal, numeroFactura, observaciones);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
+        return RedirectToPage(new { LoteFiltro, Tab = "fijos", MesFijos = mesNorm });
+    }
+
+    [RequierePolitica(Policies.PresupuestosGestionar)]
+    public async Task<IActionResult> OnPostEliminarCuotaFijaAsync([FromForm] Guid cuotaId, [FromForm] string? mesFijos)
+    {
+        var mesNorm = AgroPigDataService.NormalizarPeriodoMes(mesFijos);
+        var (ok, msg) = await _dataService.EliminarCuotaFijaAsync(cuotaId);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
+        return RedirectToPage(new { LoteFiltro, Tab = "fijos", MesFijos = mesNorm });
+    }
+
+    [RequierePolitica(Policies.PresupuestosGestionar)]
+    public async Task<IActionResult> OnPostGuardarCentroCostoAsync([FromForm] CentroCostoInput input)
+    {
+        var (ok, msg) = await _dataService.GuardarCentroCostoAsync(input);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
+        return RedirectToPage(new { LoteFiltro, Tab = "centros" });
+    }
+
+    [RequierePolitica(Policies.PresupuestosGestionar)]
+    public async Task<IActionResult> OnPostEliminarCentroCostoAsync([FromForm] Guid id)
+    {
+        if (id == Guid.Empty)
+        {
+            MensajeError = "Centro de costo no válido.";
+            return RedirectToPage(new { LoteFiltro, Tab = "centros" });
+        }
+        var (ok, msg) = await _dataService.EliminarCentroCostoAsync(id);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
+        return RedirectToPage(new { LoteFiltro, Tab = "centros" });
+    }
+
+    // CRUD: Editar Labor / Gasto Operativo existente (Corte diario: días anteriores solo Administrador)
     [RequierePolitica(Policies.PresupuestosGestionar)]
     public async Task<IActionResult> OnPostEditarGastoAsync(
         [FromForm] Guid transaccionId,
@@ -434,11 +497,12 @@ public class PresupuestosModel : PageModel
         [FromForm] string naturalezaGasto = "variable",
         [FromForm] string categoriaContable = "Operativo General",
         [FromForm] bool esPlanificado = true,
-        [FromForm] string? numeroFactura = null)
+        [FromForm] string? numeroFactura = null,
+        [FromForm] string? tipoMovimiento = null)
     {
         var (ok, msg) = await _dataService.ActualizarGastoOperativoAsync(
             transaccionId, loteId, centroCostoId, fecha, monto, moneda,
-            concepto, proveedor, naturalezaGasto, categoriaContable, esPlanificado, numeroFactura);
+            concepto, proveedor, naturalezaGasto, categoriaContable, esPlanificado, numeroFactura, tipoMovimiento);
         if (ok) MensajeExito = msg;
         else MensajeError = msg;
         return RedirectToPage(new { LoteFiltro, Tab = "libro" });
@@ -451,20 +515,14 @@ public class PresupuestosModel : PageModel
         if (transaccionId == Guid.Empty)
         {
             MensajeError = "ID de transacción no válido.";
-            return RedirectToPage(new { LoteFiltro });
+            return RedirectToPage(new { LoteFiltro, Tab = "libro" });
         }
 
-        var success = await _dataService.EliminarGastoOperativoAsync(transaccionId);
-        if (success)
-        {
-            MensajeExito = "Gasto operativo anulado y revertido correctamente del presupuesto y lote.";
-        }
-        else
-        {
-            MensajeError = "No se pudo anular el gasto en la base de datos.";
-        }
+        var (ok, msg) = await _dataService.EliminarGastoOperativoConResultadoAsync(transaccionId);
+        if (ok) MensajeExito = msg;
+        else MensajeError = msg;
 
-        return RedirectToPage(new { LoteFiltro });
+        return RedirectToPage(new { LoteFiltro, Tab = "libro" });
     }
 
     // Operario / Campo: Reportar consumo de alimento (gasto en CC-ALIM y salida de kardex)
