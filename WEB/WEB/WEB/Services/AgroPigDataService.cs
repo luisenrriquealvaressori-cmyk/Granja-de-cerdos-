@@ -291,12 +291,44 @@ public partial class AgroPigDataService
                 await cmdOutbox.ExecuteNonQueryAsync();
             }
 
-            // 4.2 Armonizar Vista de Radar de Partos Inminentes
+            // 4.2 Armonizar columnas reproductivas (servicios_inseminacion, partos, destetes) y Vista de Radar
             try
             {
                 string sqlVistaRadar = @"
+                    ALTER TABLE servicios_inseminacion ADD COLUMN IF NOT EXISTS granja_id UUID DEFAULT 'a0000000-0000-0000-0000-000000000001';
+                    ALTER TABLE servicios_inseminacion ALTER COLUMN granja_id SET DEFAULT 'a0000000-0000-0000-0000-000000000001';
                     ALTER TABLE servicios_inseminacion ADD COLUMN IF NOT EXISTS verraco_id UUID REFERENCES verracos_semen(id);
                     ALTER TABLE servicios_inseminacion ADD COLUMN IF NOT EXISTS verraco_semen_id UUID REFERENCES verracos_semen(id);
+                    ALTER TABLE servicios_inseminacion ADD COLUMN IF NOT EXISTS turno VARCHAR(50) DEFAULT '1_dosis_manana';
+                    ALTER TABLE servicios_inseminacion ADD COLUMN IF NOT EXISTS tecnica_ia VARCHAR(80) DEFAULT 'inseminacion_post_cervical';
+                    ALTER TABLE servicios_inseminacion ADD COLUMN IF NOT EXISTS dosis_numero INT DEFAULT 1;
+                    ALTER TABLE servicios_inseminacion ADD COLUMN IF NOT EXISTS responsable_id UUID;
+                    ALTER TABLE servicios_inseminacion ADD COLUMN IF NOT EXISTS fecha_ecografia_estimada DATE;
+                    ALTER TABLE servicios_inseminacion ADD COLUMN IF NOT EXISTS fecha_traslado_maternidad_estimada DATE;
+                    ALTER TABLE servicios_inseminacion ADD COLUMN IF NOT EXISTS fecha_parto_estimada DATE;
+
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS granja_id UUID DEFAULT 'a0000000-0000-0000-0000-000000000001';
+                    ALTER TABLE partos ALTER COLUMN granja_id SET DEFAULT 'a0000000-0000-0000-0000-000000000001';
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS servicio_id UUID;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS servicio_ia_id UUID;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS galpon_id UUID;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS galpon_maternidad_id UUID;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS jaula_maternidad VARCHAR(30) DEFAULT 'M-01';
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS jaula_paridera VARCHAR(30) DEFAULT 'M-01';
+                    ALTER TABLE partos ALTER COLUMN jaula_paridera SET DEFAULT 'M-01';
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS duracion_minutos INT DEFAULT 180;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS total_nacidos INT DEFAULT 0;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS peso_total_camada_kg NUMERIC(6,2) DEFAULT 0;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS peso_camada_total_kg NUMERIC(6,2) DEFAULT 0;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS peso_promedio_lechon_kg NUMERIC(4,2) DEFAULT 0;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS condicion_corporal_cerda NUMERIC(3,1) DEFAULT 3.0;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS asistencia_obstetrica BOOLEAN DEFAULT FALSE;
+                    ALTER TABLE partos ADD COLUMN IF NOT EXISTS responsable_id UUID;
+
+                    ALTER TABLE destetes ADD COLUMN IF NOT EXISTS peso_promedio_destete_kg NUMERIC(5,2) DEFAULT 0;
+                    ALTER TABLE destetes ADD COLUMN IF NOT EXISTS condicion_corporal_cerda NUMERIC(3,1) DEFAULT 3.0;
+                    ALTER TABLE destetes ADD COLUMN IF NOT EXISTS lote_destino_id UUID;
+                    ALTER TABLE destetes ADD COLUMN IF NOT EXISTS observaciones TEXT;
 
                     DROP VIEW IF EXISTS v_radar_partos_inminentes CASCADE;
 
@@ -2037,6 +2069,7 @@ public partial class AgroPigDataService
         Guid? plantillaFijaId = null)
     {
         await EnsureBaseEntitiesAsync();
+        await EnsureBaseEntitiesAsync();
         using var tx = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -3513,6 +3546,7 @@ public partial class AgroPigDataService
     public async Task<bool> RegistrarEntradaKardexAsync(string sku, string nombre, string categoriaNombre, string unidad, decimal cantidad, decimal costoUnitario, string destinoNombre)
     {
         if (cantidad <= 0) throw new InvalidOperationException("La cantidad de entrada debe ser mayor a cero.");
+        await EnsureBaseEntitiesAsync();
         using var tx = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -3801,9 +3835,9 @@ public partial class AgroPigDataService
 
         // 5.4 Historial Reciente de Partos Registrados (PostgreSQL partos)
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT p.id, c.caravana, p.jaula_maternidad, p.fecha_hora_parto,
-                   p.total_nacidos, p.nacidos_vivos, p.nacidos_muertos, p.momias,
-                   COALESCE(p.peso_total_camada_kg, 0), COALESCE(p.peso_promedio_lechon_kg, 0),
+            SELECT p.id, c.caravana, COALESCE(p.jaula_maternidad, p.jaula_paridera, 'M-01'), p.fecha_hora_parto,
+                   COALESCE(p.total_nacidos, p.nacidos_vivos + p.nacidos_muertos + p.momias), p.nacidos_vivos, p.nacidos_muertos, p.momias,
+                   COALESCE(p.peso_total_camada_kg, p.peso_camada_total_kg, 0), COALESCE(p.peso_promedio_lechon_kg, 0),
                    COALESCE(p.condicion_corporal_cerda, 3.0), COALESCE(p.asistencia_obstetrica, false),
                    COALESCE(p.observaciones, ''), COALESCE(u.nombre, 'Equipo Veterinario')
             FROM partos p
@@ -3854,6 +3888,7 @@ public partial class AgroPigDataService
 
     public async Task<bool> RegistrarServicioIaAsync(string caravana, Guid? verracoId, string tecnica, string turno, DateTime fecha)
     {
+        await EnsureBaseEntitiesAsync();
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
@@ -3875,18 +3910,35 @@ public partial class AgroPigDataService
             if (res != null) verracoId = (Guid)res;
         }
 
-        // 3. Insertar servicio IA
+        // 3. Insertar servicio IA con cálculo de hitos (+28d eco, +107d traslado, +114d parto) y actualizar cerda a gestante
+        var fechaSrv = fecha.Date;
         await using (var cmd = new NpgsqlCommand(@"
-            INSERT INTO servicios_inseminacion (cerda_id, verraco_id, fecha_servicio, turno, tecnica_ia, resultado_concepcion, responsable_id)
-            VALUES (@cerda, @verraco, @fecha, @turno, @tecnica, 'pendiente', @uid);", conn))
+            INSERT INTO servicios_inseminacion (
+                granja_id, cerda_id, verraco_id, verraco_semen_id, fecha_servicio, turno, tecnica_ia,
+                resultado_concepcion, fecha_ecografia_estimada, fecha_traslado_maternidad_estimada, fecha_parto_estimada, responsable_id
+            ) VALUES (
+                @granja, @cerda, @verraco, @verraco, @fecha, @turno, @tecnica,
+                'pendiente', @fEco, @fTras, @fParto, @uid
+            );", conn))
         {
+            cmd.Parameters.AddWithValue("granja", DefaultGranjaId);
             cmd.Parameters.AddWithValue("uid", CurrentUserIdDb);
             cmd.Parameters.AddWithValue("cerda", cerdaId);
             cmd.Parameters.Add(new NpgsqlParameter("verraco", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)verracoId ?? DBNull.Value });
-            cmd.Parameters.AddWithValue("fecha", fecha.Date);
+            cmd.Parameters.AddWithValue("fecha", fechaSrv);
             cmd.Parameters.AddWithValue("turno", turno ?? "1_dosis_manana");
             cmd.Parameters.AddWithValue("tecnica", tecnica ?? "inseminacion_post_cervical");
+            cmd.Parameters.AddWithValue("fEco", fechaSrv.AddDays(28));
+            cmd.Parameters.AddWithValue("fTras", fechaSrv.AddDays(107));
+            cmd.Parameters.AddWithValue("fParto", fechaSrv.AddDays(114));
             await cmd.ExecuteNonQueryAsync();
+        }
+
+        await using (var cmdUpdCerda = new NpgsqlCommand(
+            "UPDATE cerdas_reproductoras SET estado_fisiologico = 'gestante', updated_at = NOW() WHERE id = @cerda;", conn))
+        {
+            cmdUpdCerda.Parameters.AddWithValue("cerda", cerdaId);
+            await cmdUpdCerda.ExecuteNonQueryAsync();
         }
 
         // 4. Programar automáticamente tareas clave de seguimiento gestacional (+21d celo/eco y +107d traslado a maternidad)
@@ -3939,6 +3991,7 @@ public partial class AgroPigDataService
         if (totalNacidos != nacidosVivos + nacidosMuertos + momias)
             throw new InvalidOperationException("El total de nacidos debe ser igual a vivos + muertos + momias.");
 
+        await EnsureBaseEntitiesAsync();
         using var tx = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -3969,21 +4022,22 @@ public partial class AgroPigDataService
             ? Math.Round(pesoTotalCamadaKg / nacidosVivos, 2) 
             : 0;
 
-        // 2. Insertar en tabla partos
+        // 2. Insertar en tabla partos (armonizado con columnas heredadas y nuevas)
         Guid partoId = Guid.NewGuid();
         await using (var cmd = new NpgsqlCommand(@"
             INSERT INTO partos (
-                id, cerda_id, servicio_ia_id, galpon_id, jaula_maternidad, 
-                fecha_hora_parto, duracion_minutos, total_nacidos, nacidos_vivos, 
-                nacidos_muertos, momias, peso_total_camada_kg, peso_promedio_lechon_kg, 
+                id, granja_id, cerda_id, servicio_id, servicio_ia_id, galpon_id, galpon_maternidad_id,
+                jaula_maternidad, jaula_paridera, fecha_hora_parto, duracion_minutos, total_nacidos, nacidos_vivos, 
+                nacidos_muertos, momias, peso_total_camada_kg, peso_camada_total_kg, peso_promedio_lechon_kg, 
                 condicion_corporal_cerda, asistencia_obstetrica, observaciones, responsable_id
             ) VALUES (
-                @id, @cerda, @servicio, @galpon, @jaula, 
-                @fecha, @duracion, @total, @vivos, 
-                @muertos, @momias, @pesoCamada, @pesoPromedio, 
+                @id, @granja, @cerda, @servicio, @servicio, @galpon, @galpon,
+                @jaula, @jaula, @fecha, @duracion, @total, @vivos, 
+                @muertos, @momias, @pesoCamada, @pesoCamada, @pesoPromedio, 
                 @condicion, @asistencia, @obs, @uid
             );", conn))
         {
+            cmd.Parameters.AddWithValue("granja", DefaultGranjaId);
             cmd.Parameters.AddWithValue("uid", CurrentUserIdDb);
             cmd.Parameters.AddWithValue("id", partoId);
             cmd.Parameters.AddWithValue("cerda", cerdaId);
@@ -4430,6 +4484,7 @@ public partial class AgroPigDataService
         Guid? siloOverrideId = null)
     {
         // Kardex + gasto + presupuesto se confirman juntos o no se confirma nada
+        await EnsureBaseEntitiesAsync();
         using var tx = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -4613,6 +4668,7 @@ public partial class AgroPigDataService
         string veterinarioResponsable,
         string matriculaVeterinario)
     {
+        await EnsureBaseEntitiesAsync();
         using var tx = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -7771,7 +7827,7 @@ public partial class AgroPigDataService
                         JOIN cerdas_reproductoras c ON s.cerda_id = c.id
                         WHERE s.resultado_concepcion = 'confirmada_positiva' 
                           AND s.fecha_parto_estimada <= CURRENT_DATE + INTERVAL '2 days'
-                          AND NOT EXISTS (SELECT 1 FROM partos p WHERE p.cerda_id = s.cerda_id AND p.fecha_hora >= s.fecha_servicio)
+                          AND NOT EXISTS (SELECT 1 FROM partos p WHERE p.cerda_id = s.cerda_id AND p.fecha_hora_parto >= s.fecha_servicio)
                         ORDER BY s.fecha_parto_estimada ASC LIMIT 5;";
                     await using var cmdPartos = new NpgsqlCommand(sqlPartos, conn);
                     await using var rPartos = await cmdPartos.ExecuteReaderAsync();
