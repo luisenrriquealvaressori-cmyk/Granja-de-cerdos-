@@ -580,15 +580,18 @@ fun TreatmentScreen(
                 contentPadding = PaddingValues(vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-            // 0. Banner si el rol no tiene permiso clínico de prescripción
-            if (!activeProfile.rol.puedeAplicarTratamientos) {
-                item {
-                    RoleRestrictionWarningBanner(
-                        userRole = activeProfile.rol,
-                        titulo = "Modo Solo Consulta Clínica",
-                        mensaje = "Solo el Veterinario o Administrador puede prescribir y registrar tratamientos sanitarios en granja."
-                    )
+            // 0. Banner informativo del rol activo (enfoque y privacidad de costos)
+            item {
+                val (bannerTitulo, bannerMsg) = when (activeProfile.rol) {
+                    UserRole.ADMINISTRADOR -> "Sanidad & Control Financiero" to "Puedes aplicar tratamientos, descontar del frasco y revisar el costeo automático."
+                    UserRole.VETERINARIO -> "Modo Clínico Veterinario (Sin Costos)" to "Acceso completo a vademécum, protocolos, dosis por peso vivo y días de retiro sin importes."
+                    UserRole.OPERARIO -> "Aplicación de Medicamentos en Campo" to "Registra fármacos, vacunas y material usado en tu lote o animal asignado (costos ocultos)."
                 }
+                RoleRestrictionWarningBanner(
+                    userRole = activeProfile.rol,
+                    titulo = bannerTitulo,
+                    mensaje = bannerMsg
+                )
             }
 
             // SECCIÓN 1: IDENTIFICACIÓN DEL ANIMAL Y AUDITORÍA (CUÁNDO Y A QUIÉN)
@@ -784,6 +787,31 @@ fun TreatmentScreen(
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
+
+                    if (vademecum.isNotEmpty()) {
+                        Text(
+                            text = "FÁRMACOS FRECUENTES (1-TAP):",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = FieldOnSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            vademecum.take(6).forEachIndexed { idx, med ->
+                                FilterChip(
+                                    selected = safeMedIndex == idx,
+                                    onClick = { selectedMedIndex = idx },
+                                    label = { Text(med.nombre, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
 
                     DatabaseSelectorField(
                         label = "MEDICAMENTO DEL VADEMÉCUM (BD) *",

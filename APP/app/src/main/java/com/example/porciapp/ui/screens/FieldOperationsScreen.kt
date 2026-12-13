@@ -516,6 +516,31 @@ fun FieldOperationsScreen(
                                 )
                             }
 
+                            if (allLaboresCampo.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "ACCESO RÁPIDO DEL TURNO (1-TAP):",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = FieldOnSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        allLaboresCampo.take(6).forEach { labChip ->
+                                            FilterChip(
+                                                selected = selectedLaborCode == labChip.codigo,
+                                                onClick = { selectedLaborCode = labChip.codigo },
+                                                label = { Text(labChip.nombre, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             DatabaseSelectorField(
                                 label = "1. LABOR DEL CATÁLOGO (BASE DE DATOS) *",
                                 selectedTitle = laborDisplayTitle,

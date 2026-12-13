@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class CatalogCerda(val caravana: String = "", val estado: String = "", val jaula: String = "", val galpon: String = "", val paridad: Int = 0)
 data class CatalogVerraco(val codigo: String = "", val nombre: String = "")
 data class CatalogInsumo(val nombre: String = "", val unidad: String = "", val stock: Double = 0.0)
-data class CatalogLote(val codigo: String = "", val galpon: String = "", val etapa: String = "", val animales: Int = 0)
+data class CatalogLote(val codigo: String = "", val galpon: String = "", val etapa: String = "", val animales: Int = 0, val finProductivo: String = "engorde")
 data class CatalogSilo(val codigo: String = "", val nombre: String = "", val capacidadKg: Double = 0.0, val nivelActualKg: Double = 0.0, val pctOcupacion: Double = 0.0, val insumo: String = "", val diasAutonomia: Int = 0)
 data class CatalogTarea(val id: String = "", val titulo: String = "", val descripcion: String = "", val prioridad: String = "Media", val tipoActividad: String = "Manejo", val estado: String = "pendiente", val fechaProgramada: String = "", val horaProgramada: String = "", val galpon: String = "", val lote: String = "", val asignadoA: String = "", val esRecurrente: Boolean = false, val frecuencia: String = "unica", val rutinaId: String = "", val asignadoARol: String = "")
 data class CatalogProtocoloVacunal(val codigoPlan: String = "", val nombre: String = "", val etapaAplicacion: String = "", val diaVida: Int = 0, val tipoBiologico: String = "", val dosisRecomendada: String = "", val viaAdministracion: String = "")
@@ -58,6 +58,82 @@ data class CatalogPreferenciasUi(
     val updatedAtMs: Long = 0L
 )
 
+data class CatalogGastoFijoResumen(
+    val id: String = "",
+    val nombre: String = "",
+    val categoria: String = "",
+    val centroCosto: String = "",
+    val frecuencia: String = "mensual",
+    val diaPago: Int = 1,
+    val montoOriginal: Double = 0.0,
+    val moneda: String = "NIO",
+    val montoUsd: Double = 0.0,
+    val presupuestadoMesUsd: Double = 0.0,
+    val pagadoMesUsd: Double = 0.0,
+    val cuotasPagadas: Int = 0,
+    val cuotasTotal: Int = 0,
+    val activo: Boolean = true
+)
+
+data class CatalogGastoDiario(
+    val id: String = "",
+    val fecha: String = "",
+    val concepto: String = "",
+    val categoria: String = "",
+    val naturaleza: String = "variable",
+    val centroCosto: String = "",
+    val lote: String = "",
+    val proveedor: String = "",
+    val montoUsd: Double = 0.0,
+    val esPlanificado: Boolean = true
+)
+
+data class CatalogVentaResumen(
+    val fecha: String = "",
+    val comprador: String = "",
+    val lote: String = "",
+    val cabezas: Int = 0,
+    val pesoKg: Double = 0.0,
+    val totalUsd: Double = 0.0,
+    val estado: String = "Liquidada"
+)
+
+data class CatalogCentroCostoResumen(
+    val codigo: String = "",
+    val nombre: String = "",
+    val presupuestadoUsd: Double = 0.0,
+    val ejecutadoUsd: Double = 0.0
+)
+
+data class CatalogResumenAdmin(
+    val periodoMesActual: String = "",
+    val totalIngresosUsd: Double = 0.0,
+    val totalGastosUsd: Double = 0.0,
+    val totalGastosFijosUsd: Double = 0.0,
+    val totalGastosVariablesUsd: Double = 0.0,
+    val totalNoPlanificadosUsd: Double = 0.0,
+    val utilidadNetaUsd: Double = 0.0,
+    val margenPct: Double = 0.0,
+    val presupuestoEstimadoUsd: Double = 0.0,
+    val presupuestoEjecutadoUsd: Double = 0.0,
+    val compromisoMensualFijosUsd: Double = 0.0,
+    val valorInventarioUsd: Double = 0.0,
+    val partosProximosCount: Int = 0,
+    val comprasPendientesCount: Int = 0,
+    val gastosFijos: List<CatalogGastoFijoResumen>? = emptyList(),
+    val gastosRecientes: List<CatalogGastoDiario>? = emptyList(),
+    val ventasRecientes: List<CatalogVentaResumen>? = emptyList(),
+    val centrosCosto: List<CatalogCentroCostoResumen>? = emptyList()
+) {
+    fun sanitized(): CatalogResumenAdmin = copy(
+        periodoMesActual = periodoMesActual.orEmpty(),
+        gastosFijos = gastosFijos.orEmpty(),
+        gastosRecientes = gastosRecientes.orEmpty(),
+        ventasRecientes = ventasRecientes.orEmpty(),
+        centrosCosto = centrosCosto.orEmpty()
+    )
+}
+
 /** Datos de referencia reales descargados del servidor (cerdas, verracos, medicamentos, alimentos, lotes, silos, tareas, notificaciones y catálogos maestros). */
 data class Catalog(
     val generadoEn: Long = 0L,
@@ -83,7 +159,8 @@ data class Catalog(
     val lineasGeneticas: List<String> = emptyList(),
     val proveedores: List<String> = emptyList(),
     val protocolosVacunales: List<CatalogProtocoloVacunal> = emptyList(),
-    val preferenciasUi: CatalogPreferenciasUi? = null
+    val preferenciasUi: CatalogPreferenciasUi? = null,
+    val resumenAdmin: CatalogResumenAdmin? = null
 ) {
     val vacio: Boolean get() = generadoEn == 0L
 
@@ -110,7 +187,8 @@ data class Catalog(
         catalogosClinicos = catalogosClinicos.orEmpty(),
         lineasGeneticas = lineasGeneticas.orEmpty(),
         proveedores = proveedores.orEmpty(),
-        protocolosVacunales = protocolosVacunales.orEmpty()
+        protocolosVacunales = protocolosVacunales.orEmpty(),
+        resumenAdmin = resumenAdmin?.sanitized()
     )
 }
 

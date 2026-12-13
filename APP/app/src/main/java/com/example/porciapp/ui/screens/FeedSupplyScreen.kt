@@ -716,6 +716,28 @@ fun FeedSupplyScreen(
                             }
                         }
                     } else {
+                        if (availableLots.size > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                availableLots.take(8).forEach { lotChip ->
+                                    FilterChip(
+                                        selected = selectedLotCode == lotChip.loteNombre,
+                                        onClick = { selectedLotCode = lotChip.loteNombre },
+                                        label = {
+                                            Text(
+                                                text = "${lotChip.loteNombre} (${lotChip.animalesCount})",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         DatabaseSelectorField(
                             label = "GALPÓN / LOTE DESTINO *",
                             selectedTitle = "${currentLot.galponNombre} • ${currentLot.loteNombre}",

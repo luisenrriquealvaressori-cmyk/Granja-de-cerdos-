@@ -6080,7 +6080,8 @@ public partial class AgroPigDataService
         catch { /* Resiliente */ }
 
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT l.codigo_lote, COALESCE(g.nombre, ''), l.etapa_zootecnica, l.cantidad_actual_cabezas
+            SELECT l.codigo_lote, COALESCE(g.nombre, ''), l.etapa_zootecnica, l.cantidad_actual_cabezas,
+                   COALESCE(l.fin_productivo, 'engorde')
             FROM lotes_produccion l
             LEFT JOIN galpones_naves g ON g.id = l.galpon_id
             WHERE l.estado = 'activo'
@@ -6088,7 +6089,7 @@ public partial class AgroPigDataService
         await using (var r = await cmd.ExecuteReaderAsync())
         {
             while (await r.ReadAsync())
-                cat.Lotes.Add(new MovilLote(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3)));
+                cat.Lotes.Add(new MovilLote(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetString(4)));
         }
 
         // Galpones y Naves reales
@@ -6179,7 +6180,7 @@ public partial class AgroPigDataService
             var tareaRoleSql = esOp
                 ? " AND t.tipo_actividad <> 'Finanzas' AND (COALESCE(t.asignado_a_rol, '') IN ('Operario', 'operario_galpon', 'Ambos', '') OR (@uPat <> '' AND t.asignado_a_nombre ILIKE @uPat)) "
                 : (esVet
-                    ? " AND t.tipo_actividad <> 'Finanzas' AND (COALESCE(t.asignado_a_rol, '') IN ('Veterinario', 'director_veterinario', 'Ambos', '') OR (@uPat <> '' AND t.asignado_a_nombre ILIKE @uPat)) "
+                    ? " AND t.tipo_actividad <> 'Finanzas' "
                     : "");
             await using var cmdTareas = new NpgsqlCommand($@"
                 SELECT t.id::text, t.titulo, COALESCE(t.descripcion, ''), t.prioridad, t.tipo_actividad, t.estado,
@@ -6193,7 +6194,7 @@ public partial class AgroPigDataService
                 WHERE t.fecha_programada BETWEEN CURRENT_DATE - INTERVAL '3 days' AND CURRENT_DATE + INTERVAL '30 days'
                 {tareaRoleSql}
                 ORDER BY t.fecha_programada ASC, t.hora_programada ASC;", conn);
-            if (esOp || esVet)
+            if (esOp)
                 cmdTareas.Parameters.AddWithValue("uPat", string.IsNullOrWhiteSpace(usuarioNom) ? "" : $"%{usuarioNom}%");
             await using var rTareas = await cmdTareas.ExecuteReaderAsync();
             while (await rTareas.ReadAsync())
@@ -6211,9 +6212,9 @@ public partial class AgroPigDataService
         try
         {
             var rutRoleSql = esOp
-                ? " WHERE activa = TRUE AND (COALESCE(asignado_a_rol, '') IN ('Operario', 'operario_galpon', 'Ambos', '') OR (@uPat <> '' AND asignado_a_nombre ILIKE @uPat)) "
+                ? " WHERE activa = TRUE AND tipo_actividad <> 'Finanzas' AND (COALESCE(asignado_a_rol, '') IN ('Operario', 'operario_galpon', 'Ambos', '') OR (@uPat <> '' AND asignado_a_nombre ILIKE @uPat)) "
                 : (esVet
-                    ? " WHERE COALESCE(asignado_a_rol, '') IN ('Veterinario', 'director_veterinario', 'Ambos', '') OR (@uPat <> '' AND asignado_a_nombre ILIKE @uPat) "
+                    ? " WHERE tipo_actividad <> 'Finanzas' "
                     : "");
             await using var cmdRut = new NpgsqlCommand($@"
                 SELECT id::text, titulo, COALESCE(descripcion, ''), tipo_actividad, prioridad,
@@ -6223,7 +6224,7 @@ public partial class AgroPigDataService
                 FROM rutinas_recurrentes_granja
                 {rutRoleSql}
                 ORDER BY activa DESC, hora_programada ASC, titulo ASC;", conn);
-            if (esOp || esVet)
+            if (esOp)
                 cmdRut.Parameters.AddWithValue("uPat", string.IsNullOrWhiteSpace(usuarioNom) ? "" : $"%{usuarioNom}%");
             await using var rRut = await cmdRut.ExecuteReaderAsync();
             while (await rRut.ReadAsync())
@@ -6331,7 +6332,9 @@ public partial class AgroPigDataService
         // 11. Catálogos Clínicos / Sanitarios / Etapas / Causas Mortalidad (Operario solo etapas productivas)
         try
         {
-            var clinFilterSql = esOp ? " AND tipo_catalogo IN ('ETAPA_ZOOTECNICA', 'ETAPA_PRODUCTIVA') " : "";
+            var clinFilterSql = esOp
+                ? " AND tipo_catalogo IN ('ETAPA_ZOOTECNICA', 'ETAPA_PRODUCTIVA', 'VIA_ADMINISTRACION', 'DIAGNOSTICO_CLINICO', 'CAUSA_MORTALIDAD') "
+                : "";
             await using var cmdCli = new NpgsqlCommand($@"
                 SELECT codigo, tipo_catalogo, nombre, COALESCE(subcategoria, ''), dias_retiro_referencia
                 FROM catalogo_clinico_sanitario
@@ -6377,7 +6380,136 @@ public partial class AgroPigDataService
         // 14. Nombre dinámico de la granja principal
         cat.NombreGranja = await GetNombreGranjaPrincipalAsync();
 
+        // 15. Resumen Ejecutivo Financiero y Operativo Web (EXCLUSIVO ADMINISTRADOR; NULL para Vet y Operario)
+        if (esAdmin)
+        {
+            cat.ResumenAdmin = await BuildResumenAdminMovilAsync(conn, cat);
+        }
+
         return cat;
+    }
+
+    private async Task<MovilResumenAdminDto?> BuildResumenAdminMovilAsync(NpgsqlConnection conn, MovilCatalogo cat)
+    {
+        try
+        {
+            var pData = await GetPresupuestosDataAsync();
+            decimal valInvUsd = cat.InsumosDetalle.Sum(i => Math.Round(i.StockActual * i.CostoUnitarioUsd, 2));
+
+            int comprasPend = 0;
+            try
+            {
+                await using var cmdOc = new NpgsqlCommand("SELECT COUNT(*) FROM ordenes_compra WHERE estado IN ('solicitada', 'pendiente', 'aprobada');", conn);
+                comprasPend = Convert.ToInt32(await cmdOc.ExecuteScalarAsync() ?? 0);
+            }
+            catch { /* Resiliente */ }
+
+            int partosProx = 0;
+            try
+            {
+                await using var cmdPp = new NpgsqlCommand(@"
+                    SELECT COUNT(*) FROM cerdas_reproductoras
+                    WHERE activa = TRUE AND estado_fisiologico = 'gestante'
+                      AND fecha_probable_parto IS NOT NULL
+                      AND fecha_probable_parto BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '14 days';", conn);
+                partosProx = Convert.ToInt32(await cmdPp.ExecuteScalarAsync() ?? 0);
+            }
+            catch { /* Resiliente */ }
+
+            var ventasRec = new List<MovilVentaResumenDto>();
+            try
+            {
+                await using var cmdV = new NpgsqlCommand(@"
+                    SELECT COALESCE(lv.fecha_venta, lv.fecha_liquidacion, CURRENT_DATE),
+                           COALESCE(lv.cliente_comprador, lv.comprador_frigorifico, 'Comprador'),
+                           COALESCE(l.codigo_lote, 'Granja'),
+                           COALESCE(NULLIF(lv.cantidad_cabezas, 0), lv.cabezas_vendidas, 0),
+                           COALESCE(NULLIF(lv.peso_total_kg, 0), lv.peso_en_pie_total_kg, 0),
+                           COALESCE(lv.ingreso_neto_usd, lv.monto_bruto_usd, lv.ingreso_bruto_total_usd, 0),
+                           'Liquidada'
+                    FROM liquidaciones_ventas lv
+                    LEFT JOIN lotes_produccion l ON l.id = lv.lote_id
+                    ORDER BY COALESCE(lv.fecha_venta, lv.fecha_liquidacion, CURRENT_DATE) DESC, lv.created_at DESC
+                    LIMIT 25;", conn);
+                await using var rV = await cmdV.ExecuteReaderAsync();
+                while (await rV.ReadAsync())
+                {
+                    ventasRec.Add(new MovilVentaResumenDto(
+                        rV.GetDateTime(0).ToString("dd/MM/yyyy"),
+                        rV.GetString(1),
+                        rV.GetString(2),
+                        rV.GetInt32(3),
+                        Math.Round(rV.GetDecimal(4), 2),
+                        Math.Round(rV.GetDecimal(5), 2),
+                        rV.GetString(6)
+                    ));
+                }
+            }
+            catch { /* Resiliente */ }
+
+            var totalIng = Math.Round(pData.TotalIngresosVentasUsd, 2);
+            var totalGas = Math.Round(pData.TotalGastosOperativosUsd, 2);
+            var util = Math.Round(totalIng - totalGas, 2);
+            var margen = totalIng > 0 ? Math.Round((util / totalIng) * 100m, 1) : 0m;
+
+            return new MovilResumenAdminDto
+            {
+                PeriodoMesActual = pData.PeriodoMesFijos,
+                TotalIngresosUsd = totalIng,
+                TotalGastosUsd = totalGas,
+                TotalGastosFijosUsd = Math.Round(pData.TotalGastosFijosUsd, 2),
+                TotalGastosVariablesUsd = Math.Round(pData.TotalGastosVariablesUsd, 2),
+                TotalNoPlanificadosUsd = Math.Round(pData.TotalGastosNoPlanificadosUsd, 2),
+                UtilidadNetaUsd = util,
+                MargenPct = margen,
+                PresupuestoEstimadoUsd = Math.Round(pData.TotalEstimado, 2),
+                PresupuestoEjecutadoUsd = Math.Round(pData.TotalEjecutado, 2),
+                CompromisoMensualFijosUsd = Math.Round(pData.CompromisoMensualFijosUsd, 2),
+                ValorInventarioUsd = Math.Round(valInvUsd, 2),
+                PartosProximosCount = partosProx,
+                ComprasPendientesCount = comprasPend,
+                GastosFijos = pData.PlantillasGastosFijos.Select(pf => new MovilGastoFijoResumenDto(
+                    pf.Id.ToString(),
+                    pf.Nombre,
+                    pf.CategoriaContable,
+                    $"{pf.CentroCostoCodigo} — {pf.CentroCostoNombre}",
+                    pf.Frecuencia,
+                    pf.DiaPago,
+                    pf.MontoOriginal,
+                    pf.MonedaOriginal,
+                    pf.MontoBaseUsd,
+                    pf.PresupuestadoMesUsd,
+                    pf.PagadoMesUsd,
+                    pf.CuotasMesPagadas,
+                    pf.CuotasMesTotal,
+                    pf.Activo
+                )).ToList(),
+                GastosRecientes = pData.GastosRecientes.Take(40).Select(g => new MovilGastoDiarioDto(
+                    g.Id.ToString(),
+                    g.Fecha.ToString("dd/MM/yyyy"),
+                    g.Concepto,
+                    g.CategoriaContable,
+                    g.NaturalezaGasto,
+                    g.CentroCosto,
+                    g.LoteCodigo,
+                    string.IsNullOrWhiteSpace(g.Proveedor) ? g.RegistradoPor : g.Proveedor,
+                    g.MontoUsd,
+                    g.EsPlanificado
+                )).ToList(),
+                VentasRecientes = ventasRec,
+                CentrosCosto = pData.BarrasCentroCosto.Select(cc => new MovilCentroCostoResumenDto(
+                    cc.Nombre,
+                    cc.Nombre,
+                    cc.PresupuestadoUsd,
+                    cc.EjecutadoUsd
+                )).ToList()
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Nota al construir ResumenAdmin móvil");
+            return null;
+        }
     }
 
     public static PreferenciasUiUsuarioDto BuildDefaultUiPreferences(string? rolRaw)
@@ -6389,8 +6521,8 @@ public partial class AgroPigDataService
             {
                 RolBase = AppRoles.Administrador,
                 ModulosVisibles = new() { "ACCIONES_RAPIDAS", "BODEGA_INSUMOS", "TAREAS_HOY", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO", "RESUMEN_FINANCIERO" },
-                AccionesRapidas = new() { "FIELD_OPERATIONS", "INVENTORY", "FEED_SUPPLY", "TASKS_SCHEDULE" },
-                NavInferior = new() { "DASHBOARD", "INVENTORY", "FIELD_OPERATIONS", "TASKS_SCHEDULE" },
+                AccionesRapidas = new() { "ADMIN_FINANZAS", "FIELD_OPERATIONS", "INVENTORY", "ANIMALS" },
+                NavInferior = new() { "DASHBOARD", "ADMIN_FINANZAS", "FIELD_OPERATIONS", "TASKS_SCHEDULE" },
                 GalponPredeterminado = "",
                 TurnoPredeterminado = "TUR-COMP",
                 MonedaPreferida = "NIO",
@@ -6400,9 +6532,9 @@ public partial class AgroPigDataService
             {
                 RolBase = AppRoles.Veterinario,
                 ModulosVisibles = new() { "ACCIONES_RAPIDAS", "TAREAS_HOY", "BODEGA_INSUMOS", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO" },
-                AccionesRapidas = new() { "TREATMENT", "REPRODUCTIVE_EVENT", "INVENTORY", "MORTALITY" },
-                NavInferior = new() { "DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE" },
-                GalponPredeterminado = "GALP-01",
+                AccionesRapidas = new() { "TREATMENT", "REPRODUCTIVE_EVENT", "ANIMALS", "TASKS_SCHEDULE" },
+                NavInferior = new() { "DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "ANIMALS" },
+                GalponPredeterminado = "",
                 TurnoPredeterminado = "TUR-COMP",
                 MonedaPreferida = "NIO",
                 ModoCompacto = false
@@ -6411,8 +6543,8 @@ public partial class AgroPigDataService
             {
                 RolBase = AppRoles.Operario,
                 ModulosVisibles = new() { "ACCIONES_RAPIDAS", "TAREAS_HOY", "SILOS_NIVEL", "BODEGA_INSUMOS", "METRICAS_VIVO", "BUSCADOR_CAMPO" },
-                AccionesRapidas = new() { "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "FIELD_OPERATIONS" },
-                NavInferior = new() { "DASHBOARD", "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY" },
+                AccionesRapidas = new() { "FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE", "TREATMENT" },
+                NavInferior = new() { "DASHBOARD", "FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE" },
                 GalponPredeterminado = "",
                 TurnoPredeterminado = "TUR-MAN",
                 MonedaPreferida = "NIO",
@@ -6432,16 +6564,16 @@ public partial class AgroPigDataService
 
         var allowedActions = rol switch
         {
-            AppRoles.Administrador => new HashSet<string> { "FEED_SUPPLY", "REPRODUCTIVE_EVENT", "TREATMENT", "FIELD_OPERATIONS", "INVENTORY", "ANIMALS", "TASKS_SCHEDULE", "MORTALITY" },
-            AppRoles.Veterinario => new HashSet<string> { "TREATMENT", "REPRODUCTIVE_EVENT", "INVENTORY", "MORTALITY", "TASKS_SCHEDULE", "ANIMALS", "FIELD_OPERATIONS" },
-            _ => new HashSet<string> { "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "FIELD_OPERATIONS", "ANIMALS" }
+            AppRoles.Administrador => new HashSet<string> { "ADMIN_FINANZAS", "FIELD_OPERATIONS", "INVENTORY", "ANIMALS", "FEED_SUPPLY", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE", "MORTALITY" },
+            AppRoles.Veterinario => new HashSet<string> { "TREATMENT", "REPRODUCTIVE_EVENT", "ANIMALS", "TASKS_SCHEDULE", "FEED_SUPPLY", "FIELD_OPERATIONS", "INVENTORY", "MORTALITY" },
+            _ => new HashSet<string> { "FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "INVENTORY", "MORTALITY" }
         };
 
         var allowedNav = rol switch
         {
-            AppRoles.Administrador => new HashSet<string> { "DASHBOARD", "INVENTORY", "FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "REPRODUCTIVE_EVENT" },
-            AppRoles.Veterinario => new HashSet<string> { "DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE", "INVENTORY", "ANIMALS", "MORTALITY" },
-            _ => new HashSet<string> { "DASHBOARD", "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "FIELD_OPERATIONS", "ANIMALS" }
+            AppRoles.Administrador => new HashSet<string> { "DASHBOARD", "ADMIN_FINANZAS", "INVENTORY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "FEED_SUPPLY", "TREATMENT", "ANIMALS", "REPRODUCTIVE_EVENT" },
+            AppRoles.Veterinario => new HashSet<string> { "DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "ANIMALS", "TASKS_SCHEDULE", "FEED_SUPPLY", "FIELD_OPERATIONS", "INVENTORY", "MORTALITY" },
+            _ => new HashSet<string> { "DASHBOARD", "FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "INVENTORY", "MORTALITY" }
         };
 
         var modulos = (input.ModulosVisibles ?? new()).Where(allowedModulos.Contains).Distinct().ToList();
@@ -10824,7 +10956,7 @@ public record SyncRechazo(string Id, string Entidad, string Motivo);
 public record MovilCerda(string Caravana, string Estado, string Jaula, string Galpon, int Paridad);
 public record MovilVerraco(string Codigo, string Nombre);
 public record MovilInsumo(string Nombre, string Unidad, decimal Stock);
-public record MovilLote(string Codigo, string Galpon, string Etapa, int Animales);
+public record MovilLote(string Codigo, string Galpon, string Etapa, int Animales, string FinProductivo = "engorde");
 public record MovilTarea(string Id, string Titulo, string Descripcion, string Prioridad, string TipoActividad, string Estado, string FechaProgramada, string HoraProgramada, string Galpon, string Lote, string AsignadoA, bool EsRecurrente = false, string Frecuencia = "unica", string RutinaId = "", string AsignadoARol = "");
 public record MovilNotificacion(string Id, string Titulo, string Mensaje, string Tipo, string Severidad, long FechaHora, bool Leida);
 public record MovilSilo(string Codigo, string Nombre, decimal CapacidadKg, decimal NivelActualKg, decimal PctOcupacion, string Insumo, int DiasAutonomia);
@@ -10875,6 +11007,71 @@ public class CatalogosFormularioWebViewModel
     public List<string> Proveedores { get; set; } = new();
 }
 
+public record MovilGastoFijoResumenDto(
+    string Id,
+    string Nombre,
+    string Categoria,
+    string CentroCosto,
+    string Frecuencia,
+    int DiaPago,
+    decimal MontoOriginal,
+    string Moneda,
+    decimal MontoUsd,
+    decimal PresupuestadoMesUsd,
+    decimal PagadoMesUsd,
+    int CuotasPagadas,
+    int CuotasTotal,
+    bool Activo);
+
+public record MovilGastoDiarioDto(
+    string Id,
+    string Fecha,
+    string Concepto,
+    string Categoria,
+    string Naturaleza,
+    string CentroCosto,
+    string Lote,
+    string Proveedor,
+    decimal MontoUsd,
+    bool EsPlanificado);
+
+public record MovilVentaResumenDto(
+    string Fecha,
+    string Comprador,
+    string Lote,
+    int Cabezas,
+    decimal PesoKg,
+    decimal TotalUsd,
+    string Estado);
+
+public record MovilCentroCostoResumenDto(
+    string Codigo,
+    string Nombre,
+    decimal PresupuestadoUsd,
+    decimal EjecutadoUsd);
+
+public class MovilResumenAdminDto
+{
+    public string PeriodoMesActual { get; set; } = "";
+    public decimal TotalIngresosUsd { get; set; }
+    public decimal TotalGastosUsd { get; set; }
+    public decimal TotalGastosFijosUsd { get; set; }
+    public decimal TotalGastosVariablesUsd { get; set; }
+    public decimal TotalNoPlanificadosUsd { get; set; }
+    public decimal UtilidadNetaUsd { get; set; }
+    public decimal MargenPct { get; set; }
+    public decimal PresupuestoEstimadoUsd { get; set; }
+    public decimal PresupuestoEjecutadoUsd { get; set; }
+    public decimal CompromisoMensualFijosUsd { get; set; }
+    public decimal ValorInventarioUsd { get; set; }
+    public int PartosProximosCount { get; set; }
+    public int ComprasPendientesCount { get; set; }
+    public List<MovilGastoFijoResumenDto> GastosFijos { get; set; } = new();
+    public List<MovilGastoDiarioDto> GastosRecientes { get; set; } = new();
+    public List<MovilVentaResumenDto> VentasRecientes { get; set; } = new();
+    public List<MovilCentroCostoResumenDto> CentrosCosto { get; set; } = new();
+}
+
 public class MovilCatalogo
 {
     public long GeneradoEn { get; set; }
@@ -10903,6 +11100,7 @@ public class MovilCatalogo
     public List<string> Proveedores { get; set; } = new();
     public List<CatalogoProtocoloMovilDto> ProtocolosVacunales { get; set; } = new();
     public PreferenciasUiUsuarioDto PreferenciasUi { get; set; } = new();
+    public MovilResumenAdminDto? ResumenAdmin { get; set; }
 }
 
 // =========================================================================

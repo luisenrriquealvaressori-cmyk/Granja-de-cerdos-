@@ -852,18 +852,23 @@ fun FieldBottomNavBar(
 ) {
     fun buildTabForServerKey(key: String, role: UserRole): FieldNavTab = when (key) {
         "DASHBOARD", "inicio" -> FieldNavTab("inicio", "Inicio", Icons.Default.Dashboard)
+        "ADMIN_FINANZAS", "finanzas" -> FieldNavTab("finanzas", "Finanzas", Icons.Default.AccountBalance)
         "FEED_SUPPLY", "alimento" -> FieldNavTab("alimento", "Alimento", Icons.Default.Scale)
         "FIELD_OPERATIONS", "labores", "gastos" ->
-            if (role == UserRole.OPERARIO) FieldNavTab("labores", "Labores", Icons.Default.Engineering)
-            else FieldNavTab("gastos", "Labores", Icons.Default.Payments)
+            if (role == UserRole.ADMINISTRADOR) FieldNavTab("gastos", "Gastos", Icons.Default.Payments)
+            else FieldNavTab("labores", "Labores", Icons.Default.Engineering)
         "TASKS_SCHEDULE", "tareas" -> FieldNavTab(
             "tareas",
-            if (role == UserRole.ADMINISTRADOR) "Agenda" else "Tareas",
+            if (role == UserRole.ADMINISTRADOR) "Agenda" else "Actividades",
             Icons.Default.AssignmentTurnedIn
         )
-        "TREATMENT", "sanidad" -> FieldNavTab("sanidad", "Sanidad", Icons.Default.Vaccines)
+        "TREATMENT", "sanidad" -> FieldNavTab(
+            "sanidad",
+            if (role == UserRole.OPERARIO) "Medicam." else "Sanidad",
+            Icons.Default.Vaccines
+        )
         "REPRODUCTIVE_EVENT", "partos" -> FieldNavTab("partos", "Partos", Icons.Default.ChildCare)
-        "ANIMALS", "animales" -> FieldNavTab("animales", "Cerdos", Icons.Default.Pets)
+        "ANIMALS", "animales" -> FieldNavTab("animales", "Lotes", Icons.Default.Pets)
         "MORTALITY", "bajas" -> FieldNavTab("bajas", "Bajas", Icons.Default.ReportProblem)
         "INVENTORY", "inventario" -> FieldNavTab(
             id = "inventario",

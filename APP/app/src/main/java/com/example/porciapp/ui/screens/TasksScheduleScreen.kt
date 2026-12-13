@@ -110,7 +110,7 @@ fun TasksScheduleScreen(
     }
 
     val categories = when (activeProfile.rol) {
-        UserRole.OPERARIO -> listOf("Todas", "Nutrición", "Manejo", "Bioseguridad", "Mantenimiento")
+        UserRole.OPERARIO -> listOf("Todas", "Nutrición", "Sanidad", "Manejo", "Bioseguridad", "Mantenimiento")
         else -> listOf("Todas", "Sanidad", "Reproducción", "Nutrición", "Manejo", "Bioseguridad", "Mantenimiento")
     }
 

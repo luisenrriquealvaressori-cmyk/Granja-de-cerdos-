@@ -89,7 +89,7 @@ fun CatalogInventoryScreen(
 
     val tabTitles = when (role) {
         UserRole.OPERARIO -> listOf("Insumos", "Silos", "Labores y Turnos")
-        UserRole.VETERINARIO -> listOf("Vademécum", "Protocolos", "Clínica")
+        UserRole.VETERINARIO -> listOf("Inventario", "Silos y Prot.", "Clínica y Labores")
         UserRole.ADMINISTRADOR -> listOf("Inventario", "Silos y Prov.", "Protocolos y Tarifas")
     }
     var selectedTab by remember(role) { mutableIntStateOf(0) }
@@ -170,7 +170,7 @@ fun CatalogInventoryScreen(
 
     val screenTitle = when (role) {
         UserRole.OPERARIO -> "Bodega de Campo & Silos"
-        UserRole.VETERINARIO -> "Vademécum, Protocolos & Clínica"
+        UserRole.VETERINARIO -> "Inventario, Protocolos & Clínica"
         UserRole.ADMINISTRADOR -> "Inventario Valorizado & Catálogos"
     }
 
@@ -281,7 +281,7 @@ fun CatalogInventoryScreen(
                             Text(
                                 text = when (selectedTab) {
                                     0 -> "Buscar insumo, SKU o categoría..."
-                                    1 -> if (role == UserRole.VETERINARIO) "Buscar protocolo o vacuna..." else "Buscar silo o proveedor..."
+                                    1 -> if (role == UserRole.VETERINARIO) "Buscar silo, protocolo o vacuna..." else "Buscar silo o proveedor..."
                                     else -> "Buscar labor, horario, diagnóstico..."
                                 },
                                 fontSize = 13.sp
@@ -559,6 +559,11 @@ fun CatalogInventoryScreen(
                                         p.etapaAplicacion.contains(searchQuery, true)
                                 }
                             }
+                            val silosVet = remember(catalogState.silos, searchQuery) {
+                                catalogState.silos.filter { s ->
+                                    searchQuery.isBlank() || s.nombre.contains(searchQuery, true) || s.insumo.contains(searchQuery, true)
+                                }
+                            }
                             LazyColumn(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -566,6 +571,53 @@ fun CatalogInventoryScreen(
                                 contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                if (silosVet.isNotEmpty()) {
+                                    item {
+                                        Text(
+                                            text = "SILOS DE ALIMENTO (${silosVet.size}) — SOLO FÍSICO",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = FieldDarkBorder
+                                        )
+                                    }
+                                    items(silosVet, key = { it.codigo }) { s ->
+                                        val pct = (s.pctOcupacion.toFloat() / 100f).coerceIn(0f, 1f)
+                                        val barColor = when {
+                                            s.pctOcupacion < 25 -> FieldError
+                                            s.pctOcupacion < 50 -> FieldOrangeWarning
+                                            else -> FieldGreenPositive
+                                        }
+                                        TactileCard(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(s.nombre, fontWeight = FontWeight.ExtraBold, color = FieldDarkBorder)
+                                                    Text("${s.insumo.ifBlank { "Concentrado" }} • Autonomía: ${s.diasAutonomia}d", style = MaterialTheme.typography.bodySmall, color = FieldOnSurfaceVariant)
+                                                }
+                                                Text("${s.nivelActualKg.roundToInt()} / ${s.capacidadKg.roundToInt()} Kg", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black, color = barColor)
+                                            }
+                                            Spacer(Modifier.height(6.dp))
+                                            LinearProgressIndicator(
+                                                progress = { pct },
+                                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                                color = barColor,
+                                                trackColor = FieldSurfaceContainerHigh
+                                            )
+                                        }
+                                    }
+                                }
+                                item {
+                                    Text(
+                                        text = "PROTOCOLOS SANITARIOS (${protos.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = FieldDarkBorder,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
                                 items(protos, key = { "${it.codigoPlan}-${it.diaVida}" }) { p ->
                                     TactileCard(modifier = Modifier.fillMaxWidth()) {
                                         Row(
@@ -763,6 +815,18 @@ fun CatalogInventoryScreen(
                                     val clinicos = clinicosCatalog.filter {
                                         searchQuery.isBlank() || it.nombre.contains(searchQuery, true) || it.tipoCatalogo.contains(searchQuery, true)
                                     }
+                                    val laboresVet = laboresCatalog.filter {
+                                        it.tipoRegistro == "LABOR_CAMPO" &&
+                                            (searchQuery.isBlank() || it.nombre.contains(searchQuery, true) || it.categoria.contains(searchQuery, true))
+                                    }
+                                    item {
+                                        Text(
+                                            text = "CATÁLOGOS CLÍNICOS (${clinicos.size})",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = FieldDarkBorder
+                                        )
+                                    }
                                     items(clinicos, key = { it.codigo }) { cl ->
                                         TactileCard(modifier = Modifier.fillMaxWidth()) {
                                             Row(
@@ -792,6 +856,27 @@ fun CatalogInventoryScreen(
                                                         )
                                                     }
                                                 }
+                                            }
+                                        }
+                                    }
+                                    if (laboresVet.isNotEmpty()) {
+                                        item {
+                                            Text(
+                                                text = "LABORES DE CAMPO (${laboresVet.size}) — SIN TARIFAS",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = FieldDarkBorder,
+                                                modifier = Modifier.padding(top = 6.dp)
+                                            )
+                                        }
+                                        items(laboresVet, key = { it.codigo }) { lab ->
+                                            TactileCard(modifier = Modifier.fillMaxWidth()) {
+                                                Text(lab.nombre, fontWeight = FontWeight.Bold, color = FieldDarkBorder)
+                                                Text(
+                                                    text = "${lab.categoria} • ${lab.etapaSugerida.ifBlank { "General" }} • ${lab.duracionSugerida.ifBlank { "Turno" }}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = FieldOnSurfaceVariant
+                                                )
                                             }
                                         }
                                     }

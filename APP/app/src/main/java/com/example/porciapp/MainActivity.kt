@@ -268,10 +268,11 @@ class MainActivity : ComponentActivity() {
                     bottomBar = {
                         val currentTabId = when (currentScreen) {
                             Screen.Dashboard -> "inicio"
+                            Screen.AdminFinanzas -> "finanzas"
                             Screen.FeedSupply, Screen.FeedList -> "alimento"
                             Screen.Treatment, Screen.Health -> "sanidad"
                             Screen.ReproductiveEvent -> "partos"
-                            Screen.FieldOperations -> if (activeRole == UserRole.OPERARIO) "labores" else "gastos"
+                            Screen.FieldOperations -> if (activeRole == UserRole.ADMINISTRADOR) "gastos" else "labores"
                             Screen.TasksSchedule -> "tareas"
                             Screen.Animals -> "animales"
                             Screen.Mortality -> "bajas"
@@ -291,6 +292,7 @@ class MainActivity : ComponentActivity() {
                                 onTabSelectedById = { tabId ->
                                     currentScreen = when (tabId) {
                                         "inicio" -> Screen.Dashboard
+                                        "finanzas" -> if (activeRole == UserRole.ADMINISTRADOR) Screen.AdminFinanzas else Screen.Dashboard
                                         "alimento" -> Screen.FeedSupply
                                         "sanidad" -> Screen.Treatment
                                         "partos" -> Screen.ReproductiveEvent
@@ -402,6 +404,11 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToTasksSchedule = { currentScreen = Screen.TasksSchedule },
                                     onNavigateToMortality = { currentScreen = Screen.Mortality },
                                     onNavigateToInventory = { currentScreen = Screen.CatalogInventory },
+                                    onNavigateToAdminFinanzas = {
+                                        if (activeRole == UserRole.ADMINISTRADOR) {
+                                            currentScreen = Screen.AdminFinanzas
+                                        }
+                                    },
                                     onToggleTask = toggleTaskWithUndo,
                                     onMarcarNotificacionLeida = { notifId ->
                                         coroutineScope.launch {
@@ -542,6 +549,9 @@ class MainActivity : ComponentActivity() {
                                         currentScreen = Screen.Dashboard
                                         selectedTabIndex = 0
                                     },
+                                    onNavigateToFeedSupply = { currentScreen = Screen.FeedSupply },
+                                    onNavigateToTreatment = { currentScreen = Screen.Treatment },
+                                    onNavigateToFieldOperations = { currentScreen = Screen.FieldOperations },
                                     onSaveCerdo = { entity, pesoKg, origen, proveedor, costo, moneda ->
                                         coroutineScope.launch {
                                             farmRepository.saveCerdo(
@@ -755,6 +765,29 @@ class MainActivity : ComponentActivity() {
                                             syncAndNotify("Baja del cerdo #${baja.crotal}")
                                         }
                                     }
+                                )
+                            }
+                            is Screen.AdminFinanzas -> {
+                                AdminFinanzasScreen(
+                                    activeProfile = activeProfile,
+                                    operacionesGastos = registrosOperaciones,
+                                    uiPrefs = uiPrefs,
+                                    isSyncing = isSyncing,
+                                    onBackClick = {
+                                        currentScreen = Screen.Dashboard
+                                        selectedTabIndex = 0
+                                    },
+                                    onRefreshCatalog = {
+                                        coroutineScope.launch {
+                                            when (val res = farmRepository.syncAll()) {
+                                                is FarmRepository.SyncAllResult.Synced -> snackbarHostState.showSnackbar(res.message)
+                                                is FarmRepository.SyncAllResult.AuthRequired -> snackbarHostState.showSnackbar(res.message)
+                                                is FarmRepository.SyncAllResult.OfflineOrFailed -> snackbarHostState.showSnackbar(res.message)
+                                            }
+                                        }
+                                    },
+                                    onNavigateToFieldOperations = { currentScreen = Screen.FieldOperations },
+                                    onNavigateToInventory = { currentScreen = Screen.CatalogInventory }
                                 )
                             }
                         }

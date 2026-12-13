@@ -162,6 +162,9 @@ fun PigManagementScreen(
     jaulasCatalog: List<CatJaulaEntity> = emptyList(),
     clinicosCatalog: List<CatClinicoEntity> = emptyList(),
     uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences.defaultFor(activeProfile.rol),
+    onNavigateToFeedSupply: () -> Unit = {},
+    onNavigateToTreatment: () -> Unit = {},
+    onNavigateToFieldOperations: () -> Unit = {},
     onSaveCerdo: (CerdoEntity, Double, String, String, Double, String) -> Unit = { _, _, _, _, _, _ -> },
     onSaveIngresoLoteJaula: (IngresoLoteJaulaPayload, List<CerdoEntity>) -> Unit = { _, _ -> },
     onSaveTrasladoJaula: (TrasladoJaulaPayload, String?, String) -> Unit = { _, _, _ -> },
@@ -169,8 +172,9 @@ fun PigManagementScreen(
 ) {
     val context = LocalContext.current
     val catalogState by CatalogStore.get(context).catalog.collectAsState()
+    val puedeVerCostos = activeProfile.rol.puedeVerCostos
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: Cerdos, 1: Jaulas & Capacidad
+    var selectedTab by remember(activeProfile.rol) { mutableIntStateOf(if (activeProfile.rol == UserRole.OPERARIO) 1 else 0) } // 0: Cerdos, 1: Lotes, 2: Jaulas & Capacidad
     var filtroEtapa by remember { mutableStateOf("Todas") }
     var busquedaQuery by remember { mutableStateOf("") }
 
@@ -277,6 +281,7 @@ fun PigManagementScreen(
     var showLoteJaulaDialog by remember { mutableStateOf(false) }
     var loteJaulaModoInicial by remember { mutableStateOf("REGISTRAR_VARIOS") }
     var loteJaulaPreselectCodigo by remember { mutableStateOf("") }
+    var lotePreselectCodigo by remember { mutableStateOf("") }
     var trasladoCerdoTarget by remember { mutableStateOf<CerdoZootecnicoItem?>(null) }
     var trasladoJaulaOrigenTarget by remember { mutableStateOf<JaulaInfo?>(null) }
     var pesajeCerdoTarget by remember { mutableStateOf<CerdoZootecnicoItem?>(null) }
@@ -378,7 +383,11 @@ fun PigManagementScreen(
             ) {
             // Banner de Auditoría Operativa y Acciones Rápidas en Lote
             AuditWarningBanner(
-                mensaje = "Registra un cerdo, varios cerdos de golpe o mete un lote completo en una jaula (Nacimiento sin costo o Compra externa)."
+                mensaje = if (puedeVerCostos) {
+                    "Registra un cerdo, varios cerdos de golpe o mete un lote completo en una jaula (Nacimiento sin costo o Compra externa)."
+                } else {
+                    "Consulta lotes activos, registra animales en jaula o inicia suministro de alimento, medicamento o labor de campo."
+                }
             )
 
             Row(
@@ -392,6 +401,7 @@ fun PigManagementScreen(
                     onClick = {
                         loteJaulaModoInicial = "REGISTRAR_VARIOS"
                         loteJaulaPreselectCodigo = ""
+                        lotePreselectCodigo = ""
                         showLoteJaulaDialog = true
                     },
                     modifier = Modifier.weight(1f),
@@ -406,6 +416,7 @@ fun PigManagementScreen(
                     onClick = {
                         loteJaulaModoInicial = "ASIGNAR_LOTE_EXISTENTE"
                         loteJaulaPreselectCodigo = ""
+                        lotePreselectCodigo = ""
                         showLoteJaulaDialog = true
                     },
                     modifier = Modifier.weight(1f),
@@ -418,7 +429,7 @@ fun PigManagementScreen(
                 }
             }
 
-            // Selector de Pestañas (Cerdos vs Jaulas)
+            // Selector de Pestañas (Cerdos, Lotes, Jaulas)
             TabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = FieldSurface,
@@ -429,7 +440,7 @@ fun PigManagementScreen(
                     onClick = { selectedTab = 0 },
                     text = {
                         Text(
-                            text = "Padrón de Cerdos (${cerdosList.size})",
+                            text = "Cerdos (${cerdosList.size})",
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -442,7 +453,20 @@ fun PigManagementScreen(
                     onClick = { selectedTab = 1 },
                     text = {
                         Text(
-                            text = "Jaulas & Capacidad (${jaulasList.size})",
+                            text = "Lotes (${catalogState.lotes.size})",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    },
+                    icon = { Icon(Icons.Default.Groups, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    text = {
+                        Text(
+                            text = "Jaulas (${jaulasList.size})",
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -643,9 +667,120 @@ fun PigManagementScreen(
                         }
                     }
                 }
+            } else if (selectedTab == 1) {
+                // ==========================================
+                // VISTA 2: LOTES ACTIVOS & ACCIONES DE CAMPO (SIN COSTOS SALVO ADMIN)
+                // ==========================================
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (catalogState.lotes.isEmpty()) {
+                        item {
+                            TactileCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "No hay lotes activos cargados. Sincroniza en Inicio o crea uno desde Web.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = FieldTextSecondary
+                                )
+                            }
+                        }
+                    } else {
+                        items(catalogState.lotes, key = { it.codigo }) { lote ->
+                            val esRepro = lote.finProductivo.equals("reproduccion", ignoreCase = true)
+                            TactileCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = lote.codigo,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = FieldDarkBorder
+                                        )
+                                        Text(
+                                            text = "${lote.galpon.ifBlank { "Galpón General" }} • ${lote.etapa} • ${lote.animales} cabezas",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = FieldTextSecondary
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (esRepro) Color(0xFFFCE7F3) else FieldPrimaryContainer.copy(alpha = 0.2f)
+                                    ) {
+                                        Text(
+                                            text = if (esRepro) "Reproducción" else "Engorde",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (esRepro) Color(0xFF9D174D) else FieldPrimary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onNavigateToFeedSupply,
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Icon(Icons.Default.Scale, contentDescription = null, modifier = Modifier.size(14.dp), tint = FieldPrimary)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Alimento", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FieldPrimary)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onNavigateToTreatment,
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Icon(Icons.Default.Vaccines, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFF0F766E))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Medicamento", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F766E))
+                                    }
+                                    OutlinedButton(
+                                        onClick = onNavigateToFieldOperations,
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Icon(Icons.Default.Engineering, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFB45309))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Labor", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB45309))
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            loteJaulaModoInicial = "ASIGNAR_LOTE_EXISTENTE"
+                                            loteJaulaPreselectCodigo = ""
+                                            lotePreselectCodigo = lote.codigo
+                                            showLoteJaulaDialog = true
+                                        },
+                                        modifier = Modifier.height(34.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Jaula", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FieldPrimary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Spacer(modifier = Modifier.height(72.dp))
+                    }
+                }
             } else {
                 // ==========================================
-                // VISTA 2: RADAR DE JAULAS Y CAPACIDAD
+                // VISTA 3: RADAR DE JAULAS Y CAPACIDAD
                 // ==========================================
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -658,6 +793,7 @@ fun PigManagementScreen(
                             onIngresarEnJaula = {
                                 loteJaulaModoInicial = "REGISTRAR_VARIOS"
                                 loteJaulaPreselectCodigo = jaula.codigo
+                                lotePreselectCodigo = ""
                                 showLoteJaulaDialog = true
                             },
                             onMoverJaulaCompleta = {
@@ -690,6 +826,7 @@ fun PigManagementScreen(
             catalogJaulas = catalogState.jaulas,
             catalogLineas = catalogState.lineasGeneticas,
             uiPrefs = uiPrefs,
+            puedeVerCostos = puedeVerCostos,
             onDismiss = { showEditDialog = false },
             onConfirm = { nuevoCerdo, galponCodigoResuelto, origenIngreso, proveedorCompra, costoCompra, monedaCosto ->
                 val index = cerdosList.indexOfFirst { it.id == nuevoCerdo.id }
@@ -727,13 +864,15 @@ fun PigManagementScreen(
         LoteJaulaIngresoDialog(
             modoInicial = loteJaulaModoInicial,
             jaulaPreseleccionada = loteJaulaPreselectCodigo,
+            lotePreseleccionado = lotePreselectCodigo,
             jaulasDisponibles = jaulasList,
             jaulasCatalog = jaulasCatalog,
             catalogJaulas = catalogState.jaulas,
             catalogLotes = catalogState.lotes,
             clinicosCatalog = clinicosCatalog,
             catalogLineas = catalogState.lineasGeneticas,
-            proveedoresCatalog = catalogState.proveedores,
+            proveedoresCatalog = if (puedeVerCostos) catalogState.proveedores else emptyList(),
+            puedeVerCostos = puedeVerCostos,
             onDismiss = { showLoteJaulaDialog = false },
             onConfirm = { payload, localCerdos ->
                 localCerdos.forEach { lc ->
@@ -1224,6 +1363,7 @@ private fun CerdoEditDialog(
     catalogJaulas: List<com.example.porciapp.data.repository.CatalogJaula> = emptyList(),
     catalogLineas: List<String> = emptyList(),
     uiPrefs: WorkspaceUiPreferences = WorkspaceUiPreferences(),
+    puedeVerCostos: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (CerdoZootecnicoItem, String, String, String, Double, String) -> Unit
 ) {
@@ -1554,12 +1694,12 @@ private fun CerdoEditDialog(
                         FilterChip(
                             selected = origenIngreso == "nacimiento_granja",
                             onClick = { origenIngreso = "nacimiento_granja" },
-                            label = { Text("Nacimiento (sin costo)", fontSize = 11.sp) }
+                            label = { Text(if (puedeVerCostos) "Nacimiento (sin costo)" else "Nacimiento en granja", fontSize = 11.sp) }
                         )
                         FilterChip(
                             selected = origenIngreso == "compra_externa",
                             onClick = { origenIngreso = "compra_externa" },
-                            label = { Text("Compra externa", fontSize = 11.sp) }
+                            label = { Text(if (puedeVerCostos) "Compra externa" else "Ingreso externo", fontSize = 11.sp) }
                         )
                     }
                 }
@@ -1569,30 +1709,32 @@ private fun CerdoEditDialog(
                         OutlinedTextField(
                             value = proveedorCompra,
                             onValueChange = { proveedorCompra = it },
-                            label = { Text("Proveedor") },
+                            label = { Text(if (puedeVerCostos) "Proveedor" else "Procedencia / Proveedor") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
                     }
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = costoCompraStr,
-                                onValueChange = { costoCompraStr = it },
-                                label = { Text("Precio Compra") },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true
-                            )
-                            FilterChip(
-                                selected = monedaCosto == "NIO",
-                                onClick = { monedaCosto = "NIO" },
-                                label = { Text("C$") }
-                            )
-                            FilterChip(
-                                selected = monedaCosto == "USD",
-                                onClick = { monedaCosto = "USD" },
-                                label = { Text("USD") }
-                            )
+                    if (puedeVerCostos) {
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = costoCompraStr,
+                                    onValueChange = { costoCompraStr = it },
+                                    label = { Text("Precio Compra") },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true
+                                )
+                                FilterChip(
+                                    selected = monedaCosto == "NIO",
+                                    onClick = { monedaCosto = "NIO" },
+                                    label = { Text("C$") }
+                                )
+                                FilterChip(
+                                    selected = monedaCosto == "USD",
+                                    onClick = { monedaCosto = "USD" },
+                                    label = { Text("USD") }
+                                )
+                            }
                         }
                     }
                 }
@@ -1633,7 +1775,7 @@ private fun CerdoEditDialog(
             Button(
                 onClick = {
                     if (crotal.isNotBlank()) {
-                        val costoVal = if (origenIngreso == "compra_externa") (costoCompraStr.toDoubleOrNull() ?: 0.0) else 0.0
+                        val costoVal = if (puedeVerCostos && origenIngreso == "compra_externa") (costoCompraStr.toDoubleOrNull() ?: 0.0) else 0.0
                         val provVal = if (origenIngreso == "compra_externa") proveedorCompra.trim() else ""
                         onConfirm(previewCerdo, galponSeleccionado, origenIngreso, provVal, costoVal, monedaCosto)
                     }
@@ -1822,6 +1964,7 @@ private fun FichaTecnicaModal(
 private fun LoteJaulaIngresoDialog(
     modoInicial: String,
     jaulaPreseleccionada: String,
+    lotePreseleccionado: String = "",
     jaulasDisponibles: List<JaulaInfo>,
     jaulasCatalog: List<CatJaulaEntity>,
     catalogJaulas: List<CatalogJaula>,
@@ -1829,6 +1972,7 @@ private fun LoteJaulaIngresoDialog(
     clinicosCatalog: List<CatClinicoEntity>,
     catalogLineas: List<String>,
     proveedoresCatalog: List<String>,
+    puedeVerCostos: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (IngresoLoteJaulaPayload, List<CerdoEntity>) -> Unit
 ) {
@@ -1887,7 +2031,9 @@ private fun LoteJaulaIngresoDialog(
             jaulaPreseleccionada.ifBlank { jaulaChoices.firstOrNull()?.third?.id ?: "C-PREC-01" }
         )
     }
-    var loteCodigo by remember { mutableStateOf(catalogLotes.firstOrNull()?.codigo ?: "") }
+    var loteCodigo by remember {
+        mutableStateOf(lotePreseleccionado.ifBlank { catalogLotes.firstOrNull()?.codigo ?: "" })
+    }
     var crearLoteNuevo by remember { mutableStateOf(false) }
     var cantidadStr by remember { mutableStateOf("10") }
     var prefijoCrotal by remember { mutableStateOf("CR-") }
@@ -2104,18 +2250,18 @@ private fun LoteJaulaIngresoDialog(
                         FilterChip(
                             selected = origenIngreso == "nacimiento_granja",
                             onClick = { origenIngreso = "nacimiento_granja" },
-                            label = { Text("Nacimiento (sin costo)", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            label = { Text(if (puedeVerCostos) "Nacimiento (sin costo)" else "Nacimiento en granja", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                         )
                         FilterChip(
                             selected = origenIngreso == "compra_externa",
                             onClick = { origenIngreso = "compra_externa" },
-                            label = { Text("Compra externa", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            label = { Text(if (puedeVerCostos) "Compra externa" else "Ingreso externo", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                         )
                     }
                 }
 
                 if (origenIngreso == "compra_externa") {
-                    if (proveedoresCatalog.isNotEmpty()) {
+                    if (puedeVerCostos && proveedoresCatalog.isNotEmpty()) {
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(proveedoresCatalog) { pv ->
@@ -2132,46 +2278,48 @@ private fun LoteJaulaIngresoDialog(
                         OutlinedTextField(
                             value = proveedorCompra,
                             onValueChange = { proveedorCompra = it },
-                            label = { Text("Proveedor de Compra") },
+                            label = { Text(if (puedeVerCostos) "Proveedor de Compra" else "Procedencia / Granja Origen") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
                     }
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (puedeVerCostos) {
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = costoUnitStr,
+                                    onValueChange = { costoUnitStr = it },
+                                    label = { Text("Precio / Cerdo") },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true
+                                )
+                                FilterChip(selected = monedaCosto == "NIO", onClick = { monedaCosto = "NIO" }, label = { Text("C$") })
+                                FilterChip(selected = monedaCosto == "USD", onClick = { monedaCosto = "USD" }, label = { Text("USD") })
+                            }
+                            Text(
+                                text = String.format(Locale.US, "Total: C$ %.2f ($ %.2f USD)", totalCompraNio, totalCompraUsd),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFB45309),
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        item {
                             OutlinedTextField(
-                                value = costoUnitStr,
-                                onValueChange = { costoUnitStr = it },
-                                label = { Text("Precio / Cerdo") },
-                                modifier = Modifier.weight(1f),
+                                value = numeroFactura,
+                                onValueChange = { numeroFactura = it },
+                                label = { Text("Nº Factura / Recibo (opcional)") },
+                                modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
                             )
-                            FilterChip(selected = monedaCosto == "NIO", onClick = { monedaCosto = "NIO" }, label = { Text("C$") })
-                            FilterChip(selected = monedaCosto == "USD", onClick = { monedaCosto = "USD" }, label = { Text("USD") })
-                        }
-                        Text(
-                            text = String.format(Locale.US, "Total: C$ %.2f ($ %.2f USD)", totalCompraNio, totalCompraUsd),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFB45309),
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = numeroFactura,
-                            onValueChange = { numeroFactura = it },
-                            label = { Text("Nº Factura / Recibo (opcional)") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Registrar gasto en Finanzas", fontSize = 11.sp)
-                            Switch(checked = registrarGasto, onCheckedChange = { registrarGasto = it })
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Registrar gasto en Finanzas", fontSize = 11.sp)
+                                Switch(checked = registrarGasto, onCheckedChange = { registrarGasto = it })
+                            }
                         }
                     }
                 }
@@ -2227,10 +2375,10 @@ private fun LoteJaulaIngresoDialog(
                         lineaGenetica = lineaGenetica,
                         origenIngreso = origenIngreso,
                         proveedorCompra = if (esComp) proveedorCompra.trim().ifBlank { null } else null,
-                        costoUnitario = if (esComp) costoUnit else 0.0,
+                        costoUnitario = if (puedeVerCostos && esComp) costoUnit else 0.0,
                         monedaCosto = monedaCosto,
-                        numeroFactura = if (esComp) numeroFactura.trim().ifBlank { null } else null,
-                        registrarGastoFinanzas = esComp && registrarGasto,
+                        numeroFactura = if (puedeVerCostos && esComp) numeroFactura.trim().ifBlank { null } else null,
+                        registrarGastoFinanzas = puedeVerCostos && esComp && registrarGasto,
                         observaciones = if (esComp) "Compra externa (${proveedorCompra.trim()})" else "Nacimiento en granja",
                         localCerdoIds = localIds
                     )

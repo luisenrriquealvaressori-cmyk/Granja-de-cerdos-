@@ -616,33 +616,35 @@ fun CustomizeWorkspaceDialog(
     }
 
     fun actionLabel(key: String) = when (key) {
+        "ADMIN_FINANZAS" -> "Finanzas Web"
         "FEED_SUPPLY" -> "Alimento"
         "REPRODUCTIVE_EVENT" -> "Partos & IA"
-        "TREATMENT" -> "Sanidad"
-        "FIELD_OPERATIONS" -> if (activeRole == UserRole.OPERARIO) "Labores" else "Gastos/Labores"
+        "TREATMENT" -> if (activeRole == UserRole.OPERARIO) "Medicamentos" else "Sanidad"
+        "FIELD_OPERATIONS" -> if (activeRole == UserRole.ADMINISTRADOR) "Gastos/Labores" else "Labores"
         "INVENTORY" -> when (activeRole) {
             UserRole.OPERARIO -> "Bodega"
             UserRole.VETERINARIO -> "Vademécum"
             UserRole.ADMINISTRADOR -> "Inventario"
         }
-        "ANIMALS" -> "Animales"
-        "TASKS_SCHEDULE" -> "Agenda"
+        "ANIMALS" -> "Lotes/Cerdos"
+        "TASKS_SCHEDULE" -> if (activeRole == UserRole.ADMINISTRADOR) "Agenda" else "Actividades"
         "MORTALITY" -> "Mortalidad"
         else -> key
     }
 
     fun navLabel(key: String) = when (key) {
         "DASHBOARD" -> "Inicio (Fijo)"
+        "ADMIN_FINANZAS" -> "Finanzas"
         "INVENTORY" -> when (activeRole) {
             UserRole.OPERARIO -> "Bodega"
             UserRole.VETERINARIO -> "Vademécum"
             UserRole.ADMINISTRADOR -> "Inventario"
         }
         "FEED_SUPPLY" -> "Alimento"
-        "FIELD_OPERATIONS" -> if (activeRole == UserRole.OPERARIO) "Labores" else "Gastos"
-        "TASKS_SCHEDULE" -> "Tareas"
-        "TREATMENT" -> "Sanidad"
-        "ANIMALS" -> "Cerdos"
+        "FIELD_OPERATIONS" -> if (activeRole == UserRole.ADMINISTRADOR) "Gastos" else "Labores"
+        "TASKS_SCHEDULE" -> if (activeRole == UserRole.ADMINISTRADOR) "Agenda" else "Actividades"
+        "TREATMENT" -> if (activeRole == UserRole.OPERARIO) "Medicam." else "Sanidad"
+        "ANIMALS" -> "Lotes"
         "REPRODUCTIVE_EVENT" -> "Partos"
         "MORTALITY" -> "Bajas"
         else -> key

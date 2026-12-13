@@ -20,18 +20,18 @@ enum class UserRole(
 ) {
     ADMINISTRADOR(
         titulo = "Administrador",
-        etiqueta = "Control Total",
-        descripcionCorta = "Supervisión global y acceso a todos los módulos de campo."
+        etiqueta = "Control Total & Web",
+        descripcionCorta = "Visibilidad completa Web/Móvil: finanzas, costos fijos, ventas, inventario y operación."
     ),
     VETERINARIO(
         titulo = "Veterinario",
-        etiqueta = "Clínica & Maternidad",
-        descripcionCorta = "Registro de partos y tratamientos sanitarios."
+        etiqueta = "Todo Operativo (Sin Costos)",
+        descripcionCorta = "Acceso integral a sanidad, maternidad, lotes, actividades y alimento, sin costos."
     ),
     OPERARIO(
         titulo = "Operario",
-        etiqueta = "Galpón & Alimentación",
-        descripcionCorta = "Reporte de raciones, silos y tareas operativas."
+        etiqueta = "Labores, Lotes & Medic.",
+        descripcionCorta = "Labores de campo, lotes, actividades, raciones de alimento y aplicación de medicamentos."
     );
 
     val icon: ImageVector
@@ -198,23 +198,23 @@ data class WorkspaceUiPreferences(
         }
 
         fun allowedActionsFor(role: UserRole): List<String> = when (role) {
-            UserRole.ADMINISTRADOR -> listOf("FEED_SUPPLY", "REPRODUCTIVE_EVENT", "TREATMENT", "FIELD_OPERATIONS", "INVENTORY", "ANIMALS", "TASKS_SCHEDULE", "MORTALITY")
-            UserRole.VETERINARIO -> listOf("TREATMENT", "REPRODUCTIVE_EVENT", "INVENTORY", "MORTALITY", "TASKS_SCHEDULE", "ANIMALS", "FIELD_OPERATIONS")
-            UserRole.OPERARIO -> listOf("FIELD_OPERATIONS", "TREATMENT", "FEED_SUPPLY", "MORTALITY", "TASKS_SCHEDULE", "INVENTORY", "ANIMALS")
+            UserRole.ADMINISTRADOR -> listOf("ADMIN_FINANZAS", "FIELD_OPERATIONS", "INVENTORY", "ANIMALS", "FEED_SUPPLY", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE", "MORTALITY")
+            UserRole.VETERINARIO -> listOf("TREATMENT", "REPRODUCTIVE_EVENT", "ANIMALS", "TASKS_SCHEDULE", "FEED_SUPPLY", "FIELD_OPERATIONS", "INVENTORY", "MORTALITY")
+            UserRole.OPERARIO -> listOf("FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "INVENTORY", "MORTALITY")
         }
 
         fun allowedNavTabsFor(role: UserRole): List<String> = when (role) {
-            UserRole.ADMINISTRADOR -> listOf("DASHBOARD", "INVENTORY", "FEED_SUPPLY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "REPRODUCTIVE_EVENT")
-            UserRole.VETERINARIO -> listOf("DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE", "INVENTORY", "ANIMALS", "MORTALITY")
-            UserRole.OPERARIO -> listOf("DASHBOARD", "FIELD_OPERATIONS", "TREATMENT", "FEED_SUPPLY", "TASKS_SCHEDULE", "INVENTORY", "ANIMALS", "MORTALITY")
+            UserRole.ADMINISTRADOR -> listOf("DASHBOARD", "ADMIN_FINANZAS", "INVENTORY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "FEED_SUPPLY", "TREATMENT", "ANIMALS", "REPRODUCTIVE_EVENT")
+            UserRole.VETERINARIO -> listOf("DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "ANIMALS", "TASKS_SCHEDULE", "FEED_SUPPLY", "FIELD_OPERATIONS", "INVENTORY", "MORTALITY")
+            UserRole.OPERARIO -> listOf("DASHBOARD", "FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "INVENTORY", "MORTALITY")
         }
 
         fun defaultFor(role: UserRole): WorkspaceUiPreferences = when (role) {
             UserRole.ADMINISTRADOR -> WorkspaceUiPreferences(
                 rolBase = UserRole.ADMINISTRADOR,
                 modulosVisibles = listOf("ACCIONES_RAPIDAS", "BODEGA_INSUMOS", "TAREAS_HOY", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO", "RESUMEN_FINANCIERO"),
-                accionesRapidas = listOf("FIELD_OPERATIONS", "INVENTORY", "FEED_SUPPLY", "TASKS_SCHEDULE"),
-                navInferior = listOf("DASHBOARD", "INVENTORY", "FIELD_OPERATIONS", "TASKS_SCHEDULE"),
+                accionesRapidas = listOf("ADMIN_FINANZAS", "FIELD_OPERATIONS", "INVENTORY", "ANIMALS"),
+                navInferior = listOf("DASHBOARD", "ADMIN_FINANZAS", "FIELD_OPERATIONS", "TASKS_SCHEDULE"),
                 galponPredeterminado = "",
                 turnoPredeterminado = "TUR-COMP",
                 monedaPreferida = "NIO",
@@ -223,9 +223,9 @@ data class WorkspaceUiPreferences(
             UserRole.VETERINARIO -> WorkspaceUiPreferences(
                 rolBase = UserRole.VETERINARIO,
                 modulosVisibles = listOf("ACCIONES_RAPIDAS", "TAREAS_HOY", "BODEGA_INSUMOS", "METRICAS_VIVO", "SILOS_NIVEL", "BUSCADOR_CAMPO"),
-                accionesRapidas = listOf("TREATMENT", "REPRODUCTIVE_EVENT", "INVENTORY", "MORTALITY"),
-                navInferior = listOf("DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE"),
-                galponPredeterminado = "GALP-01",
+                accionesRapidas = listOf("TREATMENT", "REPRODUCTIVE_EVENT", "ANIMALS", "TASKS_SCHEDULE"),
+                navInferior = listOf("DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "ANIMALS"),
+                galponPredeterminado = "",
                 turnoPredeterminado = "TUR-COMP",
                 monedaPreferida = "NIO",
                 modoCompacto = false
@@ -233,8 +233,8 @@ data class WorkspaceUiPreferences(
             UserRole.OPERARIO -> WorkspaceUiPreferences(
                 rolBase = UserRole.OPERARIO,
                 modulosVisibles = listOf("ACCIONES_RAPIDAS", "TAREAS_HOY", "SILOS_NIVEL", "BODEGA_INSUMOS", "METRICAS_VIVO", "BUSCADOR_CAMPO"),
-                accionesRapidas = listOf("FIELD_OPERATIONS", "TREATMENT", "FEED_SUPPLY", "MORTALITY"),
-                navInferior = listOf("DASHBOARD", "FIELD_OPERATIONS", "TREATMENT", "FEED_SUPPLY"),
+                accionesRapidas = listOf("FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE", "TREATMENT"),
+                navInferior = listOf("DASHBOARD", "FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE"),
                 galponPredeterminado = "",
                 turnoPredeterminado = "TUR-MAN",
                 monedaPreferida = "NIO",

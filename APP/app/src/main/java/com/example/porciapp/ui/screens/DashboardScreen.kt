@@ -121,6 +121,7 @@ fun DashboardScreen(
     onNavigateToTasksSchedule: () -> Unit = {},
     onNavigateToMortality: () -> Unit = {},
     onNavigateToInventory: () -> Unit = {},
+    onNavigateToAdminFinanzas: () -> Unit = {},
     onToggleTask: (id: String, completed: Boolean, observaciones: String) -> Unit = { _, _, _ -> },
     onMarcarNotificacionLeida: (String) -> Unit = {},
     onSyncNow: () -> Unit = {},
@@ -144,7 +145,7 @@ fun DashboardScreen(
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showSyncQueueDialog by remember { mutableStateOf(false) }
     var showTodayActivityDialog by remember { mutableStateOf(false) }
-    var showExtraTools by remember(activeRole) { mutableStateOf(activeRole == UserRole.ADMINISTRADOR) }
+    var showExtraTools by remember(activeRole) { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategoryFilter by remember(activeRole) { mutableStateOf("Todas") }
     var selectedGalponFilter by remember(effectivePrefs.galponPredeterminado) {
@@ -212,6 +213,14 @@ fun DashboardScreen(
     }
 
     fun buildActionForKey(key: String, isEmphasis: Boolean): RoleActionItem = when (key) {
+        "ADMIN_FINANZAS" -> RoleActionItem(
+            title = "Finanzas & Costos",
+            subtitle = "Costos fijos, libro y ventas",
+            badge = if (catalogState.resumenAdmin != null) "Espejo Web" else "Admin",
+            icon = Icons.Default.AccountBalance,
+            isPrimaryEmphasis = isEmphasis,
+            onClick = onNavigateToAdminFinanzas
+        )
         "INVENTORY" -> when (activeRole) {
             UserRole.OPERARIO -> RoleActionItem(
                 title = "Bodega de Campo",
@@ -263,25 +272,29 @@ fun DashboardScreen(
             onClick = onNavigateToReproductiveEvent
         )
         "TREATMENT" -> RoleActionItem(
-            title = if (activeRole == UserRole.VETERINARIO) "Aplicar Vacuna / Med." else "Aplicar Tratamiento",
-            subtitle = if (activeRole == UserRole.VETERINARIO) "Dosis, vía y días retiro" else "Vacunas, dosis e insumos",
+            title = when (activeRole) {
+                UserRole.VETERINARIO -> "Aplicar Vacuna / Med."
+                UserRole.OPERARIO -> "Aplicar Medicamento"
+                UserRole.ADMINISTRADOR -> "Sanidad & Farmacia"
+            },
+            subtitle = if (activeRole == UserRole.VETERINARIO) "Dosis, vía y días retiro" else "Vacunas, dosis y retiro",
             badge = if (tratamientosHoy > 0) "$tratamientosHoy aplic. hoy" else "Vademécum",
             icon = Icons.Default.Vaccines,
             isPrimaryEmphasis = isEmphasis,
             onClick = onNavigateToTreatment
         )
         "TASKS_SCHEDULE" -> RoleActionItem(
-            title = if (activeRole == UserRole.ADMINISTRADOR) "Agenda" else "Mis Tareas",
-            subtitle = "Agenda y check del día",
+            title = if (activeRole == UserRole.ADMINISTRADOR) "Agenda" else "Actividades",
+            subtitle = "Agenda y rutinas del día",
             badge = if (tareasPendientesCount > 0) "$tareasPendientesCount pendientes" else "Al día",
             icon = Icons.AutoMirrored.Filled.Assignment,
             isPrimaryEmphasis = isEmphasis,
             onClick = onNavigateToTasksSchedule
         )
         "ANIMALS" -> RoleActionItem(
-            title = "Corrales y Cerdos",
-            subtitle = "Inventario animal y jaulas",
-            badge = if (totalAnimalesLotes > 0) "$totalAnimalesLotes activos" else "Censo",
+            title = "Lotes & Corrales",
+            subtitle = "Lotes activos, cerdos y jaulas",
+            badge = if (catalogState.lotes.isNotEmpty()) "${catalogState.lotes.size} lotes" else "Censo",
             icon = Icons.Default.Pets,
             isPrimaryEmphasis = isEmphasis,
             onClick = onNavigateToAnimals
@@ -322,11 +335,10 @@ fun DashboardScreen(
         }
     }
 
-    // Herramientas secundarias flexibles (las permitidas por el rol que no están en la grilla 2x2)
+    // Herramientas secundarias flexibles (TODAS las permitidas por el rol que no están en la grilla 2x2)
     val secondaryActions = remember(activeRole, effectivePrefs.accionesRapidas, tareasPendientesCount, totalAnimalesLotes) {
         WorkspaceUiPreferences.allowedActionsFor(activeRole)
             .filter { it !in effectivePrefs.accionesRapidas }
-            .take(3)
             .map { key ->
                 val act = buildActionForKey(key, isEmphasis = false)
                 Triple(act.title, act.icon, act.onClick)
@@ -757,81 +769,71 @@ fun DashboardScreen(
                             }
                         }
 
-                        // Herramientas secundarias permitidas para el rol
+                        // Herramientas secundarias permitidas para el rol (todas visibles en FlowRow)
                         if (secondaryActions.isNotEmpty()) {
-                            if (activeRole == UserRole.ADMINISTRADOR) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = FieldSurfaceContainerHigh,
+                                    border = BorderStroke(1.dp, FieldOutlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { showExtraTools = !showExtraTools }
                                 ) {
-                                    secondaryActions.forEach { (label, icon, action) ->
-                                        CompactSupportToolPill(
-                                            label = label,
-                                            icon = icon,
-                                            onClick = action,
-                                            modifier = Modifier.weight(1f)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Apps,
+                                                contentDescription = null,
+                                                tint = FieldPrimary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = when (activeRole) {
+                                                    UserRole.ADMINISTRADOR -> "Todos los módulos Admin (${secondaryActions.size})"
+                                                    UserRole.VETERINARIO -> "Más módulos operativos sin costos (${secondaryActions.size})"
+                                                    UserRole.OPERARIO -> "Lotes, Bodega y Bajas (${secondaryActions.size})"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = FieldOnSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (showExtraTools) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = null,
+                                            tint = FieldPrimary,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = FieldSurfaceContainerHigh,
-                                        border = BorderStroke(1.dp, FieldOutlineVariant),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { showExtraTools = !showExtraTools }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.weight(1f),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Apps,
-                                                    contentDescription = null,
-                                                    tint = FieldPrimary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = "Más accesos permitidos del rol",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = FieldOnSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Icon(
-                                                imageVector = if (showExtraTools) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                contentDescription = null,
-                                                tint = FieldPrimary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
 
-                                    AnimatedVisibility(visible = showExtraTools) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            secondaryActions.forEach { (label, icon, action) ->
-                                                CompactSupportToolPill(
-                                                    label = label,
-                                                    icon = icon,
-                                                    onClick = action,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
+                                AnimatedVisibility(visible = showExtraTools) {
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        maxItemsInEachRow = 3
+                                    ) {
+                                        secondaryActions.forEach { (label, icon, action) ->
+                                            CompactSupportToolPill(
+                                                label = label,
+                                                icon = icon,
+                                                onClick = action,
+                                                modifier = Modifier.weight(1f)
+                                            )
                                         }
                                     }
                                 }
@@ -841,22 +843,26 @@ fun DashboardScreen(
                 }
             }
 
-            // 2B. RESUMEN FINANCIERO EJECUTIVO (ESTRICTAMENTE RESERVADO A ADMINISTRADOR)
+            // 2B. RESUMEN FINANCIERO EJECUTIVO (ESTRICTAMENTE RESERVADO A ADMINISTRADOR - ESPEJO WEB)
             if (activeRole == UserRole.ADMINISTRADOR && effectivePrefs.hasModule("RESUMEN_FINANCIERO")) {
                 item {
                     val isUsd = effectivePrefs.monedaPreferida.equals("USD", ignoreCase = true)
-                    val totalOps = if (isUsd) {
-                        operacionesGastos.sumOf { it.montoDolares }
+                    val mult = if (isUsd) 1.0 else 36.80
+                    val prefix = if (isUsd) "$ " else "C$ "
+                    val resWeb = catalogState.resumenAdmin
+                    val totalGastos = if (resWeb != null) {
+                        resWeb.totalGastosUsd * mult
                     } else {
-                        operacionesGastos.sumOf { it.montoCordobas }
+                        if (isUsd) operacionesGastos.sumOf { it.montoDolares } else operacionesGastos.sumOf { it.montoCordobas }
                     }
-                    val totalBodegaUsd = if (insumosCatalog.isNotEmpty()) {
+                    val totalIngresos = (resWeb?.totalIngresosUsd ?: 0.0) * mult
+                    val utilidad = (resWeb?.utilidadNetaUsd ?: -operacionesGastos.sumOf { it.montoDolares }) * mult
+                    val totalBodegaUsd = resWeb?.valorInventarioUsd ?: if (insumosCatalog.isNotEmpty()) {
                         insumosCatalog.sumOf { it.stockActual * it.costoUnitarioUsd }
                     } else {
                         catalogState.insumosDetalle.sumOf { it.stockActual * it.costoUnitarioUsd }
                     }
-                    val totalBodega = if (isUsd) totalBodegaUsd else totalBodegaUsd * 36.80
-                    val prefix = if (isUsd) "USD $" else "C$ "
+                    val totalBodega = totalBodegaUsd * mult
 
                     TactileCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -880,7 +886,7 @@ fun DashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "RESUMEN FINANCIERO (${effectivePrefs.monedaPreferida})",
+                                    text = "PANEL FINANCIERO WEB (${effectivePrefs.monedaPreferida})",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = FieldDarkBorder,
@@ -890,13 +896,13 @@ fun DashboardScreen(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Detalle →",
+                                text = "Abrir Finanzas →",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = RoleAdminAccent,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.clickable { onNavigateToFieldOperations() }
+                                modifier = Modifier.clickable { onNavigateToAdminFinanzas() }
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
@@ -912,7 +918,7 @@ fun DashboardScreen(
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = "GASTOS / JORNALES",
+                                        text = if (resWeb != null) "GASTOS WEB (FIJ+VAR)" else "GASTOS / JORNALES",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = FieldOnSurfaceVariant,
                                         fontWeight = FontWeight.Bold,
@@ -920,7 +926,7 @@ fun DashboardScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "$prefix${String.format(Locale.US, "%,.2f", totalOps)}",
+                                        text = "$prefix${String.format(Locale.US, "%,.2f", totalGastos)}",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Black,
                                         color = RoleAdminAccent,
@@ -928,10 +934,11 @@ fun DashboardScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${operacionesGastos.size} registros locales",
+                                        text = if (resWeb != null) "${resWeb.gastosFijos.orEmpty().size} fijos · Ing: $prefix${String.format(Locale.US, "%,.0f", totalIngresos)}" else "${operacionesGastos.size} registros locales",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = FieldOnSurfaceVariant,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -943,7 +950,7 @@ fun DashboardScreen(
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = "INVENTARIO BODEGA",
+                                        text = if (resWeb != null) "UTILIDAD / BODEGA" else "INVENTARIO BODEGA",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = FieldOnSurfaceVariant,
                                         fontWeight = FontWeight.Bold,
@@ -951,18 +958,19 @@ fun DashboardScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "$prefix${String.format(Locale.US, "%,.2f", totalBodega)}",
+                                        text = "$prefix${String.format(Locale.US, "%,.2f", if (resWeb != null) utilidad else totalBodega)}",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Black,
-                                        color = FieldDarkBorder,
+                                        color = if (resWeb != null && utilidad < 0) FieldError else FieldDarkBorder,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Valoración stock",
+                                        text = if (resWeb != null) "Stock: $prefix${String.format(Locale.US, "%,.0f", totalBodega)}" else "Valoración stock",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = FieldOnSurfaceVariant,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -1156,19 +1164,41 @@ fun DashboardScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     CompactMetricTile(
-                                        title = "TAREAS CLÍNICAS",
+                                        title = "ACTIVIDADES",
                                         mainValue = "$tareasPendientesCount Pend.",
-                                        subText = "Agenda sanitaria",
+                                        subText = "Agenda general (sin costos)",
                                         icon = Icons.AutoMirrored.Filled.Assignment,
                                         onClick = onNavigateToTasksSchedule,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    CompactMetricTile(
+                                        title = "ALIMENTO & SILOS",
+                                        mainValue = "${alimentoKgHoy.roundToInt()} Kg hoy",
+                                        subText = "${silosDisplay.size} silos • Autonomía ${minDiasAutonomia}d",
+                                        icon = Icons.Default.Grain,
+                                        onClick = onNavigateToFeedSupply,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
                                     CompactMetricTile(
                                         title = "LOTES & CORRALES",
                                         mainValue = "${catalogState.lotes.size} Lotes",
                                         subText = if (totalAnimalesLotes > 0) "$totalAnimalesLotes animales activos" else "Ver corrales",
                                         icon = Icons.Default.Pets,
                                         onClick = onNavigateToAnimals,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    CompactMetricTile(
+                                        title = "BODEGA FÍSICA",
+                                        mainValue = "${visibleInsumosForRole.size} Ítems",
+                                        subText = if (lowStockRoleCount > 0) "$lowStockRoleCount bajo mínimo" else "Existencias sin precios",
+                                        icon = Icons.Default.Inventory2,
+                                        onClick = onNavigateToInventory,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -1491,8 +1521,8 @@ fun DashboardScreen(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         val categorias = when (activeRole) {
-                            UserRole.OPERARIO -> listOf("Todas", "Insumos", "Nutrición", "Silos", "Instalaciones")
-                            UserRole.VETERINARIO -> listOf("Todas", "Insumos", "Reproducción", "Sanidad", "Instalaciones")
+                            UserRole.OPERARIO -> listOf("Todas", "Insumos", "Nutrición", "Sanidad", "Silos", "Instalaciones")
+                            UserRole.VETERINARIO -> listOf("Todas", "Insumos", "Reproducción", "Sanidad", "Nutrición", "Silos", "Instalaciones")
                             UserRole.ADMINISTRADOR -> listOf("Todas", "Insumos", "Reproducción", "Nutrición", "Sanidad", "Silos", "Instalaciones")
                         }
                         FlowRow(
