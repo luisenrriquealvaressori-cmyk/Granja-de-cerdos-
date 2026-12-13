@@ -155,6 +155,24 @@ public class ReproduccionModel : PageModel
         return RedirectToPage(new { tab = "padron" });
     }
 
+    // Apartar hembra existente del Padrón de Cerdos hacia Reproducción
+    [RequierePolitica(Policies.SanidadRegistrar)]
+    public async Task<IActionResult> OnPostApartarCerdaAsync(
+        [FromForm] Guid cerdoIndividualId,
+        [FromForm] string estadoFisiologico = "primeriza_reemplazo",
+        [FromForm] Guid? galponId = null,
+        [FromForm] string? jaulaNumero = null,
+        [FromForm] DateTime? fechaApartado = null,
+        [FromForm] int paridad = 0,
+        [FromForm] string? observaciones = null)
+    {
+        var res = await _dataService.ApartarCerdaComoReproductoraAsync(
+            cerdoIndividualId, estadoFisiologico, galponId, jaulaNumero, fechaApartado, paridad, observaciones);
+        if (res.Ok) MensajeExito = res.Message;
+        else MensajeError = res.Message;
+        return RedirectToPage(new { tab = "padron" });
+    }
+
     // CRUD Verracos & Dosis Seminales
     [RequierePolitica(Policies.SanidadRegistrar)]
     public async Task<IActionResult> OnPostGuardarVerracoAsync([FromForm] VerracoSemenInput input)

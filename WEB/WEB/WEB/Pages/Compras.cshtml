@@ -320,7 +320,7 @@
                         </div>
                         <div>
                             <label class="block font-bold text-on-surface mb-1">Unidad de Medida</label>
-                            <input type="text" name="UnidadMedida" id="cd-unidad" value="ml" placeholder="ml / Kg / Sacos" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-semibold" />
+                            <input type="text" name="UnidadMedida" id="cd-unidad" value="ml" oninput="actualizarEstadoSiloCompra()" placeholder="ml / Kg / qq / Sacos" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-semibold" />
                         </div>
                     </div>
 
@@ -347,7 +347,7 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                         <div>
                             <label class="block font-bold text-on-surface mb-1">Cantidad Comprada *</label>
-                            <input type="number" step="0.01" min="0.01" name="Cantidad" id="cd-cantidad" oninput="recalcularTotalCompraDirecta()" placeholder="Ej: 100" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-bold" />
+                            <input type="number" step="0.01" min="0.01" name="Cantidad" id="cd-cantidad" oninput="recalcularTotalCompraDirecta(); actualizarEstadoSiloCompra();" placeholder="Ej: 100" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-bold" />
                         </div>
                         <div>
                             <label class="block font-bold text-on-surface mb-1">Costo Unitario (<span class="cd-moneda-lbl">C$ NIO</span>) *</label>
@@ -355,13 +355,16 @@
                         </div>
                         <div>
                             <label class="block font-bold text-on-surface mb-1">Silo Destino (si es Alimento)</label>
-                            <select name="SiloDestinoId" id="cd-silo-id" class="w-full h-10 px-2.5 rounded-lg border border-outline-variant bg-white">
+                            <select name="SiloDestinoId" id="cd-silo-id" onchange="actualizarEstadoSiloCompra()" class="w-full h-10 px-2.5 rounded-lg border border-outline-variant bg-white">
                                 <option value="">-- Bodega Central / Farmacia --</option>
                                 @foreach (var s in Model.Data.SilosDisponibles)
                                 {
-                                    <option value="@s.Id">@s.Codigo — @s.Nombre (@s.NivelActualKg.ToString("N0") kg)</option>
+                                    <option value="@s.Id" data-nivel="@s.NivelActualKg.ToString("0.##", inv)" data-cap="@s.CapacidadKg.ToString("0.##", inv)">
+                                        @s.Codigo — @s.Nombre (@s.NivelActualKg.ToString("N0") / @s.CapacidadKg.ToString("N0") kg)
+                                    </option>
                                 }
                             </select>
+                            <div id="cd-silo-aviso" class="text-[10px] font-bold mt-1"></div>
                         </div>
                         <div>
                             <label class="block font-bold text-on-surface mb-1">Lote Fabricante / Vencimiento</label>
@@ -1442,12 +1445,17 @@
                 </div>
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Bodega / Silo Destino (BD) *</label>
-                    <select name="bodegaDestino" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold">
-                        @foreach (var dest in Model.Data.BodegasSilosDestino)
+                    <select name="bodegaDestino" id="recibir-bodega-select" onchange="actualizarAvisoRecibirSilo()" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold">
+                        @foreach (var s in Model.Data.SilosDisponibles)
                         {
-                            <option value="@dest">@dest</option>
+                            <option value="@s.Nombre" data-es-silo="true">Silo: @s.Codigo — @s.Nombre (@s.NivelActualKg.ToString("N0")/@s.CapacidadKg.ToString("N0") kg)</option>
+                        }
+                        @foreach (var dest in Model.Data.BodegasSilosDestino.Where(d => !Model.Data.SilosDisponibles.Any(s => string.Equals(s.Nombre, d, StringComparison.OrdinalIgnoreCase))))
+                        {
+                            <option value="@dest" data-es-silo="false">@dest</option>
                         }
                     </select>
+                    <div id="recibir-silo-aviso" class="text-[10px] font-bold mt-1"></div>
                 </div>
             </div>
             <div class="flex items-center justify-end gap-2 pt-3 border-t border-outline-variant">
@@ -1656,6 +1664,7 @@
             if (selCat) selCat.value = 'MED';
             if (umInput && (!umInput.value || umInput.value === 'Kg')) umInput.value = 'ml';
         }
+        actualizarEstadoSiloCompra();
         recalcularTotalCompraDirecta();
     }
 
@@ -1685,6 +1694,7 @@
         } else {
             seleccionarTipoCompraDirecta('producto');
         }
+        actualizarEstadoSiloCompra();
         recalcularTotalCompraDirecta();
     }
 
@@ -2326,10 +2336,46 @@
     }
 
     // Modal Recepción Kardex con Lote y Vencimiento
+    let recibirOrdenEsAlimento = false;
     function abrirModalRecibirKardex(id, num) {
         document.getElementById('recibir-orden-id').value = id;
         document.getElementById('recibir-orden-numero').textContent = num;
+        const ord = ORDENES_JSON.find(o => o.Id === id);
+        recibirOrdenEsAlimento = !!(ord && (ord.TipoCompra === 'alimento' || (ord.Detalles || []).some(d => /ALIM|MAIZ|SOYA|CONCENTR|PRE|QQ|SAC/i.test((d.Descripcion || '') + ' ' + (d.UnidadMedida || '')))));
+        const sel = document.getElementById('recibir-bodega-select');
+        if (sel) {
+            const silos = Array.from(sel.options).filter(o => o.dataset.esSilo === 'true');
+            if (recibirOrdenEsAlimento && silos.length === 1) {
+                sel.value = silos[0].value;
+            }
+        }
+        actualizarAvisoRecibirSilo();
         document.getElementById('modal-recibir-kardex').style.display = 'flex';
+    }
+    function actualizarAvisoRecibirSilo() {
+        const av = document.getElementById('recibir-silo-aviso');
+        const sel = document.getElementById('recibir-bodega-select');
+        if (!av || !sel) return;
+        const silos = Array.from(sel.options).filter(o => o.dataset.esSilo === 'true');
+        const optSel = sel.options[sel.selectedIndex];
+        const esSiloSel = optSel?.dataset?.esSilo === 'true';
+        if (recibirOrdenEsAlimento) {
+            if (silos.length === 1) {
+                av.className = 'text-[10px] font-bold mt-1 text-emerald-700';
+                av.textContent = 'Alimento detectado: se cargará automáticamente al único silo disponible.';
+            } else if (silos.length > 1) {
+                av.className = esSiloSel
+                    ? 'text-[10px] font-bold mt-1 text-emerald-700'
+                    : 'text-[10px] font-bold mt-1 text-amber-800';
+                av.textContent = esSiloSel
+                    ? `El alimento de esta orden se sumará directamente a ${optSel.value}.`
+                    : `Hay ${silos.length} silos activos: selecciona a cuál silo cargar el alimento.`;
+            } else {
+                av.textContent = '';
+            }
+        } else {
+            av.textContent = '';
+        }
     }
     function cerrarModalRecibirKardex() {
         document.getElementById('modal-recibir-kardex').style.display = 'none';
@@ -2622,9 +2668,81 @@
         }
     }
 
+    function calcularKgEstimadosSiloJS(cant, um) {
+        const n = parseFloat(cant || '0') || 0;
+        if (n <= 0) return 0;
+        const u = (um || '').trim().toLowerCase();
+        let f = 1;
+        if (u.includes('ton') || u === 'tm') f = 1000;
+        else if (u.includes('qq') || u.includes('quintal') || u.includes('100 lb') || u.includes('100lb')) f = 45.3592;
+        else if (u.includes('saco') || u.includes('bolsa') || u.includes('bulto')) {
+            if (u.includes('50')) f = 50;
+            else if (u.includes('40')) f = 40;
+            else if (u.includes('25')) f = 25;
+            else f = 45.3592;
+        }
+        else if (u.includes('lb') || u.includes('libra')) f = 0.453592;
+        return Math.round(n * f * 100) / 100;
+    }
+
+    function actualizarEstadoSiloCompra() {
+        const tipo = document.getElementById('cd-tipo-compra')?.value || 'producto';
+        const sel = document.getElementById('cd-silo-id');
+        const av = document.getElementById('cd-silo-aviso');
+        if (!sel || !av) return;
+        const silos = Array.from(sel.options).filter(o => o.value);
+        if (tipo !== 'alimento') {
+            av.textContent = '';
+            sel.classList.remove('border-amber-500', 'ring-1', 'ring-amber-400', 'border-emerald-500');
+            return;
+        }
+        const kg = calcularKgEstimadosSiloJS(
+            document.getElementById('cd-cantidad')?.value,
+            document.getElementById('cd-unidad')?.value
+        );
+        const kgTxt = kg > 0 ? ` (+${kg.toLocaleString('es-NI', { maximumFractionDigits: 1 })} kg al silo)` : '';
+        if (silos.length === 1) {
+            if (!sel.value) sel.value = silos[0].value;
+            sel.classList.remove('border-amber-500', 'ring-1', 'ring-amber-400');
+            sel.classList.add('border-emerald-500');
+            av.className = 'text-[10px] font-bold mt-1 text-emerald-700';
+            av.textContent = `Carga automática al único silo activo${kgTxt}`;
+        } else if (silos.length > 1) {
+            if (!sel.value) {
+                sel.classList.remove('border-emerald-500');
+                sel.classList.add('border-amber-500', 'ring-1', 'ring-amber-400');
+                av.className = 'text-[10px] font-bold mt-1 text-amber-800';
+                av.textContent = `Hay ${silos.length} silos activos: elige a cuál cargar este alimento${kgTxt}`;
+            } else {
+                const opt = sel.options[sel.selectedIndex];
+                sel.classList.remove('border-amber-500', 'ring-1', 'ring-amber-400');
+                sel.classList.add('border-emerald-500');
+                av.className = 'text-[10px] font-bold mt-1 text-emerald-700';
+                av.textContent = `Se cargará directo a ${opt.text.split('(')[0].trim()}${kgTxt}`;
+            }
+        } else {
+            sel.classList.remove('border-amber-500', 'ring-1', 'ring-amber-400', 'border-emerald-500');
+            av.className = 'text-[10px] font-bold mt-1 text-outline';
+            av.textContent = 'No hay silos activos; ingresará a Bodega Central.';
+        }
+    }
+
     function prepararEnvioCompraDirecta() {
         const tipo = document.getElementById('cd-tipo-compra')?.value || 'producto';
         const hid = document.getElementById('cd-etapas-json');
+        if (tipo === 'alimento') {
+            if (hid) hid.value = '';
+            const selSilo = document.getElementById('cd-silo-id');
+            const silos = selSilo ? Array.from(selSilo.options).filter(o => o.value) : [];
+            if (silos.length === 1 && !selSilo.value) {
+                selSilo.value = silos[0].value;
+            } else if (silos.length > 1 && !selSilo.value) {
+                window.showToast('Hay varios silos activos: selecciona a cuál silo cargar el alimento.', 'error');
+                selSilo.focus();
+                return false;
+            }
+            return true;
+        }
         if (tipo !== 'cerdos') {
             if (hid) hid.value = '';
             return true;
@@ -2687,5 +2805,6 @@
         cambiarTab(tab);
         onCambiarSexoCompra();
         actualizarEdadEtapaCompra();
+        actualizarEstadoSiloCompra();
     });
 </script>

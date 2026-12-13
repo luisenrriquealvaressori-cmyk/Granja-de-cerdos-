@@ -71,12 +71,25 @@
             <p><strong>ID de solicitud:</strong> <code>@Model.RequestId</code></p>
         }
 
+        @if (Model.EsAdmin && !string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div class="hint" style="background: #fef2f2; border-left-color: #b91c1c; color: #7f1d1d;">
+                <strong>Diagnóstico Técnico (Solo Administrador):</strong>
+                @if (!string.IsNullOrEmpty(Model.ErrorPath))
+                {
+                    <div style="margin-top:6px;">Ruta: <code>@Model.ErrorPath</code> (@Model.ErrorType)</div>
+                }
+                <div style="margin-top:6px; word-break:break-word;">@Model.ErrorMessage</div>
+            </div>
+        }
+
         <div class="hint">
             <strong>Para el administrador (Render):</strong> si el error persiste tras iniciar sesión o abrir la consola, verifica en el panel de Render que la variable de entorno <code>DATABASE_URL</code> contenga la cadena de conexión válida de PostgreSQL / Neon (con <code>sslmode=require</code>) y revisa los logs del servicio.
         </div>
 
         <div class="actions">
-            <a class="btn" href="/Login">Ir al inicio de sesión</a>
+            <a class="btn" href="javascript:history.back()">Volver / Reintentar</a>
+            <a class="btn" style="background:#eef1ea;color:#3f4b2c;" href="/Login">Ir al inicio de sesión</a>
         </div>
     </div>
 </body>

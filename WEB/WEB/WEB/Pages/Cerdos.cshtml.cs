@@ -87,7 +87,10 @@ public class CerdosModel : PageModel
             if (ok)
             {
                 var calc = AgroPigDataService.CalcularPlanZootecnico(input.FechaNacimiento, input.PesoActualKg);
-                MensajeExito = $"Cerdo '{input.Crotal.Trim().ToUpperInvariant()}' guardado correctamente. Clasificado en: {calc.EtapaClasificada} ({calc.DiasVida} días de vida, ración: {calc.ConsumoDiarioKg:N2} kg/día en {calc.TomasAlDia} tomas de {calc.CantidadPorTomaGramos} g).";
+                var msgRep = input.ApartarComoReproductora && string.Equals(input.Sexo, "Hembra", StringComparison.OrdinalIgnoreCase)
+                    ? " Apartada automáticamente como Reproductora en /Reproduccion."
+                    : "";
+                MensajeExito = $"Cerdo '{input.Crotal.Trim().ToUpperInvariant()}' guardado correctamente. Clasificado en: {calc.EtapaClasificada} ({calc.DiasVida} días de vida, ración: {calc.ConsumoDiarioKg:N2} kg/día en {calc.TomasAlDia} tomas de {calc.CantidadPorTomaGramos} g).{msgRep}";
             }
             else
             {
@@ -213,5 +216,19 @@ public class CerdosModel : PageModel
             MensajeError = res.Message;
 
         return RedirectToPage(new { tab = "jaulas", etapa = EtapaFiltro, busqueda = Busqueda });
+    }
+
+    [RequierePolitica(Policies.CerdosEditar)]
+    public async Task<IActionResult> OnPostApartarComoReproductoraAsync(
+        [FromForm] Guid cerdoId,
+        [FromForm] string estadoFisiologico = "primeriza_reemplazo")
+    {
+        var res = await _dataService.ApartarCerdaComoReproductoraAsync(cerdoId, estadoFisiologico);
+        if (res.Ok)
+            MensajeExito = res.Message;
+        else
+            MensajeError = res.Message;
+
+        return RedirectToPage(new { etapa = EtapaFiltro, busqueda = Busqueda });
     }
 }

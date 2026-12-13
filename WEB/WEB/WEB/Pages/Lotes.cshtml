@@ -103,7 +103,20 @@
                     {
                         <tr class="hover:bg-surface-container-low/50">
                             <td class="p-3 font-bold text-primary">@lc.Codigo</td>
-                            <td class="p-3 capitalize">@lc.Etapa.Replace('_', ' ')</td>
+                            <td class="p-3">
+                                <div class="capitalize">@lc.Etapa.Replace('_', ' ')</div>
+                                @{
+                                    var finBadgeCls = lc.FinProductivo == "reproduccion"
+                                        ? "bg-pink-100 text-pink-900 border border-pink-200"
+                                        : (lc.FinProductivo == "mixto"
+                                            ? "bg-amber-100 text-amber-900 border border-amber-200"
+                                            : "bg-emerald-50 text-emerald-800 border border-emerald-200");
+                                    var finLabel = lc.FinProductivo == "reproduccion"
+                                        ? "Reproducción"
+                                        : (lc.FinProductivo == "mixto" ? "Mixto" : "Engorde / Carne");
+                                }
+                                <span class="inline-block mt-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded @finBadgeCls">Fin: @finLabel</span>
+                            </td>
                             <td class="p-3 text-on-surface-variant">@lc.Galpon</td>
                             <td class="p-3 text-right font-bold tabular-nums">@lc.Cabezas</td>
                             <td class="p-3 text-right tabular-nums">
@@ -154,6 +167,7 @@
                                                 data-linea-id="@(lc.LineaGeneticaId?.ToString() ?? "")"
                                                 data-procedencia="@lc.Procedencia"
                                                 data-estado="@lc.Estado"
+                                                data-fin-productivo="@lc.FinProductivo"
                                                 class="px-2.5 py-1 rounded-lg border border-outline-variant bg-surface text-on-surface font-bold hover:bg-surface-container-high text-[11px] inline-flex items-center gap-1">
                                             <span class="material-symbols-outlined text-[13px]">edit</span>
                                             <span>Editar</span>
@@ -509,9 +523,19 @@
                     </select>
                 </div>
             </div>
-            <div>
-                <label class="block font-bold mb-1">Procedencia *</label>
-                <input type="text" name="procedencia" value="Destete Interno Granja" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">Procedencia *</label>
+                    <input type="text" name="procedencia" value="Destete Interno Granja" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Fin de los Cerdos *</label>
+                    <select name="finProductivo" id="nl-fin-prod" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        <option value="engorde">Engorde / Venta (Carne)</option>
+                        <option value="reproduccion">Reproducción / Reemplazo (Pie de Cría)</option>
+                        <option value="mixto">Mixto (Selección posterior)</option>
+                    </select>
+                </div>
             </div>
 
             <!-- Origen: Nacimiento vs Compra -->
@@ -610,13 +634,21 @@
                     <input type="text" name="codigoLote" id="edit-lote-codigo" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold uppercase" />
                 </div>
                 <div>
-                    <label class="block font-bold mb-1">Estado *</label>
-                    <select name="estado" id="edit-lote-estado" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
-                        <option value="activo">Activo</option>
-                        <option value="cerrado">Cerrado</option>
-                        <option value="vendido">Vendido</option>
+                    <label class="block font-bold mb-1">Fin de los Cerdos *</label>
+                    <select name="finProductivo" id="edit-lote-fin-prod" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        <option value="engorde">Engorde / Venta</option>
+                        <option value="reproduccion">Reproducción / Reemplazo</option>
+                        <option value="mixto">Mixto (Selección posterior)</option>
                     </select>
                 </div>
+            </div>
+            <div>
+                <label class="block font-bold mb-1">Estado *</label>
+                <select name="estado" id="edit-lote-estado" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                    <option value="activo">Activo</option>
+                    <option value="cerrado">Cerrado</option>
+                    <option value="vendido">Vendido</option>
+                </select>
             </div>
             <div class="grid grid-cols-2 gap-2">
                 <div>
@@ -1074,6 +1106,9 @@
             document.getElementById('edit-lote-linea').value = d.lineaId || '';
             document.getElementById('edit-lote-procedencia').value = d.procedencia || '';
             document.getElementById('edit-lote-estado').value = d.estado || 'activo';
+            if (document.getElementById('edit-lote-fin-prod')) {
+                document.getElementById('edit-lote-fin-prod').value = d.finProductivo || 'engorde';
+            }
             document.getElementById('modal-editar-lote').style.display = 'flex';
         }
 

@@ -65,8 +65,8 @@ public static class PostgresConnectionResolver
             MaxPoolSize = 20,
             ConnectionIdleLifetime = 120,
             KeepAlive = 30,
-            Timeout = 15,
-            CommandTimeout = 30
+            Timeout = 30,
+            CommandTimeout = 45
         };
 
         if (!string.IsNullOrEmpty(uri.UserInfo))

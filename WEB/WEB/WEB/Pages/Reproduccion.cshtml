@@ -33,6 +33,11 @@
         <div class="flex flex-wrap items-center gap-2">
             @if (RoleService.PuedeRegistrarPartos)
             {
+                <button type="button" onclick="abrirModalApartarCerda()"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-pink-300 bg-pink-50 text-pink-950 text-xs font-bold hover:bg-pink-100 transition">
+                    <span class="material-symbols-outlined text-[16px]">bookmark_add</span>
+                    <span>Apartar del Padrón (@Model.Data.HembrasCandidatasPadron.Count)</span>
+                </button>
                 <button type="button" onclick="abrirModalCerda()"
                         class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface text-xs font-bold hover:bg-surface-container transition">
                     <span class="material-symbols-outlined text-[16px]">female</span>
@@ -340,11 +345,18 @@
                             <tr class="hover:bg-surface-container-low/50 transition-colors fila-padron-cerda"
                                 data-search="@($"{c.Caravana} {c.Rfid} {c.Genetica} {estadoClean}".ToLowerInvariant())">
                                 <td class="py-3 px-4 font-mono">
-                                    <div class="font-bold text-on-surface flex items-center gap-1.5">
+                                    <div class="font-bold text-on-surface flex items-center gap-1.5 flex-wrap">
                                         <span>@c.Caravana</span>
                                         @if (!c.Activa)
                                         {
                                             <span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] font-bold text-outline uppercase">Inactiva</span>
+                                        }
+                                        @if (c.CerdoIndividualId.HasValue || c.OrigenApartado == "apartada_padron")
+                                        {
+                                            <a href="/Cerdos?busqueda=@c.Caravana" title="Ver ficha vinculada en el Padrón General de Cerdos"
+                                               class="px-1.5 py-0.5 rounded bg-pink-50 text-pink-900 border border-pink-200 text-[9px] font-sans font-bold hover:bg-pink-100">
+                                                @(c.OrigenApartado == "apartada_padron" ? "Apartada del Padrón" : "En Padrón")
+                                            </a>
                                         }
                                     </div>
                                     <div class="text-[10px] text-outline">@(string.IsNullOrWhiteSpace(c.Rfid) ? "Sin RFID" : c.Rfid) · @(string.IsNullOrWhiteSpace(c.JaulaNumero) ? c.GalponNombre : $"{c.GalponNombre} / {c.JaulaNumero}")</div>
@@ -386,6 +398,8 @@
                                                     data-estado="@c.Estado"
                                                     data-san="@c.EstatusSanitario"
                                                     data-prol="@c.Prolificidad.ToString("0.00", inv)"
+                                                    data-origap="@c.OrigenApartado"
+                                                    data-fap="@(c.FechaApartado?.ToString("yyyy-MM-dd") ?? "")"
                                                     class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
                                                 Editar
                                             </button>
@@ -936,11 +950,137 @@
                     <input type="date" name="FechaIngresoHato" id="cerda-fing" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
                 </div>
             </div>
+            <div class="p-3 rounded-xl bg-pink-50/60 border border-pink-200 space-y-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block font-bold text-pink-950 mb-1">Clasificación / Origen</label>
+                        <select name="OrigenApartado" id="cerda-orig-ap" class="w-full px-2.5 py-1.5 rounded-lg border border-pink-200 bg-white font-semibold">
+                            <option value="apartada_padron">Apartada como Reproductora (Reemplazo)</option>
+                            <option value="registro_directo">Registro Directo / Compra Reproductora</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-pink-950 mb-1">Fecha Apartado Reproducción</label>
+                        <input type="date" name="FechaApartado" id="cerda-fap" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="w-full px-2.5 py-1.5 rounded-lg border border-pink-200 bg-white" />
+                    </div>
+                </div>
+                <label class="inline-flex items-center gap-2 font-bold text-pink-950 cursor-pointer">
+                    <input type="checkbox" name="SincronizarPadronCerdos" id="cerda-sync-padron" value="true" checked class="rounded text-pink-700" />
+                    <span>Registrar y vincular también en el Padrón General de Cerdos (/Cerdos)</span>
+                </label>
+            </div>
             <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
                 <button type="button" onclick="cerrarModalCerda()" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
                 <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar Cerda</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- MODAL: APARTAR CERDA DESDE EL PADRÓN DE CERDOS COMO REPRODUCTORA -->
+<div id="modal-apartar-cerda" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 my-auto space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <div>
+                <h3 class="font-headline font-bold text-base text-on-surface flex items-center gap-2">
+                    <span class="material-symbols-outlined text-pink-700">bookmark_add</span>
+                    <span>Apartar Hembra del Padrón como Reproductora</span>
+                </h3>
+                <p class="text-[11px] text-on-surface-variant">Selecciona una cerda registrada en el Padrón General o en Lotes de Reproducción para incorporarla al plantel reproductivo.</p>
+            </div>
+            <button type="button" onclick="cerrarModalApartarCerda()" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+        </div>
+
+        @if (Model.Data.HembrasCandidatasPadron.Count == 0)
+        {
+            <div class="p-4 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface-variant space-y-2">
+                <p class="font-bold text-on-surface">No hay hembras pendientes de apartar en el Padrón General.</p>
+                <p>Todas las hembras activas en <a href="/Cerdos" class="text-primary font-bold underline">/Cerdos</a> ya están vinculadas como reproductoras, o aún no se registran hembras individuales. Puedes crear una directamente con <strong>+ Nueva Cerda</strong>.</p>
+            </div>
+            <div class="flex justify-end">
+                <button type="button" onclick="cerrarModalApartarCerda()" class="px-4 py-2 rounded-xl border border-outline-variant text-xs font-bold">Cerrar</button>
+            </div>
+        }
+        else
+        {
+            var candRepro = Model.Data.HembrasCandidatasPadron.Where(h => h.FinProductivo == "reproduccion").ToList();
+            var candOtras = Model.Data.HembrasCandidatasPadron.Where(h => h.FinProductivo != "reproduccion").ToList();
+            <form method="post" asp-page-handler="ApartarCerda" class="space-y-3 text-xs">
+                <div>
+                    <label class="block font-bold mb-1">Seleccionar Hembra del Padrón *</label>
+                    <select name="cerdoIndividualId" id="apartar-cerdo-id" required onchange="actualizarPreviewCandidata()" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold bg-white">
+                        @if (candRepro.Count > 0)
+                        {
+                            <optgroup label="Marcadas con Fin Reproducción / Reemplazo">
+                                @foreach (var h in candRepro)
+                                {
+                                    <option value="@h.Id">@h.Crotal · @h.LineaGenetica (@h.EdadDias d · @h.PesoActualKg.ToString("N1") kg · @(string.IsNullOrWhiteSpace(h.LoteCodigo) ? "Individual" : h.LoteCodigo))</option>
+                                }
+                            </optgroup>
+                        }
+                        @if (candOtras.Count > 0)
+                        {
+                            <optgroup label="Otras Hembras Activas en el Padrón">
+                                @foreach (var h in candOtras)
+                                {
+                                    <option value="@h.Id">@h.Crotal · @h.LineaGenetica (@h.EdadDias d · @h.PesoActualKg.ToString("N1") kg · @(string.IsNullOrWhiteSpace(h.LoteCodigo) ? "Individual" : h.LoteCodigo))</option>
+                                }
+                            </optgroup>
+                        }
+                    </select>
+                </div>
+
+                <div id="apartar-preview" class="p-3 rounded-xl bg-pink-50/70 border border-pink-200 text-[11px] text-pink-950 font-medium"></div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold mb-1">Estado Inicial en Reproducción *</label>
+                        <select name="estadoFisiologico" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                            <option value="primeriza_reemplazo">Primeriza / Reemplazo (Aclimatación)</option>
+                            <option value="vacia_espera_celo">Vacía / Lista para Servicio IA</option>
+                            <option value="gestante_confirmada">Gestante Confirmada</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-bold mb-1">Fecha de Apartado *</label>
+                        <input type="date" name="fechaApartado" value="@DateTime.Today.ToString("yyyy-MM-dd")" required class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold mb-1">Galpón Reproductivo (opcional)</label>
+                        <select name="galponId" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                            <option value="">-- Mantener galpón actual --</option>
+                            @foreach (var g in Model.Data.Galpones)
+                            {
+                                <option value="@g.Id">@g.Nombre (@g.Codigo)</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-bold mb-1">Jaula / Corral Reproducción (opcional)</label>
+                        <select name="jaulaNumero" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono">
+                            <option value="">-- Mantener jaula actual --</option>
+                            @foreach (var j in Model.Catalogos.Jaulas)
+                            {
+                                <option value="@j.Codigo">@j.Codigo — @j.Nombre</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-bold mb-1">Observaciones de Selección</label>
+                    <input type="text" name="observaciones" placeholder="Ej. Seleccionada por conformación y 14 pezones funcionales" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+                </div>
+
+                <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                    <button type="button" onclick="cerrarModalApartarCerda()" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-pink-700 hover:bg-pink-800 text-white font-bold">Apartar como Reproductora</button>
+                </div>
+            </form>
+        }
     </div>
 </div>
 
@@ -1136,6 +1276,9 @@
             document.getElementById('cerda-estado').value = 'vacia_espera_celo';
             document.getElementById('cerda-san').value = 'Óptimo / Sanitizado';
             document.getElementById('cerda-fnac').value = '';
+            if (document.getElementById('cerda-orig-ap')) document.getElementById('cerda-orig-ap').value = 'apartada_padron';
+            if (document.getElementById('cerda-fap')) document.getElementById('cerda-fap').value = new Date().toISOString().split('T')[0];
+            if (document.getElementById('cerda-sync-padron')) document.getElementById('cerda-sync-padron').checked = true;
             document.getElementById('modal-cerda').classList.remove('hidden');
             document.getElementById('modal-cerda').classList.add('flex');
         }
@@ -1154,12 +1297,34 @@
             document.getElementById('cerda-san').value = d.san || 'Óptimo / Sanitizado';
             document.getElementById('cerda-fnac').value = d.fnac || '';
             document.getElementById('cerda-fing').value = d.fing || '';
+            if (document.getElementById('cerda-orig-ap')) document.getElementById('cerda-orig-ap').value = d.origap || 'registro_directo';
+            if (document.getElementById('cerda-fap')) document.getElementById('cerda-fap').value = d.fap || d.fing || '';
             document.getElementById('modal-cerda').classList.remove('hidden');
             document.getElementById('modal-cerda').classList.add('flex');
         }
         function cerrarModalCerda() {
             document.getElementById('modal-cerda').classList.add('hidden');
             document.getElementById('modal-cerda').classList.remove('flex');
+        }
+
+        const CANDIDATAS_PADRON_JSON = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Data.HembrasCandidatasPadron));
+        function abrirModalApartarCerda() {
+            actualizarPreviewCandidata();
+            document.getElementById('modal-apartar-cerda').classList.remove('hidden');
+            document.getElementById('modal-apartar-cerda').classList.add('flex');
+        }
+        function cerrarModalApartarCerda() {
+            document.getElementById('modal-apartar-cerda').classList.add('hidden');
+            document.getElementById('modal-apartar-cerda').classList.remove('flex');
+        }
+        function actualizarPreviewCandidata() {
+            const sel = document.getElementById('apartar-cerdo-id');
+            const prev = document.getElementById('apartar-preview');
+            if (!sel || !prev) return;
+            const c = CANDIDATAS_PADRON_JSON.find(x => (x.Id || '').toLowerCase() === (sel.value || '').toLowerCase());
+            if (!c) { prev.textContent = ''; return; }
+            const finTxt = c.FinProductivo === 'reproduccion' ? 'Reproducción / Reemplazo' : (c.FinProductivo === 'mixto' ? 'Mixto' : 'Engorde');
+            prev.innerHTML = `<strong>${c.Crotal}</strong> · Raza: ${c.LineaGenetica} · Edad: <strong>${c.EdadDias} días</strong> · Peso: <strong>${Number(c.PesoActualKg).toFixed(1)} kg</strong><br/>Ubicación actual: ${c.JaulaCodigo || 'Sin jaula'} · Lote: ${c.LoteCodigo || 'Individual'} · Fin actual: <strong>${finTxt}</strong>`;
         }
 
         function abrirModalVerraco() {

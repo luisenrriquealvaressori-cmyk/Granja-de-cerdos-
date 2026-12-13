@@ -535,108 +535,103 @@ public partial class AgroPigDataService
             }
             catch { /* Resiliente */ }
 
-            // 12. Tablas de Proveedores, Catálogo de Productos para Compras y Reglas de Descuento
-            try
+            // 12. Tablas de Proveedores, Catálogo de Productos para Compras y Reglas de Descuento (ejecución individual idempotente)
+            var migracionesCompras = new[]
             {
-                string sqlCompras = @"
-                    CREATE TABLE IF NOT EXISTS proveedores (
-                        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                        granja_id UUID NOT NULL REFERENCES granjas(id) ON DELETE CASCADE,
-                        codigo VARCHAR(50) NOT NULL UNIQUE,
-                        nombre_comercial VARCHAR(150) NOT NULL,
-                        razon_social VARCHAR(150),
-                        ruc VARCHAR(50),
-                        contacto_nombre VARCHAR(100),
-                        telefono VARCHAR(50),
-                        email VARCHAR(100),
-                        direccion TEXT,
-                        condiciones_pago VARCHAR(50) DEFAULT 'Contado',
-                        activo BOOLEAN NOT NULL DEFAULT TRUE,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                    );
-
-                    CREATE TABLE IF NOT EXISTS catalogo_proveedores_productos (
-                        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                        proveedor_id UUID NOT NULL REFERENCES proveedores(id) ON DELETE CASCADE,
-                        insumo_id UUID REFERENCES insumos_catalogo(id),
-                        codigo_producto VARCHAR(50) NOT NULL,
-                        nombre_producto VARCHAR(150) NOT NULL,
-                        unidad_medida VARCHAR(30) NOT NULL DEFAULT 'qq (100 lbs)',
-                        precio_unitario_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
-                        precio_unitario_nio NUMERIC(10,2) NOT NULL DEFAULT 0,
-                        aplica_descuento BOOLEAN NOT NULL DEFAULT FALSE,
-                        unidades_minimas_descuento INT NOT NULL DEFAULT 10,
-                        tipo_descuento VARCHAR(20) NOT NULL DEFAULT 'porcentaje', -- 'porcentaje' o 'monetario'
-                        descuento_porcentaje NUMERIC(5,2) NOT NULL DEFAULT 0,
-                        descuento_monetario_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
-                        descuento_monetario_nio NUMERIC(10,2) NOT NULL DEFAULT 0,
-                        notas_promocion VARCHAR(200),
-                        activo BOOLEAN NOT NULL DEFAULT TRUE,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                    );
-
-                    CREATE TABLE IF NOT EXISTS ordenes_compra (
-                        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                        granja_id UUID NOT NULL REFERENCES granjas(id) ON DELETE CASCADE,
-                        numero_orden VARCHAR(50) NOT NULL UNIQUE,
-                        proveedor_id UUID NOT NULL REFERENCES proveedores(id),
-                        fecha_emision DATE NOT NULL DEFAULT CURRENT_DATE,
-                        fecha_entrega_esperada DATE,
-                        moneda VARCHAR(10) NOT NULL DEFAULT 'USD',
-                        tasa_cambio NUMERIC(6,2) NOT NULL DEFAULT 36.80,
-                        estado VARCHAR(30) NOT NULL DEFAULT 'borrador',
-                        subtotal_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        descuento_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        total_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        subtotal_nio NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        descuento_nio NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        total_nio NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        solicitado_por_id UUID REFERENCES usuarios_operadores(id),
-                        aprobado_por_id UUID REFERENCES usuarios_operadores(id),
-                        observaciones TEXT,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                    );
-
-                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS recibido_por VARCHAR(120);
-                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS fecha_recepcion TIMESTAMPTZ;
-                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS lote_fabricante VARCHAR(80);
-                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS fecha_vencimiento DATE;
-                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS bodega_destino VARCHAR(100);
-                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS tipo_compra VARCHAR(30) NOT NULL DEFAULT 'producto';
-                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS numero_factura VARCHAR(80);
-                    ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS gasto_transaccion_id UUID REFERENCES gastos_operativos_transacciones(id) ON DELETE SET NULL;
-                    ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS client_sync_id VARCHAR(100);
-                    ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS logo_url TEXT;
-                    ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS latitud NUMERIC(10,7);
-                    ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS longitud NUMERIC(10,7);
-                    ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS ubicacion_mapa_url TEXT;
-                    ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS marca VARCHAR(100);
-
-                    CREATE TABLE IF NOT EXISTS ordenes_compra_detalles (
-                        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                        orden_compra_id UUID NOT NULL REFERENCES ordenes_compra(id) ON DELETE CASCADE,
-                        catalogo_producto_id UUID REFERENCES catalogo_proveedores_productos(id),
-                        insumo_id UUID REFERENCES insumos_catalogo(id),
-                        descripcion VARCHAR(150) NOT NULL,
-                        cantidad NUMERIC(10,2) NOT NULL,
-                        unidad_medida VARCHAR(30) NOT NULL,
-                        precio_unitario_usd NUMERIC(10,2) NOT NULL,
-                        precio_unitario_nio NUMERIC(10,2) NOT NULL,
-                        aplico_descuento BOOLEAN NOT NULL DEFAULT FALSE,
-                        tipo_descuento VARCHAR(20) DEFAULT 'ninguno',
-                        monto_descuento_unitario_usd NUMERIC(10,2) DEFAULT 0,
-                        monto_descuento_linea_usd NUMERIC(12,2) DEFAULT 0,
-                        subtotal_linea_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        total_linea_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        monto_descuento_linea_nio NUMERIC(12,2) DEFAULT 0,
-                        total_linea_nio NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                    );";
-
-                await using var cmdCompras = new NpgsqlCommand(sqlCompras, conn);
-                await cmdCompras.ExecuteNonQueryAsync();
+                @"CREATE TABLE IF NOT EXISTS proveedores (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    granja_id UUID NOT NULL REFERENCES granjas(id) ON DELETE CASCADE,
+                    codigo VARCHAR(50) NOT NULL UNIQUE,
+                    nombre_comercial VARCHAR(150) NOT NULL,
+                    razon_social VARCHAR(150),
+                    ruc VARCHAR(50),
+                    contacto_nombre VARCHAR(100),
+                    telefono VARCHAR(50),
+                    email VARCHAR(100),
+                    direccion TEXT,
+                    condiciones_pago VARCHAR(50) DEFAULT 'Contado',
+                    activo BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );",
+                @"CREATE TABLE IF NOT EXISTS catalogo_proveedores_productos (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    proveedor_id UUID NOT NULL REFERENCES proveedores(id) ON DELETE CASCADE,
+                    insumo_id UUID REFERENCES insumos_catalogo(id),
+                    codigo_producto VARCHAR(50) NOT NULL,
+                    nombre_producto VARCHAR(150) NOT NULL,
+                    unidad_medida VARCHAR(30) NOT NULL DEFAULT 'qq (100 lbs)',
+                    precio_unitario_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
+                    precio_unitario_nio NUMERIC(10,2) NOT NULL DEFAULT 0,
+                    aplica_descuento BOOLEAN NOT NULL DEFAULT FALSE,
+                    unidades_minimas_descuento INT NOT NULL DEFAULT 10,
+                    tipo_descuento VARCHAR(20) NOT NULL DEFAULT 'porcentaje',
+                    descuento_porcentaje NUMERIC(5,2) NOT NULL DEFAULT 0,
+                    descuento_monetario_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
+                    descuento_monetario_nio NUMERIC(10,2) NOT NULL DEFAULT 0,
+                    notas_promocion VARCHAR(200),
+                    activo BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );",
+                @"CREATE TABLE IF NOT EXISTS ordenes_compra (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    granja_id UUID NOT NULL REFERENCES granjas(id) ON DELETE CASCADE,
+                    numero_orden VARCHAR(50) NOT NULL UNIQUE,
+                    proveedor_id UUID NOT NULL REFERENCES proveedores(id),
+                    fecha_emision DATE NOT NULL DEFAULT CURRENT_DATE,
+                    fecha_entrega_esperada DATE,
+                    moneda VARCHAR(10) NOT NULL DEFAULT 'USD',
+                    tasa_cambio NUMERIC(6,2) NOT NULL DEFAULT 36.80,
+                    estado VARCHAR(30) NOT NULL DEFAULT 'borrador',
+                    subtotal_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    descuento_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    total_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    subtotal_nio NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    descuento_nio NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    total_nio NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    solicitado_por_id UUID REFERENCES usuarios_operadores(id),
+                    aprobado_por_id UUID REFERENCES usuarios_operadores(id),
+                    observaciones TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );",
+                "ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS recibido_por VARCHAR(120);",
+                "ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS fecha_recepcion TIMESTAMPTZ;",
+                "ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS lote_fabricante VARCHAR(80);",
+                "ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS fecha_vencimiento DATE;",
+                "ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS bodega_destino VARCHAR(100);",
+                "ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS tipo_compra VARCHAR(30) NOT NULL DEFAULT 'producto';",
+                "ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS numero_factura VARCHAR(80);",
+                "ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS gasto_transaccion_id UUID REFERENCES gastos_operativos_transacciones(id) ON DELETE SET NULL;",
+                "ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS client_sync_id VARCHAR(100);",
+                "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS logo_url TEXT;",
+                "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS latitud NUMERIC(10,7);",
+                "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS longitud NUMERIC(10,7);",
+                "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS ubicacion_mapa_url TEXT;",
+                "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS marca VARCHAR(100);",
+                @"CREATE TABLE IF NOT EXISTS ordenes_compra_detalles (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    orden_compra_id UUID NOT NULL REFERENCES ordenes_compra(id) ON DELETE CASCADE,
+                    catalogo_producto_id UUID REFERENCES catalogo_proveedores_productos(id),
+                    insumo_id UUID REFERENCES insumos_catalogo(id),
+                    descripcion VARCHAR(150) NOT NULL,
+                    cantidad NUMERIC(10,2) NOT NULL,
+                    unidad_medida VARCHAR(30) NOT NULL,
+                    precio_unitario_usd NUMERIC(10,2) NOT NULL,
+                    precio_unitario_nio NUMERIC(10,2) NOT NULL,
+                    aplico_descuento BOOLEAN NOT NULL DEFAULT FALSE,
+                    tipo_descuento VARCHAR(20) DEFAULT 'ninguno',
+                    monto_descuento_unitario_usd NUMERIC(10,2) DEFAULT 0,
+                    monto_descuento_linea_usd NUMERIC(12,2) DEFAULT 0,
+                    subtotal_linea_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    total_linea_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    monto_descuento_linea_nio NUMERIC(12,2) DEFAULT 0,
+                    total_linea_nio NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );"
+            };
+            for (int i = 0; i < migracionesCompras.Length; i++)
+            {
+                await EjecutarMigracionSeguraAsync(conn, migracionesCompras[i], $"compras_{i + 1}");
             }
-            catch { /* Resiliente */ }
 
             // 13. Estructura de Galpones y Jaulas: 6 Jaulas por Galpón (5m fondo x 3m ancho = 15m²)
             try
@@ -830,131 +825,124 @@ public partial class AgroPigDataService
             }
             catch { /* Resiliente */ }
 
-            // Paso 2.1b: Tabla de rutinas repetitivas (labores y tareas recurrentes auto-proyectadas en Web + Móvil)
-            try
+            // Paso 2.1b: Rutinas, Finanzas Fijos, Pedigrí, Carta de Venta y Relación Padrón <-> Reproducción (ejecución individual idempotente)
+            var migracionesRutinas = new[]
             {
-                const string sqlRutinasSchema = @"
-                    CREATE TABLE IF NOT EXISTS rutinas_recurrentes_granja (
-                        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                        granja_id UUID NOT NULL REFERENCES granjas(id),
-                        titulo VARCHAR(200) NOT NULL,
-                        descripcion TEXT,
-                        tipo_actividad VARCHAR(60) NOT NULL DEFAULT 'Manejo',
-                        prioridad VARCHAR(20) NOT NULL DEFAULT 'media',
-                        frecuencia VARCHAR(30) NOT NULL DEFAULT 'diaria',
-                        dias_semana_csv VARCHAR(30),
-                        intervalo_dias INT NOT NULL DEFAULT 1,
-                        dia_mes INT NOT NULL DEFAULT 1,
-                        hora_programada VARCHAR(10) NOT NULL DEFAULT '08:00',
-                        galpon_nombre VARCHAR(140),
-                        lote_codigo VARCHAR(60),
-                        cerda_caravana VARCHAR(60),
-                        asignado_a_nombre VARCHAR(120),
-                        asignado_a_rol VARCHAR(60),
-                        fecha_inicio DATE NOT NULL DEFAULT CURRENT_DATE,
-                        fecha_fin DATE,
-                        activa BOOLEAN NOT NULL DEFAULT TRUE,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                    );
-                    ALTER TABLE tareas_actividades_granja
-                        ADD COLUMN IF NOT EXISTS rutina_id UUID REFERENCES rutinas_recurrentes_granja(id) ON DELETE SET NULL;
-                    CREATE UNIQUE INDEX IF NOT EXISTS uq_tareas_rutina_fecha
-                        ON tareas_actividades_granja (rutina_id, fecha_programada)
-                        WHERE rutina_id IS NOT NULL;
-                    CREATE INDEX IF NOT EXISTS idx_rutinas_activa
-                        ON rutinas_recurrentes_granja (activa, fecha_inicio);
-                    ALTER TABLE cerdos_individuales
-                        ADD COLUMN IF NOT EXISTS origen_ingreso VARCHAR(40) NOT NULL DEFAULT 'nacimiento_granja';
-                    ALTER TABLE cerdos_individuales
-                        ADD COLUMN IF NOT EXISTS proveedor_compra VARCHAR(150);
-                    ALTER TABLE cerdos_individuales
-                        ADD COLUMN IF NOT EXISTS costo_compra_usd NUMERIC(12,2) NOT NULL DEFAULT 0;
-                    ALTER TABLE cerdos_individuales
-                        ADD COLUMN IF NOT EXISTS numero_factura_compra VARCHAR(80);
-                    ALTER TABLE lotes_produccion
-                        ADD COLUMN IF NOT EXISTS origen_ingreso VARCHAR(40) NOT NULL DEFAULT 'nacimiento_granja';
-                    ALTER TABLE lotes_produccion
-                        ADD COLUMN IF NOT EXISTS proveedor_compra VARCHAR(150);
-                    ALTER TABLE lotes_produccion
-                        ADD COLUMN IF NOT EXISTS costo_compra_usd NUMERIC(12,2) NOT NULL DEFAULT 0;
-                    ALTER TABLE gastos_operativos_transacciones
-                        ADD COLUMN IF NOT EXISTS naturaleza_gasto VARCHAR(20) NOT NULL DEFAULT 'variable';
-                    ALTER TABLE gastos_operativos_transacciones
-                        ADD COLUMN IF NOT EXISTS categoria_contable VARCHAR(60) NOT NULL DEFAULT 'Operativo General';
-                    ALTER TABLE gastos_operativos_transacciones
-                        ADD COLUMN IF NOT EXISTS es_planificado BOOLEAN NOT NULL DEFAULT TRUE;
-                    ALTER TABLE gastos_operativos_transacciones
-                        ADD COLUMN IF NOT EXISTS plantilla_fija_id UUID;
-                    CREATE INDEX IF NOT EXISTS idx_gastos_naturaleza_fecha
-                        ON gastos_operativos_transacciones (naturaleza_gasto, fecha_contable DESC);
-                    CREATE TABLE IF NOT EXISTS gastos_fijos_plantillas (
-                        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                        granja_id UUID NOT NULL REFERENCES granjas(id),
-                        centro_costo_id UUID NOT NULL REFERENCES centros_costo(id),
-                        lote_id UUID REFERENCES lotes_produccion(id) ON DELETE SET NULL,
-                        nombre VARCHAR(160) NOT NULL,
-                        categoria_contable VARCHAR(60) NOT NULL DEFAULT 'Servicios Básicos',
-                        tipo_movimiento VARCHAR(50) NOT NULL DEFAULT 'servicio_basico',
-                        frecuencia VARCHAR(25) NOT NULL DEFAULT 'mensual',
-                        dia_pago INT NOT NULL DEFAULT 1,
-                        monto_base_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        moneda_original VARCHAR(10) NOT NULL DEFAULT 'NIO',
-                        monto_original NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        proveedor VARCHAR(150),
-                        observaciones TEXT,
-                        activo BOOLEAN NOT NULL DEFAULT TRUE,
-                        ultimo_mes_aplicado VARCHAR(7),
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                    );
-                    ALTER TABLE gastos_fijos_plantillas ADD COLUMN IF NOT EXISTS distribuir_en_fechas BOOLEAN NOT NULL DEFAULT TRUE;
-                    ALTER TABLE gastos_fijos_plantillas ADD COLUMN IF NOT EXISTS dia_semana INT;
-                    ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS duracion_minutos INT;
-                    ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS desperdicio_alimento_kg NUMERIC(10,2);
-                    ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS compuestos_limpieza TEXT;
-                    CREATE TABLE IF NOT EXISTS gastos_fijos_cuotas_mensuales (
-                        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                        granja_id UUID NOT NULL REFERENCES granjas(id) ON DELETE CASCADE,
-                        plantilla_id UUID NOT NULL REFERENCES gastos_fijos_plantillas(id) ON DELETE CASCADE,
-                        periodo_mes VARCHAR(7) NOT NULL,
-                        numero_cuota INT NOT NULL DEFAULT 1,
-                        total_cuotas INT NOT NULL DEFAULT 1,
-                        fecha_programada DATE NOT NULL,
-                        monto_presupuestado_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        monto_presupuestado_orig NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        moneda_original VARCHAR(10) NOT NULL DEFAULT 'NIO',
-                        estado VARCHAR(20) NOT NULL DEFAULT 'pendiente',
-                        fecha_pago_real DATE,
-                        monto_pagado_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        monto_pagado_orig NUMERIC(12,2) NOT NULL DEFAULT 0,
-                        numero_factura VARCHAR(80),
-                        observaciones_pago TEXT,
-                        transaccion_id UUID REFERENCES gastos_operativos_transacciones(id) ON DELETE SET NULL,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                        UNIQUE (plantilla_id, periodo_mes, numero_cuota)
-                    );
-                    CREATE INDEX IF NOT EXISTS idx_gf_cuotas_periodo ON gastos_fijos_cuotas_mensuales (periodo_mes, fecha_programada);
-                    ALTER TABLE gastos_fijos_cuotas_mensuales
-                        ADD COLUMN IF NOT EXISTS tarea_agenda_id UUID REFERENCES tareas_actividades_granja(id) ON DELETE SET NULL;
-                    CREATE INDEX IF NOT EXISTS idx_gf_cuotas_tarea_agenda ON gastos_fijos_cuotas_mensuales (tarea_agenda_id);
-                    ALTER TABLE cerdos_individuales
-                        ADD COLUMN IF NOT EXISTS madre_crotal VARCHAR(80),
-                        ADD COLUMN IF NOT EXISTS padre_codigo VARCHAR(80),
-                        ADD COLUMN IF NOT EXISTS madre_raza VARCHAR(100),
-                        ADD COLUMN IF NOT EXISTS padre_raza VARCHAR(100),
-                        ADD COLUMN IF NOT EXISTS numero_camada VARCHAR(60),
-                        ADD COLUMN IF NOT EXISTS peso_nacimiento_kg NUMERIC(6,2),
-                        ADD COLUMN IF NOT EXISTS fecha_destete DATE;
-                    ALTER TABLE liquidaciones_ventas
-                        ADD COLUMN IF NOT EXISTS numero_carta_venta VARCHAR(60),
-                        ADD COLUMN IF NOT EXISTS comprador_identificacion VARCHAR(60),
-                        ADD COLUMN IF NOT EXISTS comprador_telefono VARCHAR(50),
-                        ADD COLUMN IF NOT EXISTS comprador_direccion TEXT,
-                        ADD COLUMN IF NOT EXISTS cerdo_ids_json TEXT,
-                        ADD COLUMN IF NOT EXISTS tipo_venta VARCHAR(30) DEFAULT 'lote';";
-                await using var cmdRut = new NpgsqlCommand(sqlRutinasSchema, conn);
-                await cmdRut.ExecuteNonQueryAsync();
+                @"CREATE TABLE IF NOT EXISTS rutinas_recurrentes_granja (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    granja_id UUID NOT NULL REFERENCES granjas(id),
+                    titulo VARCHAR(200) NOT NULL,
+                    descripcion TEXT,
+                    tipo_actividad VARCHAR(60) NOT NULL DEFAULT 'Manejo',
+                    prioridad VARCHAR(20) NOT NULL DEFAULT 'media',
+                    frecuencia VARCHAR(30) NOT NULL DEFAULT 'diaria',
+                    dias_semana_csv VARCHAR(30),
+                    intervalo_dias INT NOT NULL DEFAULT 1,
+                    dia_mes INT NOT NULL DEFAULT 1,
+                    hora_programada VARCHAR(10) NOT NULL DEFAULT '08:00',
+                    galpon_nombre VARCHAR(140),
+                    lote_codigo VARCHAR(60),
+                    cerda_caravana VARCHAR(60),
+                    asignado_a_nombre VARCHAR(120),
+                    asignado_a_rol VARCHAR(60),
+                    fecha_inicio DATE NOT NULL DEFAULT CURRENT_DATE,
+                    fecha_fin DATE,
+                    activa BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );",
+                "ALTER TABLE tareas_actividades_granja ADD COLUMN IF NOT EXISTS rutina_id UUID REFERENCES rutinas_recurrentes_granja(id) ON DELETE SET NULL;",
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_tareas_rutina_fecha ON tareas_actividades_granja (rutina_id, fecha_programada) WHERE rutina_id IS NOT NULL;",
+                "CREATE INDEX IF NOT EXISTS idx_rutinas_activa ON rutinas_recurrentes_granja (activa, fecha_inicio);",
+                "ALTER TABLE cerdos_individuales ADD COLUMN IF NOT EXISTS origen_ingreso VARCHAR(40) NOT NULL DEFAULT 'nacimiento_granja';",
+                "ALTER TABLE cerdos_individuales ADD COLUMN IF NOT EXISTS proveedor_compra VARCHAR(150);",
+                "ALTER TABLE cerdos_individuales ADD COLUMN IF NOT EXISTS costo_compra_usd NUMERIC(12,2) NOT NULL DEFAULT 0;",
+                "ALTER TABLE cerdos_individuales ADD COLUMN IF NOT EXISTS numero_factura_compra VARCHAR(80);",
+                "ALTER TABLE lotes_produccion ADD COLUMN IF NOT EXISTS origen_ingreso VARCHAR(40) NOT NULL DEFAULT 'nacimiento_granja';",
+                "ALTER TABLE lotes_produccion ADD COLUMN IF NOT EXISTS proveedor_compra VARCHAR(150);",
+                "ALTER TABLE lotes_produccion ADD COLUMN IF NOT EXISTS costo_compra_usd NUMERIC(12,2) NOT NULL DEFAULT 0;",
+                "ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS naturaleza_gasto VARCHAR(20) NOT NULL DEFAULT 'variable';",
+                "ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS categoria_contable VARCHAR(60) NOT NULL DEFAULT 'Operativo General';",
+                "ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS es_planificado BOOLEAN NOT NULL DEFAULT TRUE;",
+                "ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS plantilla_fija_id UUID;",
+                "CREATE INDEX IF NOT EXISTS idx_gastos_naturaleza_fecha ON gastos_operativos_transacciones (naturaleza_gasto, fecha_contable DESC);",
+                @"CREATE TABLE IF NOT EXISTS gastos_fijos_plantillas (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    granja_id UUID NOT NULL REFERENCES granjas(id),
+                    centro_costo_id UUID NOT NULL REFERENCES centros_costo(id),
+                    lote_id UUID REFERENCES lotes_produccion(id) ON DELETE SET NULL,
+                    nombre VARCHAR(160) NOT NULL,
+                    categoria_contable VARCHAR(60) NOT NULL DEFAULT 'Servicios Básicos',
+                    tipo_movimiento VARCHAR(50) NOT NULL DEFAULT 'servicio_basico',
+                    frecuencia VARCHAR(25) NOT NULL DEFAULT 'mensual',
+                    dia_pago INT NOT NULL DEFAULT 1,
+                    monto_base_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    moneda_original VARCHAR(10) NOT NULL DEFAULT 'NIO',
+                    monto_original NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    proveedor VARCHAR(150),
+                    observaciones TEXT,
+                    activo BOOLEAN NOT NULL DEFAULT TRUE,
+                    ultimo_mes_aplicado VARCHAR(7),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );",
+                "ALTER TABLE gastos_fijos_plantillas ADD COLUMN IF NOT EXISTS distribuir_en_fechas BOOLEAN NOT NULL DEFAULT TRUE;",
+                "ALTER TABLE gastos_fijos_plantillas ADD COLUMN IF NOT EXISTS dia_semana INT;",
+                "ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS duracion_minutos INT;",
+                "ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS desperdicio_alimento_kg NUMERIC(10,2);",
+                "ALTER TABLE gastos_operativos_transacciones ADD COLUMN IF NOT EXISTS compuestos_limpieza TEXT;",
+                @"CREATE TABLE IF NOT EXISTS gastos_fijos_cuotas_mensuales (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    granja_id UUID NOT NULL REFERENCES granjas(id) ON DELETE CASCADE,
+                    plantilla_id UUID NOT NULL REFERENCES gastos_fijos_plantillas(id) ON DELETE CASCADE,
+                    periodo_mes VARCHAR(7) NOT NULL,
+                    numero_cuota INT NOT NULL DEFAULT 1,
+                    total_cuotas INT NOT NULL DEFAULT 1,
+                    fecha_programada DATE NOT NULL,
+                    monto_presupuestado_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    monto_presupuestado_orig NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    moneda_original VARCHAR(10) NOT NULL DEFAULT 'NIO',
+                    estado VARCHAR(20) NOT NULL DEFAULT 'pendiente',
+                    fecha_pago_real DATE,
+                    monto_pagado_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    monto_pagado_orig NUMERIC(12,2) NOT NULL DEFAULT 0,
+                    numero_factura VARCHAR(80),
+                    observaciones_pago TEXT,
+                    transaccion_id UUID REFERENCES gastos_operativos_transacciones(id) ON DELETE SET NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    UNIQUE (plantilla_id, periodo_mes, numero_cuota)
+                );",
+                "CREATE INDEX IF NOT EXISTS idx_gf_cuotas_periodo ON gastos_fijos_cuotas_mensuales (periodo_mes, fecha_programada);",
+                "ALTER TABLE gastos_fijos_cuotas_mensuales ADD COLUMN IF NOT EXISTS tarea_agenda_id UUID REFERENCES tareas_actividades_granja(id) ON DELETE SET NULL;",
+                "CREATE INDEX IF NOT EXISTS idx_gf_cuotas_tarea_agenda ON gastos_fijos_cuotas_mensuales (tarea_agenda_id);",
+                @"ALTER TABLE cerdos_individuales
+                    ADD COLUMN IF NOT EXISTS madre_crotal VARCHAR(80),
+                    ADD COLUMN IF NOT EXISTS padre_codigo VARCHAR(80),
+                    ADD COLUMN IF NOT EXISTS madre_raza VARCHAR(100),
+                    ADD COLUMN IF NOT EXISTS padre_raza VARCHAR(100),
+                    ADD COLUMN IF NOT EXISTS numero_camada VARCHAR(60),
+                    ADD COLUMN IF NOT EXISTS peso_nacimiento_kg NUMERIC(6,2),
+                    ADD COLUMN IF NOT EXISTS fecha_destete DATE;",
+                @"ALTER TABLE liquidaciones_ventas
+                    ADD COLUMN IF NOT EXISTS numero_carta_venta VARCHAR(60),
+                    ADD COLUMN IF NOT EXISTS comprador_identificacion VARCHAR(60),
+                    ADD COLUMN IF NOT EXISTS comprador_telefono VARCHAR(50),
+                    ADD COLUMN IF NOT EXISTS comprador_direccion TEXT,
+                    ADD COLUMN IF NOT EXISTS cerdo_ids_json TEXT,
+                    ADD COLUMN IF NOT EXISTS tipo_venta VARCHAR(30) DEFAULT 'lote';",
+                "ALTER TABLE lotes_produccion ADD COLUMN IF NOT EXISTS fin_productivo VARCHAR(30) NOT NULL DEFAULT 'engorde';",
+                @"ALTER TABLE cerdos_individuales
+                    ADD COLUMN IF NOT EXISTS fin_productivo VARCHAR(30) NOT NULL DEFAULT 'engorde',
+                    ADD COLUMN IF NOT EXISTS cerda_reproductora_id UUID REFERENCES cerdas_reproductoras(id) ON DELETE SET NULL,
+                    ADD COLUMN IF NOT EXISTS verraco_id UUID REFERENCES verracos_semen(id) ON DELETE SET NULL;",
+                @"ALTER TABLE cerdas_reproductoras
+                    ADD COLUMN IF NOT EXISTS cerdo_individual_id UUID REFERENCES cerdos_individuales(id) ON DELETE SET NULL,
+                    ADD COLUMN IF NOT EXISTS origen_apartado VARCHAR(40) NOT NULL DEFAULT 'registro_directo',
+                    ADD COLUMN IF NOT EXISTS fecha_apartado DATE;",
+                "ALTER TABLE verracos_semen ADD COLUMN IF NOT EXISTS cerdo_individual_id UUID REFERENCES cerdos_individuales(id) ON DELETE SET NULL;"
+            };
+            for (int i = 0; i < migracionesRutinas.Length; i++)
+            {
+                await EjecutarMigracionSeguraAsync(conn, migracionesRutinas[i], $"rutinas_{i + 1}");
             }
-            catch { /* Resiliente */ }
 
             // Paso 2.2: Índices compuestos idempotentes para consultas por rol, fecha, catálogos y Sync
             try
@@ -1032,6 +1020,19 @@ public partial class AgroPigDataService
         finally
         {
             _baseLock.Release();
+        }
+    }
+
+    private async Task EjecutarMigracionSeguraAsync(NpgsqlConnection conn, string sql, string etiqueta)
+    {
+        try
+        {
+            await using var cmd = new NpgsqlCommand(sql, conn);
+            await cmd.ExecuteNonQueryAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Migración omitida ({Etiqueta}): {Msg}", etiqueta, ex.Message);
         }
     }
 
@@ -2383,6 +2384,7 @@ public partial class AgroPigDataService
     // =========================================================================
     public async Task<LotesPageViewModel> GetLotesPlanningDataAsync(string? rolRaw = null)
     {
+        await EnsureBaseEntitiesAsync();
         var rol = ResolveRole(rolRaw);
         var model = new LotesPageViewModel();
         await using var conn = CreateConnection();
@@ -2434,7 +2436,8 @@ public partial class AgroPigDataService
                    l.cantidad_actual_cabezas, COALESCE(l.peso_promedio_actual_kg, 43.1),
                    COALESCE(g.nombre, ''), (CURRENT_DATE - l.fecha_inicio) AS dias,
                    l.fecha_inicio, l.fecha_cierre_estimada,
-                   l.galpon_id, l.linea_genetica_id, COALESCE(l.procedencia_camada, ''), l.estado
+                   l.galpon_id, l.linea_genetica_id, COALESCE(l.procedencia_camada, ''), l.estado,
+                   COALESCE(l.fin_productivo, 'engorde')
             FROM lotes_produccion l
             LEFT JOIN galpones_naves g ON l.galpon_id = g.id
             WHERE l.estado IN ('activo', 'cerrado', 'vendido')
@@ -2457,6 +2460,7 @@ public partial class AgroPigDataService
                 Guid? lineaIdVal = reader.IsDBNull(11) ? null : reader.GetGuid(11);
                 var procedencia = reader.GetString(12);
                 var estado = reader.GetString(13);
+                var finProductivo = reader.GetString(14);
 
                 var item = new LoteCoexistenteItem
                 {
@@ -2473,7 +2477,8 @@ public partial class AgroPigDataService
                     FechaInicio = fechaIni,
                     FechaCierreEstimada = fechaCierre,
                     Procedencia = procedencia,
-                    Estado = estado
+                    Estado = estado,
+                    FinProductivo = finProductivo
                 };
 
                 if (string.Equals(estado, "activo", StringComparison.OrdinalIgnoreCase))
@@ -2621,6 +2626,21 @@ public partial class AgroPigDataService
         };
     }
 
+    public static string NormalizeFinProductivo(string? raw, string? etapaFallback = null)
+    {
+        var norm = (raw ?? "").Trim().ToLowerInvariant();
+        if (norm is "reproduccion" or "reproducción" or "reproductores" or "reproductora" or "reemplazo" or "pie_de_cria")
+            return "reproduccion";
+        if (norm is "mixto" or "seleccion_posterior")
+            return "mixto";
+        if (norm is "engorde" or "carne" or "ceba" or "venta")
+            return "engorde";
+        if (!string.IsNullOrWhiteSpace(etapaFallback) &&
+            (etapaFallback.Contains("reprod", StringComparison.OrdinalIgnoreCase) || etapaFallback.Contains("matern", StringComparison.OrdinalIgnoreCase)))
+            return "reproduccion";
+        return "engorde";
+    }
+
     public async Task<string> CrearLoteProduccionAsync(
         string etapa,
         Guid galponId,
@@ -2629,7 +2649,8 @@ public partial class AgroPigDataService
         DateTime fechaIngreso,
         Guid lineaGeneticaId,
         string procedencia,
-        string? codigoLotePersonalizado = null)
+        string? codigoLotePersonalizado = null,
+        string finProductivo = "engorde")
     {
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -2643,6 +2664,7 @@ public partial class AgroPigDataService
         }
 
         var (etapaLabel, faseSlug) = NormalizeEtapaLote(etapa);
+        var finClean = NormalizeFinProductivo(finProductivo, etapa);
         string codigoLote = string.IsNullOrWhiteSpace(codigoLotePersonalizado)
             ? $"LOT-{fechaIngreso:yyyy-MM-dd}-{Random.Shared.Next(10, 99)}"
             : codigoLotePersonalizado.Trim().ToUpperInvariant();
@@ -2665,7 +2687,8 @@ public partial class AgroPigDataService
                 cantidad_actual_cabezas, cantidad_actual, 
                 peso_promedio_entrada_kg, peso_promedio_actual_kg,
                 peso_ingreso_total_kg, peso_actual_total_kg,
-                linea_genetica_id, procedencia_camada, presupuesto_asignado_usd, gmd_actual_g_dia, fcr_actual, estado
+                linea_genetica_id, procedencia_camada, presupuesto_asignado_usd, gmd_actual_g_dia, fcr_actual, estado,
+                fin_productivo
             ) VALUES (
                 @id, @granja, @galpon, @codigo, @etapa, @fase,
                 @fecha, @fecha, @fechaCierre, @fechaCierre, 
@@ -2673,7 +2696,8 @@ public partial class AgroPigDataService
                 @cant, @cant, 
                 @peso, @peso,
                 ROUND(@cant * @peso, 2), ROUND(@cant * @peso, 2),
-                @linea, @procedencia, @ppto, 750.0, 2.50, 'activo'
+                @linea, @procedencia, @ppto, 750.0, 2.50, 'activo',
+                @finProd
             );", conn))
         {
             cmd.Parameters.AddWithValue("id", loteId);
@@ -2689,6 +2713,7 @@ public partial class AgroPigDataService
             cmd.Parameters.AddWithValue("linea", lineaGeneticaId);
             cmd.Parameters.AddWithValue("procedencia", procedencia ?? "");
             cmd.Parameters.AddWithValue("ppto", presupuestoTotal);
+            cmd.Parameters.AddWithValue("finProd", finClean);
             await cmd.ExecuteNonQueryAsync();
         }
 
@@ -2731,7 +2756,8 @@ public partial class AgroPigDataService
         DateTime? fechaCierreEstimada,
         Guid? lineaGeneticaId,
         string procedencia,
-        string estado)
+        string estado,
+        string finProductivo = "engorde")
     {
         if (id == Guid.Empty) return (false, "Identificador de lote no válido.");
         var codClean = (codigoLote ?? "").Trim().ToUpperInvariant();
@@ -2748,6 +2774,7 @@ public partial class AgroPigDataService
             return (false, "El peso promedio (Kg) debe ser mayor a cero.");
 
         var (etapaLabel, faseSlug) = NormalizeEtapaLote(etapa);
+        var finClean = NormalizeFinProductivo(finProductivo, etapa);
         var fechaCierreEf = fechaCierreEstimada?.Date ?? fechaInicio.Date.AddDays(116);
 
         await using var conn = CreateConnection();
@@ -2779,6 +2806,7 @@ public partial class AgroPigDataService
                 linea_genetica_id = @linea,
                 procedencia_camada = @proc,
                 estado = @estado,
+                fin_productivo = @finProd,
                 fecha_cierre_real = CASE WHEN @estado <> 'activo' THEN COALESCE(fecha_cierre_real, CURRENT_DATE) ELSE NULL END,
                 updated_at = NOW()
             WHERE id = @id;", conn);
@@ -2797,6 +2825,7 @@ public partial class AgroPigDataService
         });
         cmdUpd.Parameters.AddWithValue("proc", (procedencia ?? "").Trim());
         cmdUpd.Parameters.AddWithValue("estado", estadoNorm);
+        cmdUpd.Parameters.AddWithValue("finProd", finClean);
 
         var rows = await cmdUpd.ExecuteNonQueryAsync();
         if (rows == 0) return (false, "No se encontró el lote a actualizar.");
@@ -3462,6 +3491,7 @@ public partial class AgroPigDataService
     // =========================================================================
     public async Task<ReproduccionPageViewModel> GetReproduccionDataAsync()
     {
+        await EnsureBaseEntitiesAsync();
         var model = new ReproduccionPageViewModel();
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -3472,7 +3502,8 @@ public partial class AgroPigDataService
                    c.estatus_sanitario, COALESCE(c.prolificidad_historica_media, 0),
                    COALESCE(lg.nombre, 'Topigs Norsvin'),
                    c.linea_genetica_id, c.galpon_id, COALESCE(g.nombre, 'Sin galpón'),
-                   COALESCE(c.jaula_numero, ''), c.fecha_nacimiento, c.fecha_ingreso_hato, c.activa
+                   COALESCE(c.jaula_numero, ''), c.fecha_nacimiento, c.fecha_ingreso_hato, c.activa,
+                   c.cerdo_individual_id, COALESCE(c.origen_apartado, 'registro_directo'), c.fecha_apartado
             FROM cerdas_reproductoras c
             LEFT JOIN lineas_geneticas lg ON c.linea_genetica_id = lg.id
             LEFT JOIN galpones_naves g ON c.galpon_id = g.id
@@ -3497,7 +3528,10 @@ public partial class AgroPigDataService
                     JaulaNumero = reader.GetString(11),
                     FechaNacimiento = reader.IsDBNull(12) ? null : reader.GetDateTime(12),
                     FechaIngresoHato = reader.IsDBNull(13) ? null : reader.GetDateTime(13),
-                    Activa = reader.GetBoolean(14)
+                    Activa = reader.GetBoolean(14),
+                    CerdoIndividualId = reader.IsDBNull(15) ? null : reader.GetGuid(15),
+                    OrigenApartado = reader.GetString(16),
+                    FechaApartado = reader.IsDBNull(17) ? null : reader.GetDateTime(17)
                 };
                 model.Cerdas.Add(cerda);
             }
@@ -3599,6 +3633,52 @@ public partial class AgroPigDataService
                 });
             }
         }
+
+        // 5.3c Hembras candidatas en Padrón General (cerdos_individuales aún no vinculadas a reproductoras activas)
+        try
+        {
+            await using var cmdCand = new NpgsqlCommand(@"
+                SELECT c.id, c.crotal, COALESCE(c.rfid, ''), COALESCE(c.linea_genetica, 'Topigs Norsvin 70'),
+                       GREATEST(0, (CURRENT_DATE - c.fecha_nacimiento))::int AS edad_dias,
+                       COALESCE(c.peso_actual_kg, 0), COALESCE(c.etapa_actual, ''),
+                       COALESCE(j.codigo, ''), COALESCE(c.galpon_id, j.galpon_id),
+                       COALESCE(l.codigo_lote, ''),
+                       COALESCE(c.fin_productivo, COALESCE(l.fin_productivo, 'engorde')),
+                       c.fecha_nacimiento
+                FROM cerdos_individuales c
+                LEFT JOIN jaulas_corrales j ON j.id = c.jaula_corral_id
+                LEFT JOIN lotes_produccion l ON l.id = c.lote_id
+                WHERE c.activo = TRUE
+                  AND lower(COALESCE(c.sexo, '')) LIKE 'hembra%'
+                  AND c.cerda_reproductora_id IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM cerdas_reproductoras cr
+                      WHERE cr.activa = TRUE AND lower(cr.caravana) = lower(c.crotal)
+                  )
+                ORDER BY (COALESCE(c.fin_productivo, COALESCE(l.fin_productivo, 'engorde')) = 'reproduccion') DESC,
+                         c.fecha_nacimiento ASC,
+                         c.crotal ASC;", conn);
+            await using var rCand = await cmdCand.ExecuteReaderAsync();
+            while (await rCand.ReadAsync())
+            {
+                model.HembrasCandidatasPadron.Add(new HembraCandidataReproduccionItem
+                {
+                    Id = rCand.GetGuid(0),
+                    Crotal = rCand.GetString(1),
+                    Rfid = rCand.GetString(2),
+                    LineaGenetica = rCand.GetString(3),
+                    EdadDias = rCand.GetInt32(4),
+                    PesoActualKg = rCand.GetDecimal(5),
+                    EtapaActual = rCand.GetString(6),
+                    JaulaCodigo = rCand.GetString(7),
+                    GalponId = rCand.IsDBNull(8) ? null : rCand.GetGuid(8),
+                    LoteCodigo = rCand.GetString(9),
+                    FinProductivo = rCand.GetString(10),
+                    FechaNacimiento = rCand.GetDateTime(11)
+                });
+            }
+        }
+        catch { /* Resiliente */ }
 
         // 5.4 Historial Reciente de Partos Registrados (PostgreSQL partos)
         await using (var cmd = new NpgsqlCommand(@"
@@ -6018,6 +6098,7 @@ public partial class AgroPigDataService
 
     public async Task<CatalogosFormularioWebViewModel> GetCatalogosFormularioWebAsync()
     {
+        await EnsureBaseEntitiesAsync();
         var rol = ResolveRole(null);
         var uid = CurrentUserId;
         return await _cache.GetOrCreateAsync(CacheKey("form_cat", rol, uid), async entry =>
@@ -6522,7 +6603,10 @@ public partial class AgroPigDataService
                 COALESCE(c.padre_raza, '') as padre_raza,
                 COALESCE(c.numero_camada, '') as numero_camada,
                 c.peso_nacimiento_kg,
-                c.fecha_destete
+                c.fecha_destete,
+                COALESCE(c.fin_productivo, COALESCE(l.fin_productivo, 'engorde')) as fin_productivo,
+                COALESCE(l.fin_productivo, '') as lote_fin_productivo,
+                c.cerda_reproductora_id
             FROM cerdos_individuales c
             LEFT JOIN jaulas_corrales j ON c.jaula_corral_id = j.id
             LEFT JOIN galpones_naves g ON j.galpon_id = g.id
@@ -6578,6 +6662,9 @@ public partial class AgroPigDataService
                 var numCamada = reader.GetString(22);
                 decimal? pesoNac = reader.IsDBNull(23) ? null : reader.GetDecimal(23);
                 DateTime? fechaDest = reader.IsDBNull(24) ? null : reader.GetDateTime(24);
+                var finProductivo = reader.GetString(25);
+                var loteFinProductivo = reader.GetString(26);
+                Guid? cerdaReprodId = reader.IsDBNull(27) ? null : reader.GetGuid(27);
 
                 // Cálculo zootécnico en tiempo real basado en fecha de nacimiento, peso y protocolos BD
                 var calculo = CalcularPlanZootecnico(fechaNac, peso, protocolosDb);
@@ -6614,6 +6701,9 @@ public partial class AgroPigDataService
                     ProveedorCompra = provCompra,
                     CostoCompraUsd = costoCompraUsd,
                     LoteCodigo = loteCod,
+                    FinProductivo = finProductivo,
+                    LoteFinProductivo = loteFinProductivo,
+                    CerdaReproductoraId = cerdaReprodId,
                     MadreCrotal = madreCrotal,
                     PadreCodigo = padreCodigo,
                     MadreRaza = madreRaza,
@@ -6771,6 +6861,8 @@ public partial class AgroPigDataService
         // Calcular etapa zootécnica real a partir de fecha de nacimiento y protocolos BD
         var protocolosDb = await GetProtocolosSanitariosCacheadosAsync();
         var calc = CalcularPlanZootecnico(input.FechaNacimiento, input.PesoActualKg, protocolosDb);
+        bool esHembraApartada = input.ApartarComoReproductora && string.Equals(input.Sexo, "Hembra", StringComparison.OrdinalIgnoreCase);
+        var finProdClean = esHembraApartada ? "reproduccion" : NormalizeFinProductivo(input.FinProductivo, calc.EtapaClasificada);
 
         string sql;
         bool esNuevo = !input.Id.HasValue || input.Id == Guid.Empty;
@@ -6782,12 +6874,14 @@ public partial class AgroPigDataService
                     jaula_corral_id, galpon_id, lote_id, linea_genetica, estatus_sanitario, observaciones,
                     origen_ingreso, proveedor_compra, costo_compra_usd, numero_factura_compra,
                     madre_crotal, padre_codigo, madre_raza, padre_raza, numero_camada, peso_nacimiento_kg, fecha_destete,
+                    fin_productivo,
                     activo, created_at, updated_at
                 ) VALUES (
                     @granja, @crotal, @rfid, @sexo, @fechaNac, @peso, @etapa,
                     @jaulaId, @galponId, @loteId, @linea, @sanitario, @obs,
                     @origen, @prov, @costoUsd, @factura,
                     @madreCrotal, @padreCodigo, @madreRaza, @padreRaza, @numCamada, @pesoNac, @fechaDest,
+                    @finProd,
                     true, NOW(), NOW()
                 ) ON CONFLICT (crotal) DO UPDATE 
                 SET rfid = EXCLUDED.rfid, sexo = EXCLUDED.sexo, fecha_nacimiento = EXCLUDED.fecha_nacimiento,
@@ -6805,7 +6899,9 @@ public partial class AgroPigDataService
                     numero_camada = COALESCE(EXCLUDED.numero_camada, cerdos_individuales.numero_camada),
                     peso_nacimiento_kg = COALESCE(EXCLUDED.peso_nacimiento_kg, cerdos_individuales.peso_nacimiento_kg),
                     fecha_destete = COALESCE(EXCLUDED.fecha_destete, cerdos_individuales.fecha_destete),
-                    activo = true, updated_at = NOW();";
+                    fin_productivo = EXCLUDED.fin_productivo,
+                    activo = true, updated_at = NOW()
+                RETURNING id;";
         }
         else
         {
@@ -6821,10 +6917,13 @@ public partial class AgroPigDataService
                     madre_crotal = @madreCrotal, padre_codigo = @padreCodigo,
                     madre_raza = @madreRaza, padre_raza = @padreRaza,
                     numero_camada = @numCamada, peso_nacimiento_kg = @pesoNac, fecha_destete = @fechaDest,
+                    fin_productivo = @finProd,
                     activo = true, updated_at = NOW()
-                WHERE id = @id;";
+                WHERE id = @id
+                RETURNING id;";
         }
 
+        Guid? savedCerdoId = input.Id;
         await using (var cmd = new NpgsqlCommand(sql, conn))
         {
             cmd.Parameters.AddWithValue("granja", granjaId);
@@ -6851,13 +6950,15 @@ public partial class AgroPigDataService
             cmd.Parameters.AddWithValue("numCamada", string.IsNullOrWhiteSpace(input.NumeroCamada) ? (object)DBNull.Value : input.NumeroCamada.Trim().ToUpperInvariant());
             cmd.Parameters.Add(new NpgsqlParameter("pesoNac", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = input.PesoNacimientoKg.HasValue && input.PesoNacimientoKg > 0 ? (object)input.PesoNacimientoKg.Value : DBNull.Value });
             cmd.Parameters.Add(new NpgsqlParameter("fechaDest", NpgsqlTypes.NpgsqlDbType.Date) { Value = input.FechaDestete.HasValue ? (object)input.FechaDestete.Value.Date : DBNull.Value });
+            cmd.Parameters.AddWithValue("finProd", finProdClean);
 
             if (!esNuevo)
             {
                 cmd.Parameters.AddWithValue("id", input.Id!.Value);
             }
 
-            await cmd.ExecuteNonQueryAsync();
+            var resId = await cmd.ExecuteScalarAsync();
+            if (resId is Guid gSaved) savedCerdoId = gSaved;
         }
 
         if (esNuevo && esCompra && input.RegistrarGastoFinanzas && costoUsd > 0)
@@ -6878,6 +6979,12 @@ public partial class AgroPigDataService
         await using (var cmdOcup = new NpgsqlCommand(sqlUpdateOcup, conn))
         {
             await cmdOcup.ExecuteNonQueryAsync();
+        }
+
+        if (esHembraApartada && savedCerdoId.HasValue && savedCerdoId.Value != Guid.Empty)
+        {
+            await ApartarCerdaComoReproductoraAsync(
+                savedCerdoId.Value, "primeriza_reemplazo", galponId, null, DateTime.Today, 0, input.Observaciones);
         }
 
         InvalidarCachesOperativos();
@@ -8390,16 +8497,6 @@ public partial class AgroPigDataService
             if (estadoActual == "recibida_kardex")
                 return (false, $"La orden {numOrden} ya fue recibida en inventario previamente.");
 
-            // Resolver silo de destino si coincide con bodegaDestino
-            Guid? siloId = null;
-            if (!string.IsNullOrWhiteSpace(bodegaDestino))
-            {
-                await using var cmdSilo = new NpgsqlCommand("SELECT id FROM silos_depositos WHERE nombre ILIKE @nom OR codigo ILIKE @nom LIMIT 1;", conn, tx);
-                cmdSilo.Parameters.AddWithValue("nom", $"%{bodegaDestino.Trim()}%");
-                var resSilo = await cmdSilo.ExecuteScalarAsync();
-                if (resSilo != null) siloId = (Guid)resSilo;
-            }
-
             // Leer las líneas de la orden para ingresarlas al Kardex
             var detalles = new List<(Guid DetalleId, Guid? InsumoId, string CodigoProd, string Descripcion, decimal Cantidad, string Unidad, decimal CostoUnitarioUsd)>();
             await using (var cmdDet = new NpgsqlCommand(@"
@@ -8426,7 +8523,45 @@ public partial class AgroPigDataService
                 }
             }
 
+            // Resolver silo de destino si coincide con bodegaDestino (o automáticamente si solo hay 1 silo para alimento)
+            Guid? siloId = null;
+            if (!string.IsNullOrWhiteSpace(bodegaDestino))
+            {
+                await using var cmdSilo = new NpgsqlCommand("SELECT id, nombre FROM silos_depositos WHERE lower(nombre) = lower(@exact) OR lower(codigo) = lower(@exact) OR nombre ILIKE @nom OR codigo ILIKE @nom ORDER BY (lower(nombre) = lower(@exact)) DESC LIMIT 1;", conn, tx);
+                cmdSilo.Parameters.AddWithValue("exact", bodegaDestino.Trim());
+                cmdSilo.Parameters.AddWithValue("nom", $"%{bodegaDestino.Trim()}%");
+                await using var rS = await cmdSilo.ExecuteReaderAsync();
+                if (await rS.ReadAsync())
+                {
+                    siloId = rS.GetGuid(0);
+                    bodegaDestino = rS.GetString(1);
+                }
+            }
+
+            bool tieneAlimentoOrden = tipoCompraOrden == "alimento"
+                || detalles.Any(d => InferirCodigoCategoria(d.CodigoProd, d.Descripcion, d.Unidad) is "ALIM" or "MP" or "PRE");
+            if (!siloId.HasValue && tieneAlimentoOrden)
+            {
+                var silosActivos = new List<(Guid Id, string Nombre)>();
+                await using (var cmdSL = new NpgsqlCommand("SELECT id, nombre FROM silos_depositos ORDER BY codigo;", conn, tx))
+                await using (var rSL = await cmdSL.ExecuteReaderAsync())
+                {
+                    while (await rSL.ReadAsync()) silosActivos.Add((rSL.GetGuid(0), rSL.GetString(1)));
+                }
+                if (silosActivos.Count == 1)
+                {
+                    siloId = silosActivos[0].Id;
+                    bodegaDestino = silosActivos[0].Nombre;
+                }
+                else if (silosActivos.Count > 1)
+                {
+                    await tx.RollbackAsync();
+                    return (false, "Esta orden contiene alimento y hay más de 1 silo registrado: selecciona el silo destino en el modal de recepción.");
+                }
+            }
+
             bool tieneSanidad = false;
+            decimal kgCargadosSilo = 0m;
             foreach (var det in detalles)
             {
                 Guid? insumoId = det.InsumoId;
@@ -8487,6 +8622,24 @@ public partial class AgroPigDataService
                 cmdKardex.Parameters.AddWithValue("prov", proveedorNombre);
                 cmdKardex.Parameters.AddWithValue("uid", CurrentUserIdDb);
                 await cmdKardex.ExecuteNonQueryAsync();
+
+                if (siloId.HasValue)
+                {
+                    var cantKgSilo = ConvertirAKgParaSilo(det.Cantidad, det.Unidad);
+                    kgCargadosSilo += cantKgSilo;
+                    var deltaKg = Math.Round(cantKgSilo - det.Cantidad, 2);
+                    if (deltaKg != 0m)
+                    {
+                        await using var cmdAdjS = new NpgsqlCommand(@"
+                            UPDATE silos_depositos
+                            SET nivel_actual_kg = GREATEST(0, nivel_actual_kg + @delta),
+                                ultima_sincronizacion = NOW()
+                            WHERE id = @sid;", conn, tx);
+                        cmdAdjS.Parameters.AddWithValue("delta", deltaKg);
+                        cmdAdjS.Parameters.AddWithValue("sid", siloId.Value);
+                        await cmdAdjS.ExecuteNonQueryAsync();
+                    }
+                }
 
                 if (det.CostoUnitarioUsd > 0)
                 {
@@ -8577,7 +8730,10 @@ public partial class AgroPigDataService
 
             await tx.CommitAsync();
             InvalidarCachesOperativos();
-            return (true, $"Orden {numOrden} recibida en Kardex y contabilizada ({detalles.Count} renglones).");
+            var siloMsg = siloId.HasValue && kgCargadosSilo > 0
+                ? $" (+{kgCargadosSilo:0.##} kg cargados al silo '{bodegaDestino}')"
+                : "";
+            return (true, $"Orden {numOrden} recibida en Kardex y contabilizada ({detalles.Count} renglones){siloMsg}.");
         }
         catch (Exception ex)
         {
@@ -8585,6 +8741,24 @@ public partial class AgroPigDataService
             _logger.LogError(ex, "Error al recibir orden de compra");
             return (false, "No se pudo recibir la orden en Kardex.");
         }
+    }
+
+    private static decimal ConvertirAKgParaSilo(decimal cantidad, string? unidad)
+    {
+        if (cantidad <= 0m) return 0m;
+        var u = (unidad ?? "").Trim().ToLowerInvariant();
+        decimal factor = 1m;
+        if (u.Contains("ton") || u == "tm") factor = 1000m;
+        else if (u.Contains("qq") || u.Contains("quintal") || u.Contains("100 lb") || u.Contains("100lb")) factor = 45.3592m;
+        else if (u.Contains("saco") || u.Contains("bolsa") || u.Contains("bulto"))
+        {
+            if (u.Contains("50")) factor = 50m;
+            else if (u.Contains("40")) factor = 40m;
+            else if (u.Contains("25")) factor = 25m;
+            else factor = 45.3592m;
+        }
+        else if (u.Contains("lb") || u.Contains("libra")) factor = 0.453592m;
+        return Math.Round(cantidad * factor, 2);
     }
 
     private static string InferirCodigoCategoria(string? sku, string? nombre, string? unidad)
@@ -8880,6 +9054,26 @@ public partial class AgroPigDataService
                 await cmdNewIns.ExecuteNonQueryAsync();
             }
 
+            bool esAlimentoCompra = tipo == "alimento" || catCodigo is "ALIM" or "MP" or "PRE";
+            if (esAlimentoCompra && !siloDestinoId.HasValue)
+            {
+                var silosActivos = new List<Guid>();
+                await using (var cmdSL = new NpgsqlCommand("SELECT id FROM silos_depositos ORDER BY codigo;", conn, tx))
+                await using (var rSL = await cmdSL.ExecuteReaderAsync())
+                {
+                    while (await rSL.ReadAsync()) silosActivos.Add(rSL.GetGuid(0));
+                }
+                if (silosActivos.Count == 1)
+                {
+                    siloDestinoId = silosActivos[0];
+                }
+                else if (silosActivos.Count > 1)
+                {
+                    await tx.RollbackAsync();
+                    return (false, "Hay más de 1 silo disponible. Selecciona el silo destino al cual cargar este alimento.", null);
+                }
+            }
+
             string bodegaNom = string.IsNullOrWhiteSpace(input.BodegaDestino) ? (tipo == "alimento" ? "Bodega / Silo" : "Farmacia / Bodega Central") : input.BodegaDestino.Trim();
             if (siloDestinoId.HasValue)
             {
@@ -8910,6 +9104,24 @@ public partial class AgroPigDataService
                 cmdKardex.Parameters.AddWithValue("uid", CurrentUserIdDb);
                 cmdKardex.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(input.Observaciones) ? DBNull.Value : input.Observaciones.Trim());
                 await cmdKardex.ExecuteNonQueryAsync();
+            }
+
+            decimal cantidadKgSilo = 0m;
+            if (siloDestinoId.HasValue)
+            {
+                cantidadKgSilo = ConvertirAKgParaSilo(input.Cantidad, insumoUnidad);
+                var deltaKg = Math.Round(cantidadKgSilo - input.Cantidad, 2);
+                if (deltaKg != 0m)
+                {
+                    await using var cmdAdjS = new NpgsqlCommand(@"
+                        UPDATE silos_depositos
+                        SET nivel_actual_kg = GREATEST(0, nivel_actual_kg + @delta),
+                            ultima_sincronizacion = NOW()
+                        WHERE id = @sid;", conn, tx);
+                    cmdAdjS.Parameters.AddWithValue("delta", deltaKg);
+                    cmdAdjS.Parameters.AddWithValue("sid", siloDestinoId.Value);
+                    await cmdAdjS.ExecuteNonQueryAsync();
+                }
             }
 
             // 2. Actualizar costo unitario promedio y estado del insumo
@@ -9034,7 +9246,10 @@ public partial class AgroPigDataService
 
             await tx.CommitAsync();
             InvalidarCachesOperativos();
-            return (true, $"Compra {numOrden} registrada: +{input.Cantidad:0.##} {insumoUnidad} de '{insumoNombre}' ingresados al Kardex" + (gastoId.HasValue ? " y asentados en Finanzas." : "."), ordenId);
+            var siloTxt = siloDestinoId.HasValue && cantidadKgSilo > 0
+                ? $" y +{cantidadKgSilo:0.##} kg cargados al silo '{bodegaNom}'"
+                : "";
+            return (true, $"Compra {numOrden} registrada: +{input.Cantidad:0.##} {insumoUnidad} de '{insumoNombre}' ingresados al Kardex{siloTxt}" + (gastoId.HasValue ? " y asentados en Finanzas." : "."), ordenId);
         }
         catch (Exception ex)
         {
@@ -9474,6 +9689,7 @@ public class LoteCoexistenteItem
     public DateTime? FechaCierreEstimada { get; set; }
     public string Procedencia { get; set; } = "";
     public string Estado { get; set; } = "activo";
+    public string FinProductivo { get; set; } = "engorde";
 }
 
 public class InventarioPageViewModel
@@ -9549,6 +9765,23 @@ public class ReproduccionPageViewModel
     public List<LoteSelectorItem> LotesDestino { get; set; } = new();
     public List<LineaGeneticaItem> LineasGeneticas { get; set; } = new();
     public List<GalponItem> Galpones { get; set; } = new();
+    public List<HembraCandidataReproduccionItem> HembrasCandidatasPadron { get; set; } = new();
+}
+
+public class HembraCandidataReproduccionItem
+{
+    public Guid Id { get; set; }
+    public string Crotal { get; set; } = "";
+    public string Rfid { get; set; } = "";
+    public string LineaGenetica { get; set; } = "";
+    public int EdadDias { get; set; }
+    public decimal PesoActualKg { get; set; }
+    public string EtapaActual { get; set; } = "";
+    public string JaulaCodigo { get; set; } = "";
+    public Guid? GalponId { get; set; }
+    public string LoteCodigo { get; set; } = "";
+    public string FinProductivo { get; set; } = "engorde";
+    public DateTime FechaNacimiento { get; set; }
 }
 
 public class PartoHistoricoItem
@@ -9586,6 +9819,9 @@ public class CerdaDbItem
     public DateTime? FechaNacimiento { get; set; }
     public DateTime? FechaIngresoHato { get; set; }
     public bool Activa { get; set; } = true;
+    public Guid? CerdoIndividualId { get; set; }
+    public string OrigenApartado { get; set; } = "registro_directo";
+    public DateTime? FechaApartado { get; set; }
 }
 
 public class PartoInminenteItem
@@ -10232,6 +10468,9 @@ public class CerdoViewModel
     public string ProveedorCompra { get; set; } = "";
     public decimal CostoCompraUsd { get; set; }
     public string LoteCodigo { get; set; } = "";
+    public string FinProductivo { get; set; } = "engorde";
+    public string LoteFinProductivo { get; set; } = "";
+    public Guid? CerdaReproductoraId { get; set; }
     public string MadreCrotal { get; set; } = "";
     public string PadreCodigo { get; set; } = "";
     public string MadreRaza { get; set; } = "";
@@ -10350,6 +10589,8 @@ public class CerdoInputModel
     public string? NumeroCamada { get; set; }
     public decimal? PesoNacimientoKg { get; set; }
     public DateTime? FechaDestete { get; set; }
+    public string FinProductivo { get; set; } = "engorde";
+    public bool ApartarComoReproductora { get; set; } = false;
 }
 
 // =========================================================================

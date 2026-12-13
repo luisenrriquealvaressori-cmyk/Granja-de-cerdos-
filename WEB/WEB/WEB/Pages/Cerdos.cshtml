@@ -281,6 +281,25 @@
                                             {
                                                 <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-surface-container text-primary">@cerdo.LoteCodigo</span>
                                             }
+                                            @if (cerdo.CerdaReproductoraId.HasValue)
+                                            {
+                                                <a href="/Reproduccion?tab=padron" title="Cerda apartada y activa en Reproducción"
+                                                   class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-pink-100 text-pink-900 border border-pink-300 hover:bg-pink-200 inline-flex items-center gap-0.5">
+                                                    <span>★ Reproductora</span>
+                                                </a>
+                                            }
+                                            else if (cerdo.FinProductivo == "reproduccion")
+                                            {
+                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-pink-50 text-pink-800 border border-pink-200">Fin: Reproducción</span>
+                                            }
+                                            else if (cerdo.FinProductivo == "mixto")
+                                            {
+                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200">Fin: Mixto</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-surface-container-low text-outline border border-outline-variant/60">Fin: Engorde</span>
+                                            }
                                         </div>
                                         <div class="text-10px text-on-surface-variant">
                                             @(string.IsNullOrEmpty(cerdo.Rfid) ? "Sin RFID" : cerdo.Rfid)
@@ -355,6 +374,16 @@
                                     <button type="button" onclick="verFichaCerdo('@cerdo.Id')" title="Ver Ficha Zootécnica y Sanitaria" class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container text-primary transition-colors">
                                         <span class="material-symbols-outlined text-16px">clinical_notes</span>
                                     </button>
+                                    @if ((RoleService.EsAdmin || RoleService.EsVeterinario) && cerdo.Sexo.Contains("Hembra", StringComparison.OrdinalIgnoreCase) && !cerdo.CerdaReproductoraId.HasValue)
+                                    {
+                                        <form method="post" asp-page-handler="ApartarComoReproductora" onsubmit="return confirm('¿Apartar la hembra @cerdo.Crotal como Cerda Reproductora y vincularla al módulo de Reproducción?');" class="inline">
+                                            <input type="hidden" name="cerdoId" value="@cerdo.Id" />
+                                            <button type="submit" title="Apartar como Cerda Reproductora" class="px-2 py-1 rounded-lg bg-pink-50 hover:bg-pink-100 border border-pink-300 text-pink-900 transition-colors text-[11px] font-bold inline-flex items-center gap-1">
+                                                <span class="material-symbols-outlined text-[14px]">female</span>
+                                                <span class="hidden xl:inline">Reproductora</span>
+                                            </button>
+                                        </form>
+                                    }
                                     @if (RoleService.EsAdmin)
                                     {
                                         <button type="button" onclick="editarCerdo('@cerdo.Id')" title="Editar datos del cerdo (Solo Administrador)" class="p-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary transition-colors font-bold">
@@ -611,7 +640,7 @@
                 <!-- Sexo -->
                 <div>
                     <label class="block text-xs font-bold text-on-surface mb-1">Sexo / Condición: *</label>
-                    <select name="Sexo" id="input-cerdo-sexo" class="w-full px-3 py-2 text-xs rounded-lg border border-outline-variant bg-surface-container-lowest font-medium focus:outline-none focus:border-primary">
+                    <select name="Sexo" id="input-cerdo-sexo" onchange="toggleApartarIndividualUI()" class="w-full px-3 py-2 text-xs rounded-lg border border-outline-variant bg-surface-container-lowest font-medium focus:outline-none focus:border-primary">
                         <option value="Hembra">Hembra</option>
                         <option value="Macho">Macho Entero</option>
                         <option value="Castrado">Macho Castrado</option>
@@ -686,6 +715,22 @@
                         <option value="Cuarentena">Aislamiento / Cuarentena</option>
                         <option value="Observación">En Observación Post-Destete</option>
                     </select>
+                </div>
+
+                <!-- Fin Productivo & Apartado como Reproductora -->
+                <div>
+                    <label class="block text-xs font-bold text-on-surface mb-1">Fin Productivo:</label>
+                    <select name="FinProductivo" id="input-cerdo-fin" class="w-full px-3 py-2 text-xs rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold focus:outline-none focus:border-primary">
+                        <option value="engorde">Engorde / Venta (Carne)</option>
+                        <option value="reproduccion">Reproducción / Reemplazo</option>
+                        <option value="mixto">Mixto (Por definir)</option>
+                    </select>
+                </div>
+                <div id="wrap-apartar-reprod" class="flex items-end">
+                    <label class="w-full p-2.5 rounded-lg border border-pink-200 bg-pink-50/70 inline-flex items-center gap-2 text-xs font-bold text-pink-950 cursor-pointer">
+                        <input type="checkbox" name="ApartarComoReproductora" id="input-cerdo-apartar" value="true" class="rounded text-pink-700" />
+                        <span>Apartar como Cerda Reproductora (/Reproduccion)</span>
+                    </label>
                 </div>
             </div>
 
@@ -1119,6 +1164,15 @@
                         <span>Crear un Lote de Producción nuevo si no selecciono ninguno</span>
                     </label>
                 </div>
+            </div>
+            <div>
+                <label class="block font-bold text-on-surface mb-1">Fin Productivo del Grupo *</label>
+                <select name="FinProductivo" id="lj-fin-prod" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold">
+                    <option value="">Heredar del Lote (o Engorde por defecto)</option>
+                    <option value="engorde">Engorde / Venta (Carne)</option>
+                    <option value="reproduccion">Reproducción / Reemplazo (Pie de Cría)</option>
+                    <option value="mixto">Mixto (Selección posterior)</option>
+                </select>
             </div>
 
             <!-- Origen: Nacimiento vs Compra -->
@@ -1718,6 +1772,15 @@
         });
     }
 
+    function toggleApartarIndividualUI() {
+        const sexo = document.getElementById("input-cerdo-sexo")?.value || "Hembra";
+        const wrap = document.getElementById("wrap-apartar-reprod");
+        const chk = document.getElementById("input-cerdo-apartar");
+        const esHembra = sexo === "Hembra";
+        if (wrap) wrap.classList.toggle("hidden", !esHembra);
+        if (!esHembra && chk) chk.checked = false;
+    }
+
     // Modal Cerdo
     function abrirModalCerdo() {
         document.getElementById("modal-cerdo-titulo").innerText = "Registrar Nuevo Cerdo en Piara";
@@ -1731,6 +1794,8 @@
         if (selGen && selGen.options.length > 0) selGen.selectedIndex = 0;
         document.getElementById("input-cerdo-jaula").value = "";
         document.getElementById("input-cerdo-sanitario").value = "Saludable";
+        if (document.getElementById("input-cerdo-fin")) document.getElementById("input-cerdo-fin").value = "engorde";
+        if (document.getElementById("input-cerdo-apartar")) document.getElementById("input-cerdo-apartar").checked = false;
         document.getElementById("input-cerdo-obs").value = "";
         if (document.getElementById("ind-origen-nac")) document.getElementById("ind-origen-nac").checked = true;
         if (document.getElementById("ind-prov")) document.getElementById("ind-prov").value = "";
@@ -1742,6 +1807,7 @@
         if (document.getElementById("input-cerdo-camada")) document.getElementById("input-cerdo-camada").value = "";
         if (document.getElementById("input-cerdo-pesonac")) document.getElementById("input-cerdo-pesonac").value = "";
         if (document.getElementById("input-cerdo-destete")) document.getElementById("input-cerdo-destete").value = "";
+        toggleApartarIndividualUI();
         toggleOrigenIndividual();
 
         recalcularModalEnVivo();
@@ -1763,6 +1829,8 @@
         document.getElementById("input-cerdo-genetica").value = cerdo.LineaGenetica;
         document.getElementById("input-cerdo-jaula").value = cerdo.JaulaCorralId || "";
         document.getElementById("input-cerdo-sanitario").value = cerdo.EstatusSanitario;
+        if (document.getElementById("input-cerdo-fin")) document.getElementById("input-cerdo-fin").value = cerdo.FinProductivo || "engorde";
+        if (document.getElementById("input-cerdo-apartar")) document.getElementById("input-cerdo-apartar").checked = !!cerdo.CerdaReproductoraId;
         document.getElementById("input-cerdo-obs").value = cerdo.Observaciones || "";
         const esComp = (cerdo.OrigenIngreso || "").toLowerCase() === "compra_externa";
         if (document.getElementById("ind-origen-nac")) document.getElementById("ind-origen-nac").checked = !esComp;
@@ -1779,6 +1847,7 @@
         if (document.getElementById("input-cerdo-camada")) document.getElementById("input-cerdo-camada").value = cerdo.NumeroCamada || "";
         if (document.getElementById("input-cerdo-pesonac")) document.getElementById("input-cerdo-pesonac").value = cerdo.PesoNacimientoKg != null ? cerdo.PesoNacimientoKg : "";
         if (document.getElementById("input-cerdo-destete")) document.getElementById("input-cerdo-destete").value = cerdo.FechaDestete ? String(cerdo.FechaDestete).split("T")[0] : "";
+        toggleApartarIndividualUI();
         toggleOrigenIndividual();
 
         recalcularModalEnVivo();

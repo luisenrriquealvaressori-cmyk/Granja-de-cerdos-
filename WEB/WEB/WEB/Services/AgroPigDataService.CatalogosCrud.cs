@@ -1120,6 +1120,8 @@ public partial class AgroPigDataService
         var paridad = Math.Max(0, input.ParidadAcumulada);
         var prolificidad = Math.Max(0m, Math.Round(input.ProlificidadHistoricaMedia, 2));
         var estatusSan = string.IsNullOrWhiteSpace(input.EstatusSanitario) ? "Óptimo / Sanitizado" : input.EstatusSanitario.Trim();
+        var origenApartado = string.IsNullOrWhiteSpace(input.OrigenApartado) ? "registro_directo" : input.OrigenApartado.Trim();
+        var fechaApartado = input.FechaApartado?.Date ?? input.FechaIngresoHato?.Date ?? DateTime.Today;
 
         await EnsureBaseEntitiesAsync();
         await using var conn = CreateConnection();
@@ -1127,6 +1129,7 @@ public partial class AgroPigDataService
 
         try
         {
+            Guid? cerdaSavedId = input.Id;
             if (input.Id.HasValue && input.Id.Value != Guid.Empty)
             {
                 string sqlUp = @"
@@ -1142,6 +1145,8 @@ public partial class AgroPigDataService
                         estado_fisiologico = @est,
                         estatus_sanitario = @san,
                         prolificidad_historica_media = @prol,
+                        origen_apartado = @origAp,
+                        fecha_apartado = COALESCE(@fAp, fecha_apartado),
                         updated_at = NOW()
                     WHERE id = @id;";
                 await using var cmd = new NpgsqlCommand(sqlUp, conn);
@@ -1157,10 +1162,10 @@ public partial class AgroPigDataService
                 cmd.Parameters.AddWithValue("est", estado);
                 cmd.Parameters.AddWithValue("san", estatusSan);
                 cmd.Parameters.AddWithValue("prol", prolificidad);
+                cmd.Parameters.AddWithValue("origAp", origenApartado);
+                cmd.Parameters.Add(new NpgsqlParameter("fAp", NpgsqlDbType.Date) { Value = fechaApartado });
                 var ok = await cmd.ExecuteNonQueryAsync() > 0;
                 if (!ok) return (false, "Cerda reproductora no encontrada.");
-                InvalidarCachesOperativos();
-                return (true, $"Cerda '{caravana}' actualizada en el padrón reproductivo.");
             }
             else
             {
@@ -1168,12 +1173,15 @@ public partial class AgroPigDataService
                     INSERT INTO cerdas_reproductoras (
                         granja_id, caravana, rfid, linea_genetica_id, galpon_id, jaula_numero,
                         fecha_nacimiento, fecha_ingreso_hato, paridad_acumulada,
-                        estado_fisiologico, estatus_sanitario, prolificidad_historica_media, activa
+                        estado_fisiologico, estatus_sanitario, prolificidad_historica_media,
+                        origen_apartado, fecha_apartado, activa
                     ) VALUES (
                         @granja, @car, @rfid, @lin, @galp, @jaula,
                         @fnac, @fing, @par,
-                        @est, @san, @prol, TRUE
-                    );";
+                        @est, @san, @prol,
+                        @origAp, @fAp, TRUE
+                    )
+                    RETURNING id;";
                 await using var cmd = new NpgsqlCommand(sqlIn, conn);
                 cmd.Parameters.AddWithValue("granja", DefaultGranjaId);
                 cmd.Parameters.AddWithValue("car", caravana);
@@ -1187,10 +1195,97 @@ public partial class AgroPigDataService
                 cmd.Parameters.AddWithValue("est", estado);
                 cmd.Parameters.AddWithValue("san", estatusSan);
                 cmd.Parameters.AddWithValue("prol", prolificidad);
-                await cmd.ExecuteNonQueryAsync();
-                InvalidarCachesOperativos();
-                return (true, $"Cerda '{caravana}' registrada en el hato reproductivo.");
+                cmd.Parameters.AddWithValue("origAp", origenApartado);
+                cmd.Parameters.Add(new NpgsqlParameter("fAp", NpgsqlDbType.Date) { Value = fechaApartado });
+                cerdaSavedId = (Guid)(await cmd.ExecuteScalarAsync())!;
             }
+
+            if (input.SincronizarPadronCerdos && cerdaSavedId.HasValue)
+            {
+                string lineaNom = "Topigs Norsvin 70";
+                if (input.LineaGeneticaId.HasValue && input.LineaGeneticaId.Value != Guid.Empty)
+                {
+                    await using var cmdLn = new NpgsqlCommand("SELECT nombre FROM lineas_geneticas WHERE id = @lid LIMIT 1;", conn);
+                    cmdLn.Parameters.AddWithValue("lid", input.LineaGeneticaId.Value);
+                    if (await cmdLn.ExecuteScalarAsync() is string ln && !string.IsNullOrWhiteSpace(ln))
+                        lineaNom = ln;
+                }
+                Guid? jaulaCorrId = null;
+                Guid? galponSyncId = input.GalponId;
+                if (!string.IsNullOrWhiteSpace(input.JaulaNumero))
+                {
+                    await using var cmdJc = new NpgsqlCommand(
+                        "SELECT id, galpon_id FROM jaulas_corrales WHERE upper(codigo) = upper(@cod) LIMIT 1;", conn);
+                    cmdJc.Parameters.AddWithValue("cod", input.JaulaNumero.Trim());
+                    await using var rJc = await cmdJc.ExecuteReaderAsync();
+                    if (await rJc.ReadAsync())
+                    {
+                        jaulaCorrId = rJc.GetGuid(0);
+                        if (!galponSyncId.HasValue && !rJc.IsDBNull(1)) galponSyncId = rJc.GetGuid(1);
+                    }
+                }
+                var fnacSync = input.FechaNacimiento?.Date ?? DateTime.Today.AddDays(-210);
+                var etapaSync = estado.Contains("primeriza", StringComparison.OrdinalIgnoreCase)
+                    ? "Reemplazo / Reproductora"
+                    : "Reproductora / Gestación";
+
+                await using var cmdSync = new NpgsqlCommand(@"
+                    INSERT INTO cerdos_individuales (
+                        granja_id, crotal, rfid, sexo, fecha_nacimiento, peso_actual_kg, etapa_actual,
+                        jaula_corral_id, galpon_id, linea_genetica, estatus_sanitario,
+                        fin_productivo, cerda_reproductora_id, origen_ingreso, observaciones,
+                        activo, created_at, updated_at
+                    ) VALUES (
+                        @granja, @crotal, @rfid, 'Hembra', @fnac, 145.0, @etapa,
+                        @jaula, @galp, @linea, @san,
+                        'reproduccion', @cerdaId, 'nacimiento_granja', @obs,
+                        TRUE, NOW(), NOW()
+                    )
+                    ON CONFLICT (crotal) DO UPDATE
+                    SET rfid = COALESCE(EXCLUDED.rfid, cerdos_individuales.rfid),
+                        sexo = 'Hembra',
+                        fin_productivo = 'reproduccion',
+                        cerda_reproductora_id = EXCLUDED.cerda_reproductora_id,
+                        etapa_actual = EXCLUDED.etapa_actual,
+                        jaula_corral_id = COALESCE(EXCLUDED.jaula_corral_id, cerdos_individuales.jaula_corral_id),
+                        galpon_id = COALESCE(EXCLUDED.galpon_id, cerdos_individuales.galpon_id),
+                        linea_genetica = COALESCE(EXCLUDED.linea_genetica, cerdos_individuales.linea_genetica),
+                        activo = TRUE,
+                        updated_at = NOW()
+                    RETURNING id;", conn);
+                cmdSync.Parameters.AddWithValue("granja", DefaultGranjaId);
+                cmdSync.Parameters.AddWithValue("crotal", caravana);
+                cmdSync.Parameters.AddWithValue("rfid", DbOrNull(input.Rfid));
+                cmdSync.Parameters.AddWithValue("fnac", fnacSync);
+                cmdSync.Parameters.AddWithValue("etapa", etapaSync);
+                cmdSync.Parameters.Add(new NpgsqlParameter("jaula", NpgsqlDbType.Uuid) { Value = (object?)jaulaCorrId ?? DBNull.Value });
+                cmdSync.Parameters.Add(new NpgsqlParameter("galp", NpgsqlDbType.Uuid) { Value = (object?)galponSyncId ?? DBNull.Value });
+                cmdSync.Parameters.AddWithValue("linea", lineaNom);
+                cmdSync.Parameters.AddWithValue("san", estatusSan);
+                cmdSync.Parameters.AddWithValue("cerdaId", cerdaSavedId.Value);
+                cmdSync.Parameters.AddWithValue("obs", origenApartado == "apartada_padron" ? "Apartada como reproductora desde Reproducción" : "Vinculada desde Padrón Reproductivo");
+                var resCid = await cmdSync.ExecuteScalarAsync();
+                if (resCid is Guid gCid)
+                {
+                    await using var cmdLinkBack = new NpgsqlCommand(
+                        "UPDATE cerdas_reproductoras SET cerdo_individual_id = @cid WHERE id = @id;", conn);
+                    cmdLinkBack.Parameters.AddWithValue("cid", gCid);
+                    cmdLinkBack.Parameters.AddWithValue("id", cerdaSavedId.Value);
+                    await cmdLinkBack.ExecuteNonQueryAsync();
+                }
+
+                await using var cmdOcup = new NpgsqlCommand(@"
+                    UPDATE jaulas_corrales j
+                    SET ocupacion_actual = (
+                        SELECT COUNT(*) FROM cerdos_individuales c WHERE c.jaula_corral_id = j.id AND c.activo = TRUE
+                    );", conn);
+                await cmdOcup.ExecuteNonQueryAsync();
+            }
+
+            InvalidarCachesOperativos();
+            var accion = input.Id.HasValue && input.Id.Value != Guid.Empty ? "actualizada en el padrón reproductivo" : "registrada en el hato reproductivo";
+            var extra = input.SincronizarPadronCerdos ? " y vinculada al Padrón General." : ".";
+            return (true, $"Cerda '{caravana}' {accion}{extra}");
         }
         catch (PostgresException ex) when (ex.SqlState == "23505")
         {
@@ -1209,6 +1304,232 @@ public partial class AgroPigDataService
             "Cerda reproductora eliminada del padrón.",
             "La cerda tiene historial de servicios IA o partos; se desactivó (baja lógica) para preservar la trazabilidad.",
             true);
+
+    public async Task<(bool Ok, string Message)> ApartarCerdaComoReproductoraAsync(
+        Guid cerdoIndividualId,
+        string estadoFisiologico = "primeriza_reemplazo",
+        Guid? galponId = null,
+        string? jaulaNumero = null,
+        DateTime? fechaApartado = null,
+        int paridad = 0,
+        string? observaciones = null)
+    {
+        if (cerdoIndividualId == Guid.Empty)
+            return (false, "Selecciona una hembra válida del Padrón de Cerdos.");
+
+        await EnsureBaseEntitiesAsync();
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+
+        try
+        {
+            string crotal;
+            string? rfid;
+            string sexo;
+            DateTime fechaNac;
+            string lineaGen;
+            string estatusSan;
+            Guid? galpOrigId;
+            string? jaulaOrigCod;
+            Guid? cerdaLinkExistente;
+            Guid granjaId;
+
+            await using (var cmdC = new NpgsqlCommand(@"
+                SELECT c.granja_id, c.crotal, c.rfid, c.sexo, c.fecha_nacimiento,
+                       COALESCE(c.linea_genetica, 'Topigs Norsvin 70'),
+                       COALESCE(c.estatus_sanitario, 'Óptimo / Sanitizado'),
+                       COALESCE(c.galpon_id, j.galpon_id),
+                       j.codigo,
+                       c.cerda_reproductora_id
+                FROM cerdos_individuales c
+                LEFT JOIN jaulas_corrales j ON j.id = c.jaula_corral_id
+                WHERE c.id = @id AND c.activo = TRUE
+                LIMIT 1;", conn, tx))
+            {
+                cmdC.Parameters.AddWithValue("id", cerdoIndividualId);
+                await using var rC = await cmdC.ExecuteReaderAsync();
+                if (!await rC.ReadAsync())
+                    return (false, "No se encontró el cerdo activo en el Padrón.");
+                granjaId = rC.GetGuid(0);
+                crotal = rC.GetString(1).Trim().ToUpperInvariant();
+                rfid = rC.IsDBNull(2) ? null : rC.GetString(2);
+                sexo = rC.GetString(3);
+                fechaNac = rC.GetDateTime(4);
+                lineaGen = rC.GetString(5);
+                estatusSan = rC.GetString(6);
+                galpOrigId = rC.IsDBNull(7) ? null : rC.GetGuid(7);
+                jaulaOrigCod = rC.IsDBNull(8) ? null : rC.GetString(8);
+                cerdaLinkExistente = rC.IsDBNull(9) ? null : rC.GetGuid(9);
+            }
+
+            if (!sexo.Contains("hembra", StringComparison.OrdinalIgnoreCase))
+                return (false, $"El animal '{crotal}' es {sexo}; solo las Hembras pueden apartarse como Cerdas Reproductoras.");
+
+            if (cerdaLinkExistente.HasValue)
+            {
+                await using var cmdAct = new NpgsqlCommand("SELECT activa FROM cerdas_reproductoras WHERE id = @id LIMIT 1;", conn, tx);
+                cmdAct.Parameters.AddWithValue("id", cerdaLinkExistente.Value);
+                if (await cmdAct.ExecuteScalarAsync() is true)
+                    return (false, $"La cerda '{crotal}' ya está apartada y activa en el Padrón Reproductivo.");
+            }
+
+            Guid? lineaId = null;
+            await using (var cmdLg = new NpgsqlCommand(
+                "SELECT id FROM lineas_geneticas WHERE nombre ILIKE @nom ORDER BY (lower(nombre) = lower(@exact)) DESC, nombre LIMIT 1;", conn, tx))
+            {
+                cmdLg.Parameters.AddWithValue("nom", $"%{lineaGen.Trim()}%");
+                cmdLg.Parameters.AddWithValue("exact", lineaGen.Trim());
+                if (await cmdLg.ExecuteScalarAsync() is Guid gLg) lineaId = gLg;
+            }
+            if (!lineaId.HasValue)
+            {
+                await using var cmdLgFb = new NpgsqlCommand("SELECT id FROM lineas_geneticas ORDER BY nombre LIMIT 1;", conn, tx);
+                if (await cmdLgFb.ExecuteScalarAsync() is Guid gFb) lineaId = gFb;
+            }
+
+            Guid? jaulaDestinoId = null;
+            Guid? galpDestinoId = galponId.HasValue && galponId.Value != Guid.Empty ? galponId : galpOrigId;
+            var jaulaCodFinal = string.IsNullOrWhiteSpace(jaulaNumero) ? jaulaOrigCod : jaulaNumero.Trim();
+            if (!string.IsNullOrWhiteSpace(jaulaCodFinal))
+            {
+                await using var cmdJc = new NpgsqlCommand(
+                    "SELECT id, galpon_id FROM jaulas_corrales WHERE upper(codigo) = upper(@cod) LIMIT 1;", conn, tx);
+                cmdJc.Parameters.AddWithValue("cod", jaulaCodFinal);
+                await using var rJc = await cmdJc.ExecuteReaderAsync();
+                if (await rJc.ReadAsync())
+                {
+                    jaulaDestinoId = rJc.GetGuid(0);
+                    if (!galponId.HasValue && !rJc.IsDBNull(1)) galpDestinoId = rJc.GetGuid(1);
+                }
+            }
+
+            var estadoFinal = string.IsNullOrWhiteSpace(estadoFisiologico) ? "primeriza_reemplazo" : estadoFisiologico.Trim();
+            var fApart = fechaApartado?.Date ?? DateTime.Today;
+            Guid? cerdaId = null;
+
+            await using (var cmdFindCr = new NpgsqlCommand(
+                "SELECT id FROM cerdas_reproductoras WHERE lower(caravana) = lower(@car) LIMIT 1;", conn, tx))
+            {
+                cmdFindCr.Parameters.AddWithValue("car", crotal);
+                if (await cmdFindCr.ExecuteScalarAsync() is Guid gEx) cerdaId = gEx;
+            }
+
+            if (cerdaId.HasValue)
+            {
+                await using var cmdUpCr = new NpgsqlCommand(@"
+                    UPDATE cerdas_reproductoras
+                    SET rfid = COALESCE(@rfid, rfid),
+                        linea_genetica_id = COALESCE(@lin, linea_genetica_id),
+                        galpon_id = COALESCE(@galp, galpon_id),
+                        jaula_numero = COALESCE(@jaula, jaula_numero),
+                        fecha_nacimiento = @fnac,
+                        fecha_ingreso_hato = COALESCE(fecha_ingreso_hato, @fAp),
+                        paridad_acumulada = GREATEST(paridad_acumulada, @par),
+                        estado_fisiologico = @est,
+                        estatus_sanitario = @san,
+                        cerdo_individual_id = @cid,
+                        origen_apartado = 'apartada_padron',
+                        fecha_apartado = @fAp,
+                        activa = TRUE,
+                        updated_at = NOW()
+                    WHERE id = @id;", conn, tx);
+                cmdUpCr.Parameters.AddWithValue("id", cerdaId.Value);
+                cmdUpCr.Parameters.AddWithValue("rfid", DbOrNull(rfid));
+                cmdUpCr.Parameters.Add(new NpgsqlParameter("lin", NpgsqlDbType.Uuid) { Value = DbOrNull(lineaId) });
+                cmdUpCr.Parameters.Add(new NpgsqlParameter("galp", NpgsqlDbType.Uuid) { Value = DbOrNull(galpDestinoId) });
+                cmdUpCr.Parameters.AddWithValue("jaula", DbOrNull(jaulaCodFinal));
+                cmdUpCr.Parameters.AddWithValue("fnac", fechaNac.Date);
+                cmdUpCr.Parameters.AddWithValue("fAp", fApart);
+                cmdUpCr.Parameters.AddWithValue("par", Math.Max(0, paridad));
+                cmdUpCr.Parameters.AddWithValue("est", estadoFinal);
+                cmdUpCr.Parameters.AddWithValue("san", estatusSan);
+                cmdUpCr.Parameters.AddWithValue("cid", cerdoIndividualId);
+                await cmdUpCr.ExecuteNonQueryAsync();
+            }
+            else
+            {
+                await using var cmdInCr = new NpgsqlCommand(@"
+                    INSERT INTO cerdas_reproductoras (
+                        granja_id, caravana, rfid, linea_genetica_id, galpon_id, jaula_numero,
+                        fecha_nacimiento, fecha_ingreso_hato, paridad_acumulada,
+                        estado_fisiologico, estatus_sanitario, prolificidad_historica_media,
+                        cerdo_individual_id, origen_apartado, fecha_apartado, activa
+                    ) VALUES (
+                        @granja, @car, @rfid, @lin, @galp, @jaula,
+                        @fnac, @fAp, @par,
+                        @est, @san, 0.0,
+                        @cid, 'apartada_padron', @fAp, TRUE
+                    )
+                    RETURNING id;", conn, tx);
+                cmdInCr.Parameters.AddWithValue("granja", granjaId);
+                cmdInCr.Parameters.AddWithValue("car", crotal);
+                cmdInCr.Parameters.AddWithValue("rfid", DbOrNull(rfid));
+                cmdInCr.Parameters.Add(new NpgsqlParameter("lin", NpgsqlDbType.Uuid) { Value = DbOrNull(lineaId) });
+                cmdInCr.Parameters.Add(new NpgsqlParameter("galp", NpgsqlDbType.Uuid) { Value = DbOrNull(galpDestinoId) });
+                cmdInCr.Parameters.AddWithValue("jaula", DbOrNull(jaulaCodFinal));
+                cmdInCr.Parameters.AddWithValue("fnac", fechaNac.Date);
+                cmdInCr.Parameters.AddWithValue("fAp", fApart);
+                cmdInCr.Parameters.AddWithValue("par", Math.Max(0, paridad));
+                cmdInCr.Parameters.AddWithValue("est", estadoFinal);
+                cmdInCr.Parameters.AddWithValue("san", estatusSan);
+                cmdInCr.Parameters.AddWithValue("cid", cerdoIndividualId);
+                cerdaId = (Guid)(await cmdInCr.ExecuteScalarAsync())!;
+            }
+
+            var etapaNuevo = estadoFinal.Contains("primeriza", StringComparison.OrdinalIgnoreCase)
+                ? "Reemplazo / Reproductora"
+                : "Reproductora / Gestación";
+            var obsAdd = string.IsNullOrWhiteSpace(observaciones)
+                ? $"Apartada como reproductora ({fApart:dd/MM/yyyy})"
+                : observaciones.Trim();
+
+            await using (var cmdUpC = new NpgsqlCommand(@"
+                UPDATE cerdos_individuales
+                SET fin_productivo = 'reproduccion',
+                    cerda_reproductora_id = @crId,
+                    etapa_actual = @etapa,
+                    galpon_id = COALESCE(@galp, galpon_id),
+                    jaula_corral_id = COALESCE(@jaulaId, jaula_corral_id),
+                    observaciones = CASE
+                        WHEN COALESCE(observaciones, '') = '' THEN @obs
+                        WHEN observaciones ILIKE '%' || @obs || '%' THEN observaciones
+                        ELSE observaciones || ' | ' || @obs
+                    END,
+                    updated_at = NOW()
+                WHERE id = @cid;", conn, tx))
+            {
+                cmdUpC.Parameters.AddWithValue("crId", cerdaId.Value);
+                cmdUpC.Parameters.AddWithValue("etapa", etapaNuevo);
+                cmdUpC.Parameters.Add(new NpgsqlParameter("galp", NpgsqlDbType.Uuid) { Value = DbOrNull(galpDestinoId) });
+                cmdUpC.Parameters.Add(new NpgsqlParameter("jaulaId", NpgsqlDbType.Uuid) { Value = DbOrNull(jaulaDestinoId) });
+                cmdUpC.Parameters.AddWithValue("obs", obsAdd);
+                cmdUpC.Parameters.AddWithValue("cid", cerdoIndividualId);
+                await cmdUpC.ExecuteNonQueryAsync();
+            }
+
+            if (jaulaDestinoId.HasValue)
+            {
+                await using var cmdOcup = new NpgsqlCommand(@"
+                    UPDATE jaulas_corrales j
+                    SET ocupacion_actual = (
+                        SELECT COUNT(*) FROM cerdos_individuales c WHERE c.jaula_corral_id = j.id AND c.activo = TRUE
+                    );", conn, tx);
+                await cmdOcup.ExecuteNonQueryAsync();
+            }
+
+            await tx.CommitAsync();
+            InvalidarCachesOperativos();
+            var estadoLbl = estadoFinal.Replace("_", " ");
+            return (true, $"Cerda '{crotal}' apartada del Padrón y registrada como Reproductora ({estadoLbl}).");
+        }
+        catch (Exception ex)
+        {
+            await tx.RollbackAsync();
+            _logger.LogError(ex, "Error apartando cerda {CerdoId} como reproductora", cerdoIndividualId);
+            return (false, "No se pudo apartar la cerda como reproductora.");
+        }
+    }
 
     public async Task<(bool Ok, string Message)> GuardarVerracoSemenAsync(VerracoSemenInput input)
     {
@@ -3024,14 +3345,29 @@ public partial class AgroPigDataService
             // 2. Resolver o crear lote asociado si aplica
             Guid? loteId = input.LoteId.HasValue && input.LoteId != Guid.Empty ? input.LoteId : null;
             string? loteCodigo = string.IsNullOrWhiteSpace(input.LoteCodigo) ? null : input.LoteCodigo.Trim().ToUpperInvariant();
+            string finProdEfectivo = string.IsNullOrWhiteSpace(input.FinProductivo) ? "" : NormalizeFinProductivo(input.FinProductivo, calc.EtapaClasificada);
 
             if (!loteId.HasValue && !string.IsNullOrWhiteSpace(loteCodigo))
             {
-                await using var cmdL = new NpgsqlCommand("SELECT id FROM lotes_produccion WHERE upper(codigo_lote) = upper(@cod) LIMIT 1;", conn, tx);
+                await using var cmdL = new NpgsqlCommand("SELECT id, COALESCE(fin_productivo, 'engorde') FROM lotes_produccion WHERE upper(codigo_lote) = upper(@cod) LIMIT 1;", conn, tx);
                 cmdL.Parameters.AddWithValue("cod", loteCodigo);
-                var resL = await cmdL.ExecuteScalarAsync();
-                if (resL is Guid gL) loteId = gL;
+                await using var rL = await cmdL.ExecuteReaderAsync();
+                if (await rL.ReadAsync())
+                {
+                    loteId = rL.GetGuid(0);
+                    if (string.IsNullOrWhiteSpace(finProdEfectivo))
+                        finProdEfectivo = rL.GetString(1);
+                }
             }
+            else if (loteId.HasValue && string.IsNullOrWhiteSpace(finProdEfectivo))
+            {
+                await using var cmdLf = new NpgsqlCommand("SELECT COALESCE(fin_productivo, 'engorde') FROM lotes_produccion WHERE id = @lid LIMIT 1;", conn, tx);
+                cmdLf.Parameters.AddWithValue("lid", loteId.Value);
+                if (await cmdLf.ExecuteScalarAsync() is string lf)
+                    finProdEfectivo = lf;
+            }
+            if (string.IsNullOrWhiteSpace(finProdEfectivo))
+                finProdEfectivo = "engorde";
 
             if (!loteId.HasValue && input.CrearLoteNuevo && primerGalponId.HasValue)
             {
@@ -3056,7 +3392,7 @@ public partial class AgroPigDataService
                         peso_ingreso_total_kg, peso_actual_total_kg,
                         linea_genetica_id, procedencia_camada, presupuesto_asignado_usd,
                         gmd_actual_g_dia, fcr_actual, estado,
-                        origen_ingreso, proveedor_compra, costo_compra_usd
+                        origen_ingreso, proveedor_compra, costo_compra_usd, fin_productivo
                     ) VALUES (
                         @id, @granja, @galpon, @cod, @etapa, @fase,
                         @fIni, @fIni, @fFin, @fFin,
@@ -3064,7 +3400,7 @@ public partial class AgroPigDataService
                         @peso, @peso, ROUND(@cant * @peso, 2), ROUND(@cant * @peso, 2),
                         @linea, @proc, @ppto,
                         750.0, 2.50, 'activo',
-                        @origen, @prov, @costoTotal
+                        @origen, @prov, @costoTotal, @finProd
                     );", conn, tx);
                 cmdNewL.Parameters.AddWithValue("id", newLoteId);
                 cmdNewL.Parameters.AddWithValue("granja", granjaId);
@@ -3082,6 +3418,7 @@ public partial class AgroPigDataService
                 cmdNewL.Parameters.AddWithValue("origen", origenClean);
                 cmdNewL.Parameters.AddWithValue("prov", (object?)provClean ?? DBNull.Value);
                 cmdNewL.Parameters.AddWithValue("costoTotal", costoTotalUsd);
+                cmdNewL.Parameters.AddWithValue("finProd", finProdEfectivo);
                 await cmdNewL.ExecuteNonQueryAsync();
                 loteId = newLoteId;
             }
@@ -3123,12 +3460,14 @@ public partial class AgroPigDataService
                             jaula_corral_id, galpon_id, lote_id, linea_genetica, estatus_sanitario, observaciones,
                             origen_ingreso, proveedor_compra, costo_compra_usd, numero_factura_compra,
                             madre_crotal, padre_codigo, madre_raza, padre_raza, numero_camada, peso_nacimiento_kg, fecha_destete,
+                            fin_productivo,
                             activo, created_at, updated_at
                         ) VALUES (
                             @granja, @crotal, @rfid, @sexo, @fNac, @peso, @etapa,
                             @jaula, @galpon, @lote, @linea, 'Saludable', @obs,
                             @origen, @prov, @costoUnit, @fact,
                             @madreCrotal, @padreCodigo, @madreRaza, @padreRaza, @numCamada, @pesoNac, @fechaDest,
+                            @finProd,
                             TRUE, NOW(), NOW()
                         );", conn, tx);
                     cmdIns.Parameters.AddWithValue("granja", granjaId);
@@ -3154,6 +3493,7 @@ public partial class AgroPigDataService
                     cmdIns.Parameters.AddWithValue("numCamada", string.IsNullOrWhiteSpace(input.NumeroCamada) ? (object)DBNull.Value : input.NumeroCamada.Trim().ToUpperInvariant());
                     cmdIns.Parameters.Add(new NpgsqlParameter("pesoNac", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = input.PesoNacimientoKg.HasValue && input.PesoNacimientoKg > 0 ? (object)input.PesoNacimientoKg.Value : DBNull.Value });
                     cmdIns.Parameters.Add(new NpgsqlParameter("fechaDest", NpgsqlTypes.NpgsqlDbType.Date) { Value = input.FechaDestete.HasValue ? (object)input.FechaDestete.Value.Date : DBNull.Value });
+                    cmdIns.Parameters.AddWithValue("finProd", finProdEfectivo);
                     await cmdIns.ExecuteNonQueryAsync();
                 }
             }
@@ -3222,15 +3562,16 @@ public partial class AgroPigDataService
         decimal pesoProm;
         DateTime fechaIni;
         string lineaNom = "Topigs Norsvin 70";
+        string loteFinProd = "engorde";
 
         string sqlL = loteId.HasValue && loteId != Guid.Empty
             ? @"SELECT l.id, l.codigo_lote, l.cantidad_actual_cabezas, COALESCE(l.peso_promedio_actual_kg, 15.0),
-                       l.fecha_inicio, COALESCE(lg.nombre, 'Topigs Norsvin 70')
+                       l.fecha_inicio, COALESCE(lg.nombre, 'Topigs Norsvin 70'), COALESCE(l.fin_productivo, 'engorde')
                 FROM lotes_produccion l
                 LEFT JOIN lineas_geneticas lg ON lg.id = l.linea_genetica_id
                 WHERE l.id = @lid LIMIT 1;"
             : @"SELECT l.id, l.codigo_lote, l.cantidad_actual_cabezas, COALESCE(l.peso_promedio_actual_kg, 15.0),
-                       l.fecha_inicio, COALESCE(lg.nombre, 'Topigs Norsvin 70')
+                       l.fecha_inicio, COALESCE(lg.nombre, 'Topigs Norsvin 70'), COALESCE(l.fin_productivo, 'engorde')
                 FROM lotes_produccion l
                 LEFT JOIN lineas_geneticas lg ON lg.id = l.linea_genetica_id
                 WHERE upper(l.codigo_lote) = upper(@lcod) LIMIT 1;";
@@ -3247,6 +3588,7 @@ public partial class AgroPigDataService
             pesoProm = Math.Max(1m, rL.GetDecimal(3));
             fechaIni = rL.GetDateTime(4);
             lineaNom = rL.GetString(5);
+            loteFinProd = rL.GetString(6);
         }
 
         var distribucion = ParseDistribucionJaulas(distribucionJaulasJson);
@@ -3564,6 +3906,7 @@ public partial class AgroPigDataService
             MonedaCosto = monedaCosto,
             NumeroFacturaCompra = numeroFactura,
             RegistrarGastoFinanzas = registrarGasto,
+            FinProductivo = loteFinProd,
             Observaciones = distribucion.Count > 0
                 ? $"Poblado distribuido de lote {resolvedCodigo} en {distribucion.Count} jaula(s)"
                 : $"Poblado completo de lote {resolvedCodigo} en jaula {resolvedJaulaCod}"
@@ -4905,6 +5248,9 @@ public class CerdaReproductoraInput
     public string EstadoFisiologico { get; set; } = "vacia_espera_celo";
     public string? EstatusSanitario { get; set; }
     public decimal ProlificidadHistoricaMedia { get; set; }
+    public bool SincronizarPadronCerdos { get; set; } = true;
+    public string? OrigenApartado { get; set; }
+    public DateTime? FechaApartado { get; set; }
 }
 
 public class VerracoSemenInput
@@ -5213,6 +5559,7 @@ public class RegistroLoteCerdosJaulaInput
     public string? NumeroCamada { get; set; }
     public decimal? PesoNacimientoKg { get; set; }
     public DateTime? FechaDestete { get; set; }
+    public string? FinProductivo { get; set; }
 }
 
 public class SyncIngresoLoteJaulaDto

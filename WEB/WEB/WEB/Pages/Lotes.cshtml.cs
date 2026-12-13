@@ -50,7 +50,8 @@ public class LotesModel : PageModel
         [FromForm] Guid? jaulaDestinoId = null,
         [FromForm] string? prefijoCrotal = null,
         [FromForm] int? cantidadHembras = null,
-        [FromForm] int? cantidadMachos = null)
+        [FromForm] int? cantidadMachos = null,
+        [FromForm] string finProductivo = "engorde")
     {
         if (cantidad <= 0 || pesoEntrada <= 0)
         {
@@ -61,7 +62,7 @@ public class LotesModel : PageModel
         try
         {
             var codigo = await _dataService.CrearLoteProduccionAsync(
-                etapa, galponId, cantidad, pesoEntrada, fechaIngreso, lineaGeneticaId, procedencia, codigoLote);
+                etapa, galponId, cantidad, pesoEntrada, fechaIngreso, lineaGeneticaId, procedencia, codigoLote, finProductivo);
 
             var esCompra = string.Equals(origenIngreso, "compra_externa", StringComparison.OrdinalIgnoreCase);
             if (esCompra)
@@ -130,11 +131,12 @@ public class LotesModel : PageModel
         [FromForm] DateTime? fechaCierreEstimada,
         [FromForm] Guid? lineaGeneticaId,
         [FromForm] string procedencia,
-        [FromForm] string estado)
+        [FromForm] string estado,
+        [FromForm] string finProductivo = "engorde")
     {
         var (ok, msg) = await _dataService.ActualizarLoteProduccionAsync(
             loteId, codigoLote, etapa, galponId, cantidadActual, pesoPromedioKg,
-            fechaInicio, fechaCierreEstimada, lineaGeneticaId, procedencia, estado);
+            fechaInicio, fechaCierreEstimada, lineaGeneticaId, procedencia, estado, finProductivo);
         if (ok) MensajeExito = msg;
         else MensajeError = msg;
         return RedirectToPage();
