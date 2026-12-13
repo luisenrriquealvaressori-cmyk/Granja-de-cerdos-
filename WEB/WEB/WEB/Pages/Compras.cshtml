@@ -217,7 +217,7 @@
     {
         <!-- TAB 0: REGISTRO DIRECTO UNIFICADO DE COMPRA (CERDOS / ALIMENTO / PRODUCTOS Y FÁRMACOS) -->
         <div id="tab-panel-compra-directa" class="flex flex-col gap-4">
-            <form method="post" asp-page-handler="RegistrarCompraDirecta" onsubmit="return prepararEnvioCompraDirecta()" class="p-5 sm:p-6 rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-col gap-5 text-xs">
+            <form method="post" asp-page-handler="RegistrarCompraDirecta" enctype="multipart/form-data" onsubmit="return prepararEnvioCompraDirecta()" class="p-5 sm:p-6 rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-col gap-5 text-xs">
                 <input type="hidden" name="TipoCompra" id="cd-tipo-compra" value="producto" />
                 <input type="hidden" name="DistribucionEtapasJson" id="cd-etapas-json" />
 
@@ -348,6 +348,24 @@
                                     <option value="@cat.Codigo">[@cat.Codigo] @cat.Nombre</option>
                                 }
                             </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Estado Físico</label>
+                            <select name="EstadoFisico" id="cd-nuevo-estado" onchange="onCambioEstadoCdNuevo(this.value)" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white font-semibold">
+                                <option value="solido">Sólido (Kg, Lb, qq, Sacos...)</option>
+                                <option value="liquido">Líquido (ml, Litros, Galón, Frasco...)</option>
+                                <option value="unidad">Unidad / Pieza (Unidad, Caja, Kit...)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Presentación</label>
+                            <input type="text" name="Presentacion" id="cd-nuevo-presentacion" placeholder="Ej: Frasco de 100 ml / Saco 100 lb" class="w-full h-9 px-3 rounded-lg border border-outline-variant bg-white" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-on-surface mb-1">Logo / Imagen (opc.)</label>
+                            <div class="flex items-center gap-1.5">
+                                <input type="file" name="nuevoInsumoLogoArchivo" accept="image/*" class="w-full text-[11px] file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:bg-primary file:text-white file:font-bold" />
+                            </div>
                         </div>
                     </div>
 
@@ -612,7 +630,7 @@
                      data-precio="@prod.PrecioEfectivoConDescuentoUsd.ToString("0.00", inv)"
                      data-nombre="@prod.NombreProducto.ToLowerInvariant()"
                      data-prov-nom="@prod.ProveedorNombre.ToLowerInvariant()"
-                     data-search="@($"{prod.NombreProducto} {prod.CodigoProducto} {marcaEfectiva} {prod.ProveedorNombre} {prod.ProveedorTipoLabel} {prod.EtapaDestino} {prod.CalidadAlimento}".ToLowerInvariant())">
+                     data-search="@($"{prod.NombreProducto} {prod.CodigoProducto} {marcaEfectiva} {prod.ProveedorNombre} {prod.ProveedorTipoLabel} {prod.EtapaDestino} {prod.CalidadAlimento} {prod.EstadoFisicoLabel} {prod.Presentacion}".ToLowerInvariant())">
                     <div>
                         <!-- Header & Supplier Badge with Color, Rubro, Distributor Logo & Geo Pin -->
                         <div class="flex items-start justify-between gap-2">
@@ -680,9 +698,34 @@
                             }
                         </div>
 
-                        <!-- Product Title -->
-                        <h2 class="text-sm font-bold text-on-surface mt-2.5 leading-snug">@prod.NombreProducto</h2>
-                        <div class="text-xs text-on-surface-variant mt-0.5">Presentación: <strong>@prod.UnidadMedida</strong></div>
+                        <!-- Product Title, Logo, Estado Físico & Presentación -->
+                        <div class="flex items-start gap-3 mt-2.5">
+                            @if (!string.IsNullOrWhiteSpace(prod.LogoUrl))
+                            {
+                                <img src="@prod.LogoUrl" alt="@prod.NombreProducto" class="w-12 h-12 rounded-xl object-contain bg-white border border-outline-variant p-0.5 shrink-0 shadow-2xs" />
+                            }
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <h2 class="text-sm font-bold text-on-surface leading-snug">@prod.NombreProducto</h2>
+                                    @{
+                                        var badgeEstProd = prod.EstadoFisico == "liquido"
+                                            ? "bg-sky-50 text-sky-900 border-sky-200"
+                                            : (prod.EstadoFisico == "unidad" ? "bg-slate-100 text-slate-800 border-slate-200" : "bg-amber-50 text-amber-900 border-amber-200");
+                                    }
+                                    <span class="px-1.5 py-0.2 rounded border text-[10px] font-bold @badgeEstProd">@prod.EstadoFisicoLabel</span>
+                                </div>
+                                <div class="text-xs text-on-surface-variant mt-0.5">
+                                    @if (!string.IsNullOrWhiteSpace(prod.Presentacion))
+                                    {
+                                        <span>Presentación: <strong>@prod.Presentacion</strong> · <span class="text-outline">Medida: @prod.UnidadMedida</span></span>
+                                    }
+                                    else
+                                    {
+                                        <span>Presentación: <strong>@prod.UnidadMedida</strong></span>
+                                    }
+                                </div>
+                            </div>
+                        </div>
 
                         @if (verCostos)
                         {
@@ -739,6 +782,9 @@
                                         data-nombre="@prod.NombreProducto"
                                         data-marca="@prod.Marca"
                                         data-unidad="@prod.UnidadMedida"
+                                        data-estado="@prod.EstadoFisico"
+                                        data-pres="@prod.Presentacion"
+                                        data-logo="@prod.LogoUrl"
                                         data-pusd="@prod.PrecioUnitarioUsd.ToString("0.00", inv)"
                                         data-pnio="@prod.PrecioUnitarioNio.ToString("0.00", inv)"
                                         data-aplica="@(prod.AplicaDescuento ? "true" : "false")"
@@ -1470,18 +1516,46 @@
 
 <!-- Modal: Nuevo / Editar Producto al Catálogo con Reglas de Descuento -->
 <div id="modal-nuevo-producto" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
-    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-6 shadow-xl flex flex-col gap-4">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-xl flex flex-col gap-4">
         <div class="flex items-center justify-between border-b border-outline-variant pb-3">
             <h2 class="text-base font-bold font-headline text-on-surface flex items-center gap-2">
                 <span class="material-symbols-outlined text-primary">add_box</span>
-                <span id="modal-prod-titulo">Agregar Producto &amp; Regla de Descuento</span>
+                <span id="modal-prod-titulo">Agregar Producto / Insumo &amp; Descuento</span>
             </h2>
             <button type="button" onclick="cerrarModalNuevoProducto()" class="text-outline hover:text-on-surface">
                 <span class="material-symbols-outlined">close</span>
             </button>
         </div>
-        <form method="post" asp-page-handler="GuardarProducto" class="flex flex-col gap-3 text-xs">
+        <form method="post" asp-page-handler="GuardarProducto" enctype="multipart/form-data" class="flex flex-col gap-3 text-xs">
             <input type="hidden" name="Id" id="prod-id" />
+            <input type="hidden" name="eliminarLogo" id="prod-eliminar-logo" value="false" />
+
+            <!-- Logo / Foto del Producto / Insumo -->
+            <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-low/70 flex items-center gap-3">
+                <div class="w-14 h-14 rounded-xl border border-outline-variant bg-white flex items-center justify-center overflow-hidden shrink-0">
+                    <img id="prod-logo-preview" src="" alt="Logo producto" class="hidden w-full h-full object-contain p-1" />
+                    <span id="prod-logo-fallback" class="material-symbols-outlined text-outline text-[26px]">inventory_2</span>
+                </div>
+                <div class="flex-1 min-w-0 space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label class="font-bold text-on-surface">Logo o Foto del Insumo / Producto</label>
+                        <div class="flex items-center gap-1.5">
+                            <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-on-primary font-bold text-[11px] cursor-pointer hover:bg-primary/90">
+                                <span class="material-symbols-outlined text-[14px]">upload</span>
+                                <span>Subir imagen</span>
+                                <input type="file" name="logoArchivo" id="prod-logo-file" accept="image/*" class="hidden" onchange="previsualizarLogoArchivoProducto(this)" />
+                            </label>
+                            <button type="button" onclick="quitarLogoProducto()" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold hover:bg-surface-container">
+                                Quitar
+                            </button>
+                        </div>
+                    </div>
+                    <input type="text" name="LogoUrl" id="prod-logo-url" oninput="actualizarPreviewLogoProductoUrl()"
+                           placeholder="O pega URL directa del logo/foto (https://...)"
+                           class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white text-[11px]" />
+                </div>
+            </div>
+
             <div>
                 <label class="block font-bold text-on-surface mb-1">Proveedor Distribuidor *</label>
                 <select name="ProveedorId" id="prod-prov" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold">
@@ -1494,23 +1568,53 @@
             </div>
             <div>
                 <label class="block font-bold text-on-surface mb-1">Vincular con Insumo de Inventario / Farmacia (opcional)</label>
-                <select name="InsumoId" id="prod-insumo" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface">
-                    <option value="">-- Crear insumo automáticamente al recibir en Kardex --</option>
+                <select name="InsumoId" id="prod-insumo" onchange="onCambioInsumoProducto()" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface">
+                    <option value="">-- Nuevo insumo o sin vínculo previo --</option>
                     @foreach (var ins in Model.Data.InsumosDisponibles)
                     {
                         <option value="@ins.Id">[@ins.CategoriaCodigo] @ins.Nombre (@ins.UnidadMedida)</option>
                     }
                 </select>
             </div>
-            <div class="grid grid-cols-2 gap-3">
+
+            <!-- Crear también en el Inventario de la granja -->
+            <div id="prod-crear-inv-wrap" class="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2">
+                <label class="flex items-center gap-2 cursor-pointer font-bold text-emerald-950">
+                    <input type="checkbox" name="CrearEnInventario" id="prod-crear-inventario" value="true" checked class="w-4 h-4 rounded text-primary border-emerald-400" onchange="document.getElementById('prod-cat-inv-box').classList.toggle('hidden', !this.checked)" />
+                    <span>Crear también este insumo en el Inventario de la granja</span>
+                </label>
+                <div id="prod-cat-inv-box" class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center pt-1">
+                    <span class="text-[11px] text-emerald-900">Se guardará con su logo, estado físico y presentación en la categoría:</span>
+                    <select name="CategoriaInventario" id="prod-cat-inventario" class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-on-surface font-semibold">
+                        @foreach (var cat in Model.Data.CategoriasInsumo)
+                        {
+                            <option value="@cat.Codigo">[@cat.Codigo] @cat.Nombre</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Código / SKU</label>
                     <input type="text" name="CodigoProducto" id="prod-codigo" placeholder="ALIM-ENG-02" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-mono uppercase" />
                 </div>
                 <div>
-                    <label class="block font-bold text-on-surface mb-1">Unidad de Medida *</label>
-                    <input type="text" name="UnidadMedida" id="prod-unidad" value="qq (100 lbs)" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold" />
+                    <label class="block font-bold text-on-surface mb-1">Estado Físico *</label>
+                    <select name="EstadoFisico" id="prod-estado-fisico" onchange="actualizarMedidasProductoModal()" class="w-full px-2.5 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-bold">
+                        <option value="solido">Sólido (Kg, qq, Sacos...)</option>
+                        <option value="liquido">Líquido (ml, L, Galón, Frasco...)</option>
+                        <option value="unidad">Unidad / Pieza (Unidad, Caja...)</option>
+                    </select>
                 </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Unidad de Medida *</label>
+                    <select name="UnidadMedida" id="prod-unidad" required class="w-full px-2.5 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold"></select>
+                </div>
+            </div>
+            <div>
+                <label class="block font-bold text-on-surface mb-1">Presentación Comercial</label>
+                <input type="text" name="Presentacion" id="prod-presentacion" placeholder="Ej: Saco de 100 lbs / Frasco de 100 ml / Galón 3.785 L" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div class="sm:col-span-2">
@@ -2133,14 +2237,22 @@
             const diffHtml = idx === 0
                 ? '<span class="text-emerald-700 font-bold">Mejor precio</span>'
                 : `<span class="text-amber-800 font-semibold">+${sym}${diff.toFixed(2)} (+${diffPct.toFixed(1)}%)</span>`;
-            const metaAlim = [p.CalidadAlimento, p.EtapaDestino].filter(Boolean).join(' · ');
+            const metaAlim = [p.EstadoFisicoLabel, p.Presentacion, p.CalidadAlimento, p.EtapaDestino].filter(Boolean).join(' · ');
+            const logoProdHtml = p.LogoUrl
+                ? `<img src="${p.LogoUrl}" alt="" class="w-8 h-8 rounded-lg object-contain bg-white border border-outline-variant p-0.5 shrink-0" />`
+                : '';
 
             return `
                 <tr class="${idx === 0 ? 'bg-emerald-50/45' : 'hover:bg-surface-container-low/60'}">
                     <td class="p-3 whitespace-nowrap">${rankBadge}</td>
                     <td class="p-3">
-                        <div class="font-bold text-on-surface">${p.NombreProducto}</div>
-                        <div class="text-[10px] font-mono text-outline">${p.CodigoProducto}${metaAlim ? ' · ' + metaAlim : ''}</div>
+                        <div class="flex items-center gap-2">
+                            ${logoProdHtml}
+                            <div>
+                                <div class="font-bold text-on-surface">${p.NombreProducto}</div>
+                                <div class="text-[10px] font-mono text-outline">${p.CodigoProducto}${metaAlim ? ' · ' + metaAlim : ''}</div>
+                            </div>
+                        </div>
                     </td>
                     <td class="p-3 font-semibold text-on-surface">${mk}</td>
                     <td class="p-3">
@@ -2732,13 +2844,123 @@
     function cerrarModalNuevoProveedor() {
         document.getElementById('modal-nuevo-proveedor').style.display = 'none';
     }
+    const MEDIDAS_POR_ESTADO_COMP = {
+        solido: ['Kg', 'g', 'Lb', 'qq (100 lbs)', 'Sacos (40 kg)', 'Sacos (25 kg)', 'Sacos', 'Bultos (40 kg)', 'Tn', 'Bolsa', 'Pastillas'],
+        liquido: ['ml', 'cc', 'Litros', 'Galón (3.785 L)', 'Frasco 20 ml', 'Frasco 50 ml', 'Frasco 100 ml', 'Frasco 250 ml', 'Frasco 500 ml', 'Frasco 1 L', 'Bidón 5 L', 'Bidón 20 L', 'Dosis'],
+        unidad: ['Unidad', 'Caja', 'Paquete', 'Par', 'Rollo', 'Metro', 'Kit']
+    };
+
+    function actualizarMedidasProductoModal(valorActual) {
+        const estEl = document.getElementById('prod-estado-fisico');
+        const uniEl = document.getElementById('prod-unidad');
+        const presEl = document.getElementById('prod-presentacion');
+        if (!estEl || !uniEl) return;
+        const estado = estEl.value || 'solido';
+        const lista = [...(MEDIDAS_POR_ESTADO_COMP[estado] || MEDIDAS_POR_ESTADO_COMP.solido)];
+        if (valorActual && !lista.some(x => x.toLowerCase() === valorActual.toLowerCase())) {
+            lista.unshift(valorActual);
+        }
+        uniEl.innerHTML = lista.map(u => `<option value="${u}">${u}</option>`).join('');
+        if (valorActual) {
+            const match = lista.find(x => x.toLowerCase() === valorActual.toLowerCase());
+            if (match) uniEl.value = match;
+        } else if (estado === 'solido' && lista.includes('qq (100 lbs)')) {
+            uniEl.value = 'qq (100 lbs)';
+        }
+        if (presEl) {
+            presEl.placeholder = estado === 'liquido'
+                ? 'Ej: Frasco de 100 ml / Galón 3.785 L'
+                : (estado === 'unidad' ? 'Ej: Caja x 20 unidades / Kit completo' : 'Ej: Saco de 100 lbs / Bolsa 25 kg');
+        }
+    }
+
+    function mostrarPreviewLogoProducto(url) {
+        const img = document.getElementById('prod-logo-preview');
+        const fb = document.getElementById('prod-logo-fallback');
+        if (!img || !fb) return;
+        if (url && url.trim()) {
+            img.src = url.trim();
+            img.classList.remove('hidden');
+            fb.classList.add('hidden');
+        } else {
+            img.src = '';
+            img.classList.add('hidden');
+            fb.classList.remove('hidden');
+        }
+    }
+
+    function actualizarPreviewLogoProductoUrl() {
+        const elim = document.getElementById('prod-eliminar-logo');
+        if (elim) elim.value = 'false';
+        mostrarPreviewLogoProducto(document.getElementById('prod-logo-url')?.value || '');
+    }
+
+    function previsualizarLogoArchivoProducto(input) {
+        const file = input?.files?.[0];
+        if (!file) return;
+        if (file.size > 512 * 1024) {
+            window.showToast('La imagen del producto excede 512 KB.', 'error');
+            input.value = '';
+            return;
+        }
+        const elim = document.getElementById('prod-eliminar-logo');
+        if (elim) elim.value = 'false';
+        const reader = new FileReader();
+        reader.onload = ev => {
+            if (ev.target?.result) mostrarPreviewLogoProducto(ev.target.result);
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function quitarLogoProducto() {
+        const urlEl = document.getElementById('prod-logo-url');
+        const fileEl = document.getElementById('prod-logo-file');
+        const elim = document.getElementById('prod-eliminar-logo');
+        if (urlEl) urlEl.value = '';
+        if (fileEl) fileEl.value = '';
+        mostrarPreviewLogoProducto('');
+        if (elim) elim.value = 'true';
+    }
+
+    function onCambioInsumoProducto() {
+        const insEl = document.getElementById('prod-insumo');
+        const wrap = document.getElementById('prod-crear-inv-wrap');
+        if (!wrap || !insEl) return;
+        const tieneVinculo = !!(insEl.value && insEl.value.trim());
+        wrap.classList.toggle('hidden', tieneVinculo);
+    }
+
+    function onCambioEstadoCdNuevo(estado) {
+        const uniEl = document.getElementById('cd-unidad');
+        const presEl = document.getElementById('cd-nuevo-presentacion');
+        if (uniEl) {
+            uniEl.value = estado === 'liquido' ? 'ml' : (estado === 'unidad' ? 'Unidad' : 'Kg');
+        }
+        if (presEl) {
+            presEl.placeholder = estado === 'liquido'
+                ? 'Ej: Frasco de 100 ml / Galón 3.785 L'
+                : (estado === 'unidad' ? 'Ej: Caja x 20 unidades / Kit' : 'Ej: Saco de 100 lbs / Bolsa 25 kg');
+        }
+    }
+
     function abrirModalNuevoProducto() {
-        document.getElementById('modal-prod-titulo').textContent = 'Agregar Producto & Regla de Descuento';
+        document.getElementById('modal-prod-titulo').textContent = 'Agregar Producto / Insumo & Descuento';
         document.getElementById('prod-id').value = '';
+        document.getElementById('prod-eliminar-logo').value = 'false';
         document.getElementById('prod-prov').value = '';
         if (document.getElementById('prod-insumo')) document.getElementById('prod-insumo').value = '';
+        if (document.getElementById('prod-crear-inventario')) {
+            document.getElementById('prod-crear-inventario').checked = true;
+            document.getElementById('prod-cat-inv-box')?.classList.remove('hidden');
+        }
+        onCambioInsumoProducto();
         document.getElementById('prod-codigo').value = '';
-        document.getElementById('prod-unidad').value = 'qq (100 lbs)';
+        document.getElementById('prod-estado-fisico').value = 'solido';
+        actualizarMedidasProductoModal('qq (100 lbs)');
+        document.getElementById('prod-presentacion').value = '';
+        document.getElementById('prod-logo-url').value = '';
+        if (document.getElementById('prod-logo-file')) document.getElementById('prod-logo-file').value = '';
+        mostrarPreviewLogoProducto('');
         document.getElementById('prod-nombre').value = '';
         if (document.getElementById('prod-marca')) document.getElementById('prod-marca').value = '';
         document.getElementById('modal-precio-usd').value = '';
@@ -2758,10 +2980,21 @@
         const d = btn.dataset;
         document.getElementById('modal-prod-titulo').textContent = 'Editar Producto: ' + d.codigo;
         document.getElementById('prod-id').value = d.id || '';
+        document.getElementById('prod-eliminar-logo').value = 'false';
         document.getElementById('prod-prov').value = d.prov || '';
         if (document.getElementById('prod-insumo')) document.getElementById('prod-insumo').value = d.insumo || '';
+        if (document.getElementById('prod-crear-inventario')) {
+            document.getElementById('prod-crear-inventario').checked = !(d.insumo && d.insumo.trim());
+            document.getElementById('prod-cat-inv-box')?.classList.toggle('hidden', !document.getElementById('prod-crear-inventario').checked);
+        }
+        onCambioInsumoProducto();
         document.getElementById('prod-codigo').value = d.codigo || '';
-        document.getElementById('prod-unidad').value = d.unidad || 'qq (100 lbs)';
+        document.getElementById('prod-estado-fisico').value = d.estado || 'solido';
+        actualizarMedidasProductoModal(d.unidad || 'qq (100 lbs)');
+        document.getElementById('prod-presentacion').value = d.pres || '';
+        document.getElementById('prod-logo-url').value = d.logo || '';
+        if (document.getElementById('prod-logo-file')) document.getElementById('prod-logo-file').value = '';
+        mostrarPreviewLogoProducto(d.logo || '');
         document.getElementById('prod-nombre').value = d.nombre || '';
         if (document.getElementById('prod-marca')) document.getElementById('prod-marca').value = d.marca || '';
         document.getElementById('modal-precio-usd').value = d.pusd || '';

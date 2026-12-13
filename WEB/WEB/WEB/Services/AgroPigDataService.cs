@@ -3320,7 +3320,8 @@ public partial class AgroPigDataService
                    i.costo_unitario_promedio_usd, s.nombre as silo_nombre, i.estado_stock,
                    i.categoria_id, i.silo_deposito_id, COALESCE(i.descripcion, ''), c.codigo,
                    COALESCE(i.calidad_alimento, ''), COALESCE(i.etapa_destino, ''), COALESCE(i.fin_alimentacion, ''),
-                   i.dia_inicio_vida, i.dia_fin_vida, COALESCE(i.marca, ''), COALESCE(i.proveedor_nombre, '')
+                   i.dia_inicio_vida, i.dia_fin_vida, COALESCE(i.marca, ''), COALESCE(i.proveedor_nombre, ''),
+                   COALESCE(NULLIF(i.estado_fisico, ''), 'solido'), COALESCE(i.presentacion, ''), COALESCE(i.logo_url, '')
             FROM insumos_catalogo i
             JOIN categorias_insumos c ON i.categoria_id = c.id
             LEFT JOIN silos_depositos s ON i.silo_deposito_id = s.id
@@ -3352,7 +3353,10 @@ public partial class AgroPigDataService
                     DiaInicioVida = reader.IsDBNull(17) ? null : reader.GetInt32(17),
                     DiaFinVida = reader.IsDBNull(18) ? null : reader.GetInt32(18),
                     Marca = reader.GetString(19),
-                    ProveedorNombre = reader.GetString(20)
+                    ProveedorNombre = reader.GetString(20),
+                    EstadoFisico = reader.GetString(21),
+                    Presentacion = reader.GetString(22),
+                    LogoUrl = reader.GetString(23)
                 };
                 model.Insumos.Add(item);
             }
@@ -3409,7 +3413,7 @@ public partial class AgroPigDataService
     }
 
     // CRUD: Crear Insumo / Alimento en Catálogo
-    public async Task<bool> CrearInsumoAsync(string sku, string nombre, string categoriaNombre, string unidad, decimal stockMinimo, decimal costoUnitario, string? siloNombre, decimal stockInicial, string? descripcion, string? calidadAlimento = null, string? etapaDestino = null, string? finAlimentacion = null, int? diaInicioVida = null, int? diaFinVida = null, string? marca = null, string? proveedorNombre = null)
+    public async Task<bool> CrearInsumoAsync(string sku, string nombre, string categoriaNombre, string unidad, decimal stockMinimo, decimal costoUnitario, string? siloNombre, decimal stockInicial, string? descripcion, string? calidadAlimento = null, string? etapaDestino = null, string? finAlimentacion = null, int? diaInicioVida = null, int? diaFinVida = null, string? marca = null, string? proveedorNombre = null, string? estadoFisico = null, string? presentacion = null, string? logoUrl = null)
     {
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -3457,12 +3461,14 @@ public partial class AgroPigDataService
                 id, granja_id, categoria_id, codigo_sku, nombre, unidad_medida, 
                 stock_actual, stock_minimo_seguridad, costo_unitario_promedio_usd, 
                 silo_deposito_id, estado_stock, descripcion,
-                calidad_alimento, etapa_destino, fin_alimentacion, dia_inicio_vida, dia_fin_vida, marca, proveedor_nombre, activo
+                calidad_alimento, etapa_destino, fin_alimentacion, dia_inicio_vida, dia_fin_vida, marca, proveedor_nombre,
+                estado_fisico, presentacion, logo_url, activo
             ) VALUES (
                 @id, @granja, @cat, @sku, @nombre, @unidad, 
                 0, @stockMin, @costo, 
                 @silo, @estado, @desc,
-                @cal, @etapa, @fin, @dIni, @dFin, @marca, @prov, true
+                @cal, @etapa, @fin, @dIni, @dFin, @marca, @prov,
+                @estFis, @pres, @logoUrl, true
             );", conn))
         {
             cmd.Parameters.AddWithValue("id", insumoId);
@@ -3483,6 +3489,10 @@ public partial class AgroPigDataService
             cmd.Parameters.AddWithValue("dFin", diaFinVida.HasValue && diaFinVida.Value >= 0 ? (object)diaFinVida.Value : DBNull.Value);
             cmd.Parameters.AddWithValue("marca", (marca ?? "").Trim());
             cmd.Parameters.AddWithValue("prov", (proveedorNombre ?? "").Trim());
+            cmd.Parameters.AddWithValue("estFis", NormalizarEstadoFisico(estadoFisico, unidad));
+            cmd.Parameters.AddWithValue("pres", (presentacion ?? "").Trim());
+            var logoClean = SanitizarLogoInsumoUrl(logoUrl);
+            cmd.Parameters.AddWithValue("logoUrl", (object?)logoClean ?? DBNull.Value);
             await cmd.ExecuteNonQueryAsync();
         }
 
@@ -3506,7 +3516,7 @@ public partial class AgroPigDataService
     }
 
     // CRUD: Actualizar Insumo
-    public async Task<bool> ActualizarInsumoAsync(Guid id, string nombre, string categoriaNombre, string unidad, decimal stockMinimo, decimal costoUnitario, string? siloNombre, decimal stockActual, string? calidadAlimento = null, string? etapaDestino = null, string? finAlimentacion = null, int? diaInicioVida = null, int? diaFinVida = null, string? marca = null, string? proveedorNombre = null)
+    public async Task<bool> ActualizarInsumoAsync(Guid id, string nombre, string categoriaNombre, string unidad, decimal stockMinimo, decimal costoUnitario, string? siloNombre, decimal stockActual, string? calidadAlimento = null, string? etapaDestino = null, string? finAlimentacion = null, int? diaInicioVida = null, int? diaFinVida = null, string? marca = null, string? proveedorNombre = null, string? estadoFisico = null, string? presentacion = null, string? logoUrl = null, bool eliminarLogo = false)
     {
         await using var conn = CreateConnection();
         await conn.OpenAsync();
@@ -3538,7 +3548,10 @@ public partial class AgroPigDataService
                 dia_inicio_vida = CASE WHEN @hasDias THEN @dIni ELSE dia_inicio_vida END,
                 dia_fin_vida = CASE WHEN @hasDias THEN @dFin ELSE dia_fin_vida END,
                 marca = COALESCE(@marca, marca),
-                proveedor_nombre = COALESCE(@prov, proveedor_nombre)
+                proveedor_nombre = COALESCE(@prov, proveedor_nombre),
+                estado_fisico = COALESCE(@estFis, estado_fisico),
+                presentacion = COALESCE(@pres, presentacion),
+                logo_url = CASE WHEN @elimLogo THEN NULL WHEN @logoUrl IS NOT NULL THEN @logoUrl ELSE logo_url END
             WHERE id = @id;", conn))
         {
             bool hasDias = diaInicioVida.HasValue || diaFinVida.HasValue;
@@ -3558,6 +3571,11 @@ public partial class AgroPigDataService
             cmd.Parameters.AddWithValue("dFin", diaFinVida.HasValue && diaFinVida.Value >= 0 ? (object)diaFinVida.Value : DBNull.Value);
             cmd.Parameters.AddWithValue("marca", marca == null ? (object)DBNull.Value : marca.Trim());
             cmd.Parameters.AddWithValue("prov", proveedorNombre == null ? (object)DBNull.Value : proveedorNombre.Trim());
+            cmd.Parameters.AddWithValue("estFis", estadoFisico == null ? (object)DBNull.Value : NormalizarEstadoFisico(estadoFisico, unidad));
+            cmd.Parameters.AddWithValue("pres", presentacion == null ? (object)DBNull.Value : presentacion.Trim());
+            var logoUpdClean = SanitizarLogoInsumoUrl(logoUrl);
+            cmd.Parameters.AddWithValue("elimLogo", eliminarLogo);
+            cmd.Parameters.AddWithValue("logoUrl", (object?)logoUpdClean ?? DBNull.Value);
             await cmd.ExecuteNonQueryAsync();
         }
 
@@ -8507,9 +8525,13 @@ public partial class AgroPigDataService
                    COALESCE(NULLIF(p.color_hex, ''), '#15803d'),
                    COALESCE(p.marca_principal, ''),
                    COALESCE(cp.calidad_alimento, ''), COALESCE(cp.etapa_destino, ''),
-                   cp.dia_inicio_vida, cp.dia_fin_vida
+                   cp.dia_inicio_vida, cp.dia_fin_vida,
+                   COALESCE(NULLIF(cp.estado_fisico, ''), NULLIF(ic.estado_fisico, ''), 'solido'),
+                   COALESCE(NULLIF(cp.presentacion, ''), COALESCE(ic.presentacion, '')),
+                   COALESCE(NULLIF(cp.logo_url, ''), COALESCE(ic.logo_url, ''))
             FROM catalogo_proveedores_productos cp
             JOIN proveedores p ON p.id = cp.proveedor_id
+            LEFT JOIN insumos_catalogo ic ON ic.id = cp.insumo_id
             WHERE cp.activo = true AND p.activo = true
             ORDER BY p.nombre_comercial, cp.nombre_producto;";
 
@@ -8548,7 +8570,10 @@ public partial class AgroPigDataService
                     CalidadAlimento = r.GetString(25),
                     EtapaDestino = r.GetString(26),
                     DiaInicioVida = r.IsDBNull(27) ? null : r.GetInt32(27),
-                    DiaFinVida = r.IsDBNull(28) ? null : r.GetInt32(28)
+                    DiaFinVida = r.IsDBNull(28) ? null : r.GetInt32(28),
+                    EstadoFisico = r.GetString(29),
+                    Presentacion = r.GetString(30),
+                    LogoUrl = r.GetString(31)
                 });
             }
         }
@@ -8937,6 +8962,87 @@ public partial class AgroPigDataService
             ? "PROD-" + Guid.NewGuid().ToString().Substring(0, 6).ToUpper()
             : input.CodigoProducto.Trim().ToUpperInvariant();
         string? marcaClean = string.IsNullOrWhiteSpace(input.Marca) ? null : input.Marca.Trim();
+        string umClean = string.IsNullOrWhiteSpace(input.UnidadMedida) ? "qq (100 lbs)" : input.UnidadMedida.Trim();
+        string estadoFisico = NormalizarEstadoFisico(input.EstadoFisico, umClean);
+        string presentacion = (input.Presentacion ?? "").Trim();
+        string? logoClean = input.EliminarLogo ? null : SanitizarLogoInsumoUrl(input.LogoUrl);
+
+        Guid? insumoIdEfectivo = input.InsumoId.HasValue && input.InsumoId != Guid.Empty ? input.InsumoId.Value : null;
+        bool creadoEnInventario = false;
+
+        if (!insumoIdEfectivo.HasValue && input.CrearEnInventario)
+        {
+            var granjaId = Guid.Parse("a0000000-0000-0000-0000-000000000001");
+            string provNombre = "";
+            await using (var cmdPrv = new NpgsqlCommand("SELECT COALESCE(nombre_comercial, '') FROM proveedores WHERE id = @pid LIMIT 1;", conn))
+            {
+                cmdPrv.Parameters.AddWithValue("pid", input.ProveedorId);
+                provNombre = (await cmdPrv.ExecuteScalarAsync())?.ToString() ?? "";
+            }
+
+            string skuInv = codigo;
+            await using (var cmdFind = new NpgsqlCommand("SELECT id FROM insumos_catalogo WHERE upper(codigo_sku) = upper(@sku) LIMIT 1;", conn))
+            {
+                cmdFind.Parameters.AddWithValue("sku", skuInv);
+                var exInv = await cmdFind.ExecuteScalarAsync();
+                if (exInv != null && exInv != DBNull.Value)
+                    insumoIdEfectivo = (Guid)exInv;
+            }
+
+            if (!insumoIdEfectivo.HasValue)
+            {
+                Guid catId;
+                string catBusq = string.IsNullOrWhiteSpace(input.CategoriaInventario)
+                    ? (estadoFisico == "liquido" ? "MED" : "ALIM")
+                    : input.CategoriaInventario.Trim();
+                await using (var cmdCat = new NpgsqlCommand("SELECT id FROM categorias_insumos WHERE upper(codigo) = upper(@cat) OR nombre ILIKE @catLike ORDER BY codigo LIMIT 1;", conn))
+                {
+                    cmdCat.Parameters.AddWithValue("cat", catBusq);
+                    cmdCat.Parameters.AddWithValue("catLike", $"%{catBusq}%");
+                    var rCat = await cmdCat.ExecuteScalarAsync();
+                    if (rCat != null && rCat != DBNull.Value)
+                    {
+                        catId = (Guid)rCat;
+                    }
+                    else
+                    {
+                        await using var cmdCatFb = new NpgsqlCommand("SELECT id FROM categorias_insumos ORDER BY codigo LIMIT 1;", conn);
+                        catId = (Guid)(await cmdCatFb.ExecuteScalarAsync())!;
+                    }
+                }
+
+                insumoIdEfectivo = Guid.NewGuid();
+                await using (var cmdInsInv = new NpgsqlCommand(@"
+                    INSERT INTO insumos_catalogo (
+                        id, granja_id, categoria_id, codigo_sku, nombre, unidad_medida,
+                        stock_actual, stock_minimo_seguridad, costo_unitario_promedio_usd,
+                        estado_stock, descripcion, marca, proveedor_nombre,
+                        estado_fisico, presentacion, logo_url, activo
+                    ) VALUES (
+                        @id, @granja, @cat, @sku, @nom, @um,
+                        0, 5, @costo,
+                        'reabastecer_urgente', @desc, @marca, @provNom,
+                        @estFis, @pres, @logo, TRUE
+                    );", conn))
+                {
+                    cmdInsInv.Parameters.AddWithValue("id", insumoIdEfectivo.Value);
+                    cmdInsInv.Parameters.AddWithValue("granja", granjaId);
+                    cmdInsInv.Parameters.AddWithValue("cat", catId);
+                    cmdInsInv.Parameters.AddWithValue("sku", skuInv);
+                    cmdInsInv.Parameters.AddWithValue("nom", input.NombreProducto.Trim());
+                    cmdInsInv.Parameters.AddWithValue("um", umClean);
+                    cmdInsInv.Parameters.AddWithValue("costo", pUsd);
+                    cmdInsInv.Parameters.AddWithValue("desc", string.IsNullOrWhiteSpace(presentacion) ? $"Creado desde Compras ({provNombre})" : $"{presentacion} · {provNombre}");
+                    cmdInsInv.Parameters.AddWithValue("marca", marcaClean ?? "");
+                    cmdInsInv.Parameters.AddWithValue("provNom", provNombre);
+                    cmdInsInv.Parameters.AddWithValue("estFis", estadoFisico);
+                    cmdInsInv.Parameters.AddWithValue("pres", presentacion);
+                    cmdInsInv.Parameters.AddWithValue("logo", (object?)logoClean ?? DBNull.Value);
+                    await cmdInsInv.ExecuteNonQueryAsync();
+                }
+                creadoEnInventario = true;
+            }
+        }
 
         if (input.Id.HasValue && input.Id.Value != Guid.Empty)
         {
@@ -8948,6 +9054,9 @@ public partial class AgroPigDataService
                     nombre_producto = @nom,
                     marca = @marca,
                     unidad_medida = @um,
+                    estado_fisico = @estFis,
+                    presentacion = @pres,
+                    logo_url = CASE WHEN @elimLogo THEN NULL WHEN @logo IS NOT NULL THEN @logo ELSE logo_url END,
                     precio_unitario_usd = @pusd,
                     precio_unitario_nio = @pnio,
                     aplica_descuento = @apDesc,
@@ -8962,11 +9071,15 @@ public partial class AgroPigDataService
             await using var cmdUp = new NpgsqlCommand(sqlUp, conn);
             cmdUp.Parameters.AddWithValue("id", input.Id.Value);
             cmdUp.Parameters.AddWithValue("prov", input.ProveedorId);
-            cmdUp.Parameters.Add(new NpgsqlParameter("insId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = input.InsumoId.HasValue && input.InsumoId != Guid.Empty ? (object)input.InsumoId.Value : DBNull.Value });
+            cmdUp.Parameters.Add(new NpgsqlParameter("insId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = insumoIdEfectivo.HasValue ? (object)insumoIdEfectivo.Value : DBNull.Value });
             cmdUp.Parameters.AddWithValue("cod", codigo);
             cmdUp.Parameters.AddWithValue("nom", input.NombreProducto.Trim());
             cmdUp.Parameters.AddWithValue("marca", (object?)marcaClean ?? DBNull.Value);
-            cmdUp.Parameters.AddWithValue("um", string.IsNullOrWhiteSpace(input.UnidadMedida) ? "qq (100 lbs)" : input.UnidadMedida.Trim());
+            cmdUp.Parameters.AddWithValue("um", umClean);
+            cmdUp.Parameters.AddWithValue("estFis", estadoFisico);
+            cmdUp.Parameters.AddWithValue("pres", presentacion);
+            cmdUp.Parameters.AddWithValue("elimLogo", input.EliminarLogo);
+            cmdUp.Parameters.AddWithValue("logo", (object?)logoClean ?? DBNull.Value);
             cmdUp.Parameters.AddWithValue("pusd", pUsd);
             cmdUp.Parameters.AddWithValue("pnio", pNio);
             cmdUp.Parameters.AddWithValue("apDesc", input.AplicaDescuento);
@@ -8978,18 +9091,36 @@ public partial class AgroPigDataService
             cmdUp.Parameters.AddWithValue("notas", string.IsNullOrWhiteSpace(input.NotasPromocion) ? (object)DBNull.Value : input.NotasPromocion.Trim());
 
             var okUp = await cmdUp.ExecuteNonQueryAsync() > 0;
+            if (okUp && insumoIdEfectivo.HasValue && !creadoEnInventario)
+            {
+                await using var cmdSyncInv = new NpgsqlCommand(@"
+                    UPDATE insumos_catalogo
+                    SET estado_fisico = @estFis,
+                        presentacion = CASE WHEN @pres <> '' THEN @pres ELSE presentacion END,
+                        logo_url = CASE WHEN @elimLogo THEN NULL WHEN @logo IS NOT NULL THEN @logo ELSE logo_url END
+                    WHERE id = @insId;", conn);
+                cmdSyncInv.Parameters.AddWithValue("estFis", estadoFisico);
+                cmdSyncInv.Parameters.AddWithValue("pres", presentacion);
+                cmdSyncInv.Parameters.AddWithValue("elimLogo", input.EliminarLogo);
+                cmdSyncInv.Parameters.AddWithValue("logo", (object?)logoClean ?? DBNull.Value);
+                cmdSyncInv.Parameters.AddWithValue("insId", insumoIdEfectivo.Value);
+                await cmdSyncInv.ExecuteNonQueryAsync();
+            }
             if (okUp) InvalidarCachesOperativos();
-            return (okUp, okUp ? $"Producto '{input.NombreProducto}' actualizado en el catálogo." : "Producto no encontrado.");
+            var extraMsgUp = creadoEnInventario ? " y creado en el Inventario" : "";
+            return (okUp, okUp ? $"Producto '{input.NombreProducto}' actualizado en el catálogo{extraMsgUp}." : "Producto no encontrado.");
         }
 
         string sql = @"
             INSERT INTO catalogo_proveedores_productos (
                 proveedor_id, insumo_id, codigo_producto, nombre_producto, marca, unidad_medida,
+                estado_fisico, presentacion, logo_url,
                 precio_unitario_usd, precio_unitario_nio, aplica_descuento, unidades_minimas_descuento,
                 tipo_descuento, descuento_porcentaje, descuento_monetario_usd, descuento_monetario_nio,
                 notas_promocion, activo
             ) VALUES (
                 @prov, @insId, @cod, @nom, @marca, @um,
+                @estFis, @pres, @logo,
                 @pusd, @pnio, @apDesc, @minUds,
                 @tipoDesc, @pctDesc, @monUsd, @monNio,
                 @notas, true
@@ -8997,11 +9128,14 @@ public partial class AgroPigDataService
 
         await using var cmd = new NpgsqlCommand(sql, conn);
         cmd.Parameters.AddWithValue("prov", input.ProveedorId);
-        cmd.Parameters.Add(new NpgsqlParameter("insId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = input.InsumoId.HasValue && input.InsumoId != Guid.Empty ? (object)input.InsumoId.Value : DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter("insId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = insumoIdEfectivo.HasValue ? (object)insumoIdEfectivo.Value : DBNull.Value });
         cmd.Parameters.AddWithValue("cod", codigo);
         cmd.Parameters.AddWithValue("nom", input.NombreProducto.Trim());
         cmd.Parameters.AddWithValue("marca", (object?)marcaClean ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("um", string.IsNullOrWhiteSpace(input.UnidadMedida) ? "qq (100 lbs)" : input.UnidadMedida.Trim());
+        cmd.Parameters.AddWithValue("um", umClean);
+        cmd.Parameters.AddWithValue("estFis", estadoFisico);
+        cmd.Parameters.AddWithValue("pres", presentacion);
+        cmd.Parameters.AddWithValue("logo", (object?)logoClean ?? DBNull.Value);
         cmd.Parameters.AddWithValue("pusd", pUsd);
         cmd.Parameters.AddWithValue("pnio", pNio);
         cmd.Parameters.AddWithValue("apDesc", input.AplicaDescuento);
@@ -9014,7 +9148,8 @@ public partial class AgroPigDataService
 
         var ok = await cmd.ExecuteNonQueryAsync() > 0;
         if (ok) InvalidarCachesOperativos();
-        return (ok, ok ? $"Producto '{input.NombreProducto}' agregado al catálogo con éxito." : "Error al registrar el producto.");
+        var extraMsgIns = creadoEnInventario ? " y creado en el Inventario" : "";
+        return (ok, ok ? $"Producto '{input.NombreProducto}' agregado al catálogo{extraMsgIns} con éxito." : "Error al registrar el producto.");
     }
 
     public async Task<(bool Exito, string Mensaje, Guid? OrdenId)> CrearOrdenCompraAsync(CrearOrdenCompraInput input)
@@ -9808,11 +9943,13 @@ public partial class AgroPigDataService
                     INSERT INTO insumos_catalogo (
                         id, granja_id, categoria_id, codigo_sku, nombre, unidad_medida,
                         stock_actual, stock_minimo_seguridad, costo_unitario_promedio_usd,
-                        silo_deposito_id, estado_stock, descripcion, activo
+                        silo_deposito_id, estado_stock, descripcion,
+                        estado_fisico, presentacion, logo_url, activo
                     ) VALUES (
                         @id, @granja, @cat, @sku, @nom, @um,
                         0, @minStock, @costo,
-                        @silo, 'optimo', @desc, TRUE
+                        @silo, 'optimo', @desc,
+                        @estFis, @pres, @logo, TRUE
                     );", conn, tx);
                 cmdNewIns.Parameters.AddWithValue("id", insumoId);
                 cmdNewIns.Parameters.AddWithValue("granja", granjaId);
@@ -9824,6 +9961,9 @@ public partial class AgroPigDataService
                 cmdNewIns.Parameters.AddWithValue("costo", unitPUsd);
                 cmdNewIns.Parameters.Add(new NpgsqlParameter("silo", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)siloDestinoId ?? DBNull.Value });
                 cmdNewIns.Parameters.AddWithValue("desc", string.IsNullOrWhiteSpace(input.Observaciones) ? $"Creado en compra {numOrden}" : input.Observaciones.Trim());
+                cmdNewIns.Parameters.AddWithValue("estFis", NormalizarEstadoFisico(input.EstadoFisico, insumoUnidad));
+                cmdNewIns.Parameters.AddWithValue("pres", (input.Presentacion ?? "").Trim());
+                cmdNewIns.Parameters.AddWithValue("logo", (object?)SanitizarLogoInsumoUrl(input.LogoUrl) ?? DBNull.Value);
                 await cmdNewIns.ExecuteNonQueryAsync();
             }
 
@@ -10518,6 +10658,15 @@ public class InsumoDbItem
     public int? DiaFinVida { get; set; }
     public string Marca { get; set; } = "";
     public string ProveedorNombre { get; set; } = "";
+    public string EstadoFisico { get; set; } = "solido";
+    public string Presentacion { get; set; } = "";
+    public string LogoUrl { get; set; } = "";
+    public string EstadoFisicoLabel => EstadoFisico switch
+    {
+        "liquido" => "Líquido",
+        "unidad" => "Unidad / Pieza",
+        _ => "Sólido"
+    };
     public decimal ValorTotal => Math.Round(StockActual * CostoUnitario, 2);
     public bool EsCritico => StockActual <= StockMinimo || Estado == "reabastecer_urgente";
 }
@@ -11733,6 +11882,15 @@ public class ProductoCatalogoCompraItem
     public int? DiaInicioVida { get; set; }
     public int? DiaFinVida { get; set; }
     public string UnidadMedida { get; set; } = "qq (100 lbs)";
+    public string EstadoFisico { get; set; } = "solido";
+    public string Presentacion { get; set; } = "";
+    public string LogoUrl { get; set; } = "";
+    public string EstadoFisicoLabel => EstadoFisico switch
+    {
+        "liquido" => "Líquido",
+        "unidad" => "Unidad / Pieza",
+        _ => "Sólido"
+    };
     public decimal PrecioUnitarioUsd { get; set; }
     public decimal PrecioUnitarioNio { get; set; }
     public bool AplicaDescuento { get; set; }
@@ -11897,6 +12055,12 @@ public class GuardarProductoCatalogoInput
     public string NombreProducto { get; set; } = "";
     public string? Marca { get; set; }
     public string UnidadMedida { get; set; } = "qq (100 lbs)";
+    public string? EstadoFisico { get; set; }
+    public string? Presentacion { get; set; }
+    public string? LogoUrl { get; set; }
+    public bool EliminarLogo { get; set; } = false;
+    public bool CrearEnInventario { get; set; } = false;
+    public string? CategoriaInventario { get; set; }
     public decimal PrecioUnitarioUsd { get; set; }
     public decimal PrecioUnitarioNio { get; set; }
     public bool AplicaDescuento { get; set; }
@@ -11926,6 +12090,9 @@ public class RegistrarCompraDirectaInput
     public string? NuevoInsumoSku { get; set; }
     public string? NuevoInsumoCategoriaCodigo { get; set; }
     public string? UnidadMedida { get; set; }
+    public string? EstadoFisico { get; set; }
+    public string? Presentacion { get; set; }
+    public string? LogoUrl { get; set; }
     public decimal Cantidad { get; set; }
     public decimal CostoUnitario { get; set; }
     public Guid? SiloDestinoId { get; set; }

@@ -153,13 +153,46 @@ public class ComprasModel : PageModel
         return RedirectToPage(new { tab = "proveedores" });
     }
 
+    private static async Task<(bool Ok, string? DataUri, string? Error)> ProcesarLogoArchivoAsync(IFormFile? logoArchivo, string etiqueta)
+    {
+        if (logoArchivo is not { Length: > 0 }) return (true, null, null);
+        var tiposPermitidos = new[] { "image/png", "image/jpeg", "image/jpg", "image/webp", "image/svg+xml", "image/gif" };
+        var mime = (logoArchivo.ContentType ?? "").Trim().ToLowerInvariant();
+        if (!tiposPermitidos.Contains(mime))
+            return (false, null, $"El logo {etiqueta} debe ser una imagen PNG, JPG, WebP, SVG o GIF.");
+        if (logoArchivo.Length > 512 * 1024)
+            return (false, null, $"El archivo de logo {etiqueta} excede el límite de 512 KB. Usa una imagen más ligera.");
+        using var ms = new MemoryStream();
+        await logoArchivo.CopyToAsync(ms);
+        return (true, $"data:{mime};base64,{Convert.ToBase64String(ms.ToArray())}", null);
+    }
+
     [RequierePolitica(Policies.InventarioGestionar)]
-    public async Task<IActionResult> OnPostGuardarProductoAsync([FromForm] GuardarProductoCatalogoInput input)
+    public async Task<IActionResult> OnPostGuardarProductoAsync(
+        [FromForm] GuardarProductoCatalogoInput input,
+        [FromForm] IFormFile? logoArchivo = null,
+        [FromForm] bool eliminarLogo = false)
     {
         if (input.ProveedorId == Guid.Empty || string.IsNullOrWhiteSpace(input.NombreProducto))
         {
             MensajeError = "El proveedor y nombre de producto son obligatorios.";
             return RedirectToPage(new { tab = "catalogo" });
+        }
+
+        if (eliminarLogo)
+        {
+            input.EliminarLogo = true;
+            input.LogoUrl = null;
+        }
+        else if (logoArchivo is { Length: > 0 })
+        {
+            var (okLogo, dataUri, errLogo) = await ProcesarLogoArchivoAsync(logoArchivo, "del producto");
+            if (!okLogo)
+            {
+                MensajeError = errLogo;
+                return RedirectToPage(new { tab = "catalogo" });
+            }
+            input.LogoUrl = dataUri;
         }
 
         try
@@ -180,12 +213,25 @@ public class ComprasModel : PageModel
     }
 
     [RequierePolitica(Policies.InventarioGestionar)]
-    public async Task<IActionResult> OnPostRegistrarCompraDirectaAsync([FromForm] RegistrarCompraDirectaInput input)
+    public async Task<IActionResult> OnPostRegistrarCompraDirectaAsync(
+        [FromForm] RegistrarCompraDirectaInput input,
+        [FromForm] IFormFile? nuevoInsumoLogoArchivo = null)
     {
         if (input == null)
         {
             MensajeError = "Datos de compra inválidos.";
             return RedirectToPage(new { tab = "compra-directa" });
+        }
+
+        if (input.CrearNuevoInsumo && nuevoInsumoLogoArchivo is { Length: > 0 })
+        {
+            var (okLogo, dataUri, errLogo) = await ProcesarLogoArchivoAsync(nuevoInsumoLogoArchivo, "del insumo");
+            if (!okLogo)
+            {
+                MensajeError = errLogo;
+                return RedirectToPage(new { tab = "compra-directa" });
+            }
+            input.LogoUrl = dataUri;
         }
 
         try

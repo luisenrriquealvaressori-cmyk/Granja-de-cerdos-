@@ -31,6 +31,20 @@ public class InventarioModel : PageModel
         Catalogos = await _dataService.GetCatalogosFormularioWebAsync();
     }
 
+    private static async Task<(bool Ok, string? DataUri, string? Error)> ProcesarLogoArchivoAsync(IFormFile? logoArchivo)
+    {
+        if (logoArchivo is not { Length: > 0 }) return (true, null, null);
+        var tiposPermitidos = new[] { "image/png", "image/jpeg", "image/jpg", "image/webp", "image/svg+xml", "image/gif" };
+        var mime = (logoArchivo.ContentType ?? "").Trim().ToLowerInvariant();
+        if (!tiposPermitidos.Contains(mime))
+            return (false, null, "El logo del insumo debe ser una imagen PNG, JPG, WebP, SVG o GIF.");
+        if (logoArchivo.Length > 512 * 1024)
+            return (false, null, "El archivo de logo excede el límite de 512 KB. Usa una imagen más ligera.");
+        using var ms = new MemoryStream();
+        await logoArchivo.CopyToAsync(ms);
+        return (true, $"data:{mime};base64,{Convert.ToBase64String(ms.ToArray())}", null);
+    }
+
     // CRUD: Crear nuevo insumo o alimento
     [RequierePolitica(Policies.InventarioGestionar)]
     public async Task<IActionResult> OnPostCrearInsumoAsync(
@@ -49,7 +63,11 @@ public class InventarioModel : PageModel
         [FromForm] int? diaInicioVida = null,
         [FromForm] int? diaFinVida = null,
         [FromForm] string? marca = null,
-        [FromForm] string? proveedorNombre = null)
+        [FromForm] string? proveedorNombre = null,
+        [FromForm] string? estadoFisico = null,
+        [FromForm] string? presentacion = null,
+        [FromForm] string? logoUrl = null,
+        [FromForm] IFormFile? logoArchivo = null)
     {
         if (string.IsNullOrWhiteSpace(sku) || string.IsNullOrWhiteSpace(nombre))
         {
@@ -63,9 +81,18 @@ public class InventarioModel : PageModel
             return RedirectToPage();
         }
 
+        var (okLogo, dataUri, errLogo) = await ProcesarLogoArchivoAsync(logoArchivo);
+        if (!okLogo)
+        {
+            MensajeError = errLogo;
+            return RedirectToPage();
+        }
+        var logoFinal = dataUri ?? logoUrl;
+
         var success = await _dataService.CrearInsumoAsync(
             sku, nombre, categoria, unidad, stockMinimo, costoUnitario, silo, stockInicial, descripcion,
-            calidadAlimento, etapaDestino, finAlimentacion, diaInicioVida, diaFinVida, marca, proveedorNombre);
+            calidadAlimento, etapaDestino, finAlimentacion, diaInicioVida, diaFinVida, marca, proveedorNombre,
+            estadoFisico, presentacion, logoFinal);
 
         if (success)
         {
@@ -96,7 +123,12 @@ public class InventarioModel : PageModel
         [FromForm] int? diaInicioVida = null,
         [FromForm] int? diaFinVida = null,
         [FromForm] string? marca = null,
-        [FromForm] string? proveedorNombre = null)
+        [FromForm] string? proveedorNombre = null,
+        [FromForm] string? estadoFisico = null,
+        [FromForm] string? presentacion = null,
+        [FromForm] string? logoUrl = null,
+        [FromForm] IFormFile? logoArchivo = null,
+        [FromForm] bool eliminarLogo = false)
     {
         if (id == Guid.Empty || string.IsNullOrWhiteSpace(nombre))
         {
@@ -104,9 +136,22 @@ public class InventarioModel : PageModel
             return RedirectToPage();
         }
 
+        string? logoFinal = null;
+        if (!eliminarLogo)
+        {
+            var (okLogo, dataUri, errLogo) = await ProcesarLogoArchivoAsync(logoArchivo);
+            if (!okLogo)
+            {
+                MensajeError = errLogo;
+                return RedirectToPage();
+            }
+            logoFinal = dataUri ?? (string.IsNullOrWhiteSpace(logoUrl) ? null : logoUrl);
+        }
+
         var success = await _dataService.ActualizarInsumoAsync(
             id, nombre, categoria, unidad, stockMinimo, costoUnitario, silo, stockActual,
-            calidadAlimento, etapaDestino, finAlimentacion, diaInicioVida, diaFinVida, marca, proveedorNombre);
+            calidadAlimento, etapaDestino, finAlimentacion, diaInicioVida, diaFinVida, marca, proveedorNombre,
+            estadoFisico, presentacion, logoFinal, eliminarLogo);
 
         if (success)
         {

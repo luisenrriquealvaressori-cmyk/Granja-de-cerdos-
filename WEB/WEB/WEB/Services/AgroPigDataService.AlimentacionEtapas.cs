@@ -22,7 +22,15 @@ public partial class AgroPigDataService
             "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS dia_fin_vida INT NULL;",
             "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS tipo_proveedor VARCHAR(40) NOT NULL DEFAULT 'alimento';",
             "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS color_hex VARCHAR(16) NOT NULL DEFAULT '#15803d';",
-            "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS marca_principal VARCHAR(100) NOT NULL DEFAULT '';"
+            "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS marca_principal VARCHAR(100) NOT NULL DEFAULT '';",
+            "ALTER TABLE insumos_catalogo ADD COLUMN IF NOT EXISTS estado_fisico VARCHAR(20) NOT NULL DEFAULT 'solido';",
+            "ALTER TABLE insumos_catalogo ADD COLUMN IF NOT EXISTS presentacion VARCHAR(120) NOT NULL DEFAULT '';",
+            "ALTER TABLE insumos_catalogo ADD COLUMN IF NOT EXISTS logo_url TEXT NULL;",
+            "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS estado_fisico VARCHAR(20) NOT NULL DEFAULT 'solido';",
+            "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS presentacion VARCHAR(120) NOT NULL DEFAULT '';",
+            "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS logo_url TEXT NULL;",
+            "UPDATE insumos_catalogo SET estado_fisico = 'liquido' WHERE estado_fisico = 'solido' AND COALESCE(presentacion, '') = '' AND (lower(unidad_medida) IN ('ml','cc','l','lt','lts','litro','litros','dosis') OR lower(unidad_medida) LIKE 'frasco%' OR lower(unidad_medida) LIKE 'gal%' OR lower(unidad_medida) LIKE 'bid%');",
+            "UPDATE catalogo_proveedores_productos SET estado_fisico = 'liquido' WHERE estado_fisico = 'solido' AND COALESCE(presentacion, '') = '' AND (lower(unidad_medida) IN ('ml','cc','l','lt','lts','litro','litros','dosis') OR lower(unidad_medida) LIKE 'frasco%' OR lower(unidad_medida) LIKE 'gal%' OR lower(unidad_medida) LIKE 'bid%');"
         };
 
         for (int i = 0; i < alterSqls.Length; i++)
@@ -304,6 +312,36 @@ public partial class AgroPigDataService
         }
         catch { /* Resiliente */ }
         return list;
+    }
+
+    public static string NormalizarEstadoFisico(string? raw, string? unidadHint = null)
+    {
+        var r = (raw ?? "").Trim().ToLowerInvariant();
+        if (r is "liquido" or "líquido" or "liq" or "liquid") return "liquido";
+        if (r is "unidad" or "pieza" or "uds" or "unit") return "unidad";
+        if (r is "solido" or "sólido" or "sol" or "solid") return "solido";
+
+        var u = (unidadHint ?? "").Trim().ToLowerInvariant();
+        if (u.Contains("ml") || u == "cc" || u.Contains("litro") || u.Contains("gal") || u.Contains("frasco") || u.Contains("bid") || u.Contains("dosis"))
+            return "liquido";
+        if (u.Contains("unidad") || u.Contains("caja") || u.Contains("paquete") || u.Contains("kit") || u.Contains("par") || u.Contains("rollo") || u.Contains("metro"))
+            return "unidad";
+        return "solido";
+    }
+
+    public static string? SanitizarLogoInsumoUrl(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var clean = raw.Trim();
+        if (clean.Length > 600_000) return null;
+        if (clean.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)
+            || clean.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || clean.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || clean.StartsWith('/'))
+        {
+            return clean;
+        }
+        return null;
     }
 }
 
