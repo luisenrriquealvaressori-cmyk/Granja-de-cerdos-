@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -28,6 +30,7 @@ import com.example.porciapp.data.local.entities.CatGalponEntity
 import com.example.porciapp.data.local.entities.CatHorarioEntity
 import com.example.porciapp.data.local.entities.CatInsumoEntity
 import com.example.porciapp.data.model.BarnLot
+import com.example.porciapp.data.model.FeedMixComponent
 import com.example.porciapp.data.model.UserProfile
 import com.example.porciapp.data.model.UserRole
 import com.example.porciapp.data.model.WorkspaceUiPreferences
@@ -36,6 +39,8 @@ import com.example.porciapp.ui.components.*
 import com.example.porciapp.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.UUID
 import kotlin.math.roundToInt
 
 private data class FeedOptionItem(
@@ -46,6 +51,23 @@ private data class FeedOptionItem(
     val categoria: String,
     val costoUsd: Double
 )
+
+private data class MixDraftRow(
+    val uid: String = UUID.randomUUID().toString(),
+    val feedName: String = "",
+    val unit: String = "Sacos (25 kg)",
+    val amountText: String = "1",
+    val siloCodigo: String = "",
+    val siloName: String = "Bolsas / Bodega Manual"
+)
+
+private fun convertFeedToKg(amount: Double, unit: String): Double = when (unit) {
+    "Tn" -> amount * 1000.0
+    "Bultos (40 kg)" -> amount * 40.0
+    "Sacos (25 kg)" -> amount * 25.0
+    "Lb" -> amount * 0.453592
+    else -> amount
+}
 
 @Composable
 fun FeedSupplyScreen(
@@ -275,22 +297,74 @@ fun FeedSupplyScreen(
     }
     val selectedHorarioLabel = tomaItems.firstOrNull { it.id == selectedHorarioCodigo }?.title ?: selectedHorarioCodigo
 
-    // Unidades de medida estandarizadas
+    // Unidades de medida estandarizadas + Modo Mezcla (2+ alimentos / sacos)
     val unidadesDisponibles = listOf("Kg", "Tn", "Bultos (40 kg)", "Sacos (25 kg)")
+    val unidadesMezcla = listOf("Kg", "Sacos (25 kg)", "Bultos (40 kg)", "Lb")
     var selectedUnit by remember { mutableStateOf("Kg") }
     var inputAmount by remember { mutableDoubleStateOf(250.0) }
+    var isMixMode by remember { mutableStateOf(false) }
+    var editingMixRowIndex by remember { mutableStateOf<Int?>(null) }
+
+    fun findSiloForFeed(feedName: String): Pair<String, String> {
+        val chosen = availableFeeds.firstOrNull { it.nombre == feedName }
+        val targetSiloCode = chosen?.siloCodigo.orEmpty()
+        val matched = when {
+            targetSiloCode.isNotBlank() -> catalogState.silos.firstOrNull {
+                it.codigo.equals(targetSiloCode, ignoreCase = true) ||
+                    it.insumo.equals(feedName, ignoreCase = true)
+            }
+            feedName.isNotBlank() -> catalogState.silos.firstOrNull {
+                it.insumo.equals(feedName, ignoreCase = true)
+            }
+            else -> null
+        }
+        return if (matched != null) matched.codigo to matched.nombre
+        else "" to "Bolsas / Bodega Manual"
+    }
+
+    var mixRows by remember(availableFeeds) {
+        val firstFeed = availableFeeds.firstOrNull()?.nombre.orEmpty()
+        val secondFeed = availableFeeds.getOrNull(1)?.nombre ?: firstFeed
+        val (s1Cod, s1Nom) = findSiloForFeed(firstFeed)
+        val (s2Cod, s2Nom) = findSiloForFeed(secondFeed)
+        mutableStateOf(
+            listOf(
+                MixDraftRow(feedName = firstFeed, unit = "Sacos (25 kg)", amountText = "1", siloCodigo = s1Cod, siloName = s1Nom),
+                MixDraftRow(feedName = secondFeed, unit = "Sacos (25 kg)", amountText = "1", siloCodigo = s2Cod, siloName = s2Nom)
+            )
+        )
+    }
 
     // Cálculo equivalente en Kg según la unidad de medida
-    val totalEquivalentKg: Double = when (selectedUnit) {
-        "Tn" -> inputAmount * 1000.0
-        "Bultos (40 kg)" -> inputAmount * 40.0
-        "Sacos (25 kg)" -> inputAmount * 25.0
-        else -> inputAmount
+    val totalEquivalentKg: Double = convertFeedToKg(inputAmount, selectedUnit)
+
+    val validMixComponents = mixRows.mapNotNull { row ->
+        val rawAmt = row.amountText.toDecimalOrNull() ?: 0.0
+        val kg = convertFeedToKg(rawAmt, row.unit)
+        if (row.feedName.isNotBlank() && kg > 0.0) {
+            FeedMixComponent(
+                tipoAlimento = row.feedName,
+                siloCodigo = row.siloCodigo,
+                siloOrigen = row.siloName,
+                unidad = row.unit,
+                cantidadUnidad = rawAmt,
+                cantidadKg = kg
+            )
+        } else null
     }
+
+    val effectiveTotalKg: Double = if (isMixMode) validMixComponents.sumOf { it.cantidadKg } else totalEquivalentKg
 
     val costoKiloUsd = availableFeeds.firstOrNull { it.nombre == selectedFeedName }
         ?.costoUsd?.takeIf { it > 0.0 } ?: 0.48
-    val costoTotalEstimado = totalEquivalentKg * costoKiloUsd
+    val costoTotalEstimado = if (isMixMode) {
+        validMixComponents.sumOf { comp ->
+            val ck = availableFeeds.firstOrNull { it.nombre == comp.tipoAlimento }?.costoUsd?.takeIf { it > 0.0 } ?: 0.48
+            comp.cantidadKg * ck
+        }
+    } else {
+        totalEquivalentKg * costoKiloUsd
+    }
 
     // Observation tags
     var comederoLimpio by remember { mutableStateOf(false) }
@@ -304,8 +378,8 @@ fun FeedSupplyScreen(
     val coroutineScope = rememberCoroutineScope()
 
     val pigCount = currentLot?.animalesCount ?: 0
-    val perPigRation = if (pigCount > 0) totalEquivalentKg / pigCount else 0.0
-    val canSave = currentLot != null && selectedFeedName.isNotBlank() && totalEquivalentKg > 0.0
+    val perPigRation = if (pigCount > 0) effectiveTotalKg / pigCount else 0.0
+    val canSave = currentLot != null && if (isMixMode) validMixComponents.isNotEmpty() else (selectedFeedName.isNotBlank() && totalEquivalentKg > 0.0)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -399,26 +473,54 @@ fun FeedSupplyScreen(
                             if (canSave && !isSaving && !isSaved) {
                                 isSaving = true
                                 coroutineScope.launch {
-                                    val record = com.example.porciapp.data.model.FeedSupplyRecord(
-                                        galponLote = lotToSave.galponNombre,
-                                        loteNumero = lotToSave.loteNombre,
-                                        animalesCount = lotToSave.animalesCount,
-                                        tipoAlimento = selectedFeedName,
-                                        siloOrigen = selectedSiloName,
-                                        siloCodigo = selectedSiloCodigo,
-                                        horarioToma = selectedHorarioLabel,
-                                        cantidadKg = totalEquivalentKg,
-                                        fechaHora = "Hoy • $selectedHorarioLabel",
-                                        operario = "${activeProfile.nombre} (${activeProfile.cargo})",
-                                        notasConsumo = listOfNotNull(
-                                            if (comederoLimpio) "Comedero limpio" else null,
-                                            if (pocoApetito) "Poco apetito" else null,
-                                            if (ajusteTolva) "Ajuste tolva" else null,
-                                            "Toma: $selectedHorarioLabel",
-                                            "Unidad: $inputAmount $selectedUnit"
-                                        ),
-                                        observacionAdicional = additionalNotes
-                                    )
+                                    val record = if (isMixMode) {
+                                        val resumenMezcla = validMixComponents.joinToString(" + ") {
+                                            "${it.tipoAlimento} (${String.format(Locale.US, "%.1f", it.cantidadKg)} Kg)"
+                                        }
+                                        val silosResumen = validMixComponents.map { it.siloOrigen.ifBlank { "Bodega" } }.distinct().joinToString(" + ")
+                                        com.example.porciapp.data.model.FeedSupplyRecord(
+                                            galponLote = lotToSave.galponNombre,
+                                            loteNumero = lotToSave.loteNombre,
+                                            animalesCount = lotToSave.animalesCount,
+                                            tipoAlimento = "Mezcla: $resumenMezcla",
+                                            siloOrigen = silosResumen,
+                                            siloCodigo = validMixComponents.firstOrNull()?.siloCodigo.orEmpty(),
+                                            horarioToma = selectedHorarioLabel,
+                                            cantidadKg = effectiveTotalKg,
+                                            fechaHora = "Hoy • $selectedHorarioLabel",
+                                            operario = "${activeProfile.nombre} (${activeProfile.cargo})",
+                                            notasConsumo = listOfNotNull(
+                                                "Mezcla (${validMixComponents.size} alimentos)",
+                                                if (comederoLimpio) "Comedero limpio" else null,
+                                                if (pocoApetito) "Poco apetito" else null,
+                                                if (ajusteTolva) "Ajuste tolva" else null,
+                                                "Toma: $selectedHorarioLabel"
+                                            ) + validMixComponents.map { "${it.tipoAlimento}: ${it.cantidadUnidad} ${it.unidad}" },
+                                            observacionAdicional = additionalNotes,
+                                            componentesMezcla = validMixComponents
+                                        )
+                                    } else {
+                                        com.example.porciapp.data.model.FeedSupplyRecord(
+                                            galponLote = lotToSave.galponNombre,
+                                            loteNumero = lotToSave.loteNombre,
+                                            animalesCount = lotToSave.animalesCount,
+                                            tipoAlimento = selectedFeedName,
+                                            siloOrigen = selectedSiloName,
+                                            siloCodigo = selectedSiloCodigo,
+                                            horarioToma = selectedHorarioLabel,
+                                            cantidadKg = effectiveTotalKg,
+                                            fechaHora = "Hoy • $selectedHorarioLabel",
+                                            operario = "${activeProfile.nombre} (${activeProfile.cargo})",
+                                            notasConsumo = listOfNotNull(
+                                                if (comederoLimpio) "Comedero limpio" else null,
+                                                if (pocoApetito) "Poco apetito" else null,
+                                                if (ajusteTolva) "Ajuste tolva" else null,
+                                                "Toma: $selectedHorarioLabel",
+                                                "Unidad: $inputAmount $selectedUnit"
+                                            ),
+                                            observacionAdicional = additionalNotes
+                                        )
+                                    }
                                     delay(350)
                                     onSaveRecord(record)
                                     isSaving = false
@@ -465,7 +567,7 @@ fun FeedSupplyScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "¡Ración Guardada (${String.format("%.1f", totalEquivalentKg)} Kg)!",
+                                    text = "¡Ración Guardada (${String.format("%.1f", effectiveTotalKg)} Kg)!",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = FieldDarkBorder,
@@ -513,7 +615,10 @@ fun FeedSupplyScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Guardar Ración (${String.format("%.1f", totalEquivalentKg)} Kg)",
+                                    text = if (isMixMode)
+                                        "Guardar Mezcla (${String.format("%.1f", effectiveTotalKg)} Kg)"
+                                    else
+                                        "Guardar Ración (${String.format("%.1f", effectiveTotalKg)} Kg)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = FieldDarkBorder,
@@ -623,10 +728,10 @@ fun FeedSupplyScreen(
                 }
             }
 
-            // 3. Tipo de Alimento (Catálogo Maestro ALIM / PRE)
+            // 3. Tipo de Alimento (Alimento Único o Mezcla de 2+ Alimentos)
             item {
                 val selectedFeedItem = availableFeeds.firstOrNull { it.nombre == selectedFeedName }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -644,7 +749,7 @@ fun FeedSupplyScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "TIPO DE ALIMENTO (CATÁLOGO BD)",
+                                text = "ALIMENTO / MEZCLA (CATÁLOGO BD)",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = FieldOnSurface,
                                 maxLines = 1,
@@ -669,19 +774,234 @@ fun FeedSupplyScreen(
                         }
                     }
 
-                    DatabaseSelectorField(
-                        label = "CONCENTRADO / PREINICIADOR *",
-                        selectedTitle = selectedFeedItem?.nombre ?: "",
-                        selectedSubtitle = listOfNotNull(
-                            selectedFeedItem?.meta?.takeIf { it.isNotBlank() },
-                            selectedFeedItem?.siloCodigo?.takeIf { it.isNotBlank() }?.let { "Silo: $it" }
-                        ).joinToString(" • "),
-                        selectedBadge = selectedFeedItem?.categoria.orEmpty(),
-                        placeholder = "Seleccionar alimento de catálogo...",
-                        leadingIcon = Icons.Default.Inventory2,
-                        enabled = availableFeeds.isNotEmpty(),
-                        onClick = { showFeedSheet = true }
-                    )
+                    // Selector de modo: 1 Alimento vs Compuesto / Mezcla de 2+ alimentos o sacos
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(false to "1 Alimento", true to "Mezcla (2+ Alimentos)").forEach { (mixFlag, lbl) ->
+                            val selected = isMixMode == mixFlag
+                            FilterChip(
+                                selected = selected,
+                                onClick = { isMixMode = mixFlag },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (mixFlag) Icons.Default.Blender else Icons.Default.Inventory2,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text(lbl, fontWeight = FontWeight.Bold, fontSize = 12.sp) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    if (!isMixMode) {
+                        DatabaseSelectorField(
+                            label = "CONCENTRADO / PREINICIADOR *",
+                            selectedTitle = selectedFeedItem?.nombre ?: "",
+                            selectedSubtitle = listOfNotNull(
+                                selectedFeedItem?.meta?.takeIf { it.isNotBlank() },
+                                selectedFeedItem?.siloCodigo?.takeIf { it.isNotBlank() }?.let { "Silo: $it" }
+                            ).joinToString(" • "),
+                            selectedBadge = selectedFeedItem?.categoria.orEmpty(),
+                            placeholder = "Seleccionar alimento de catálogo...",
+                            leadingIcon = Icons.Default.Inventory2,
+                            enabled = availableFeeds.isNotEmpty(),
+                            onClick = {
+                                editingMixRowIndex = null
+                                showFeedSheet = true
+                            }
+                        )
+                    } else {
+                        // Constructor dinámico de mezcla (2 o más ingredientes / sacos)
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            mixRows.forEachIndexed { idx, row ->
+                                val feedMeta = availableFeeds.firstOrNull { it.nombre == row.feedName }
+                                val rowAmt = row.amountText.toDecimalOrNull() ?: 0.0
+                                val rowKg = convertFeedToKg(rowAmt, row.unit)
+                                TactileCard(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "INGREDIENTE #${idx + 1}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = FieldPrimary
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = "${String.format(Locale.US, "%.1f", rowKg)} Kg",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Black,
+                                                color = FieldSecondary
+                                            )
+                                            if (mixRows.size > 2) {
+                                                IconButton(
+                                                    onClick = {
+                                                        mixRows = mixRows.filterIndexed { i, _ -> i != idx }
+                                                    },
+                                                    modifier = Modifier.size(24.dp)
+                                                ) {
+                                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Quitar", tint = FieldError, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    DatabaseSelectorField(
+                                        label = "ALIMENTO / SACO *",
+                                        selectedTitle = row.feedName,
+                                        selectedSubtitle = listOfNotNull(
+                                            feedMeta?.meta?.takeIf { it.isNotBlank() },
+                                            "Origen: ${row.siloName}"
+                                        ).joinToString(" • "),
+                                        selectedBadge = feedMeta?.categoria.orEmpty(),
+                                        placeholder = "Elegir alimento del catálogo...",
+                                        leadingIcon = Icons.Default.Inventory2,
+                                        compact = true,
+                                        enabled = availableFeeds.isNotEmpty(),
+                                        onClick = {
+                                            editingMixRowIndex = idx
+                                            showFeedSheet = true
+                                        }
+                                    )
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        unidadesMezcla.forEach { u ->
+                                            FilterChip(
+                                                selected = row.unit == u,
+                                                onClick = {
+                                                    mixRows = mixRows.mapIndexed { i, r -> if (i == idx) r.copy(unit = u) else r }
+                                                },
+                                                label = { Text(u, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = row.amountText,
+                                            onValueChange = { txt ->
+                                                mixRows = mixRows.mapIndexed { i, r -> if (i == idx) r.copy(amountText = txt) else r }
+                                            },
+                                            label = { Text("Cantidad (${row.unit})") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        listOf(0.5 to "+0.5", 1.0 to "+1", 5.0 to "+5").forEach { (inc, lbl) ->
+                                            QuickPill(
+                                                text = lbl,
+                                                onClick = {
+                                                    val nextVal = (rowAmt + inc)
+                                                    val nextTxt = if (nextVal % 1.0 == 0.0) nextVal.roundToInt().toString() else String.format(Locale.US, "%.1f", nextVal)
+                                                    mixRows = mixRows.mapIndexed { i, r -> if (i == idx) r.copy(amountText = nextTxt) else r }
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    if (catalogState.silos.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            silosList.forEach { (cod, nom, _) ->
+                                                FilterChip(
+                                                    selected = row.siloName == nom,
+                                                    onClick = {
+                                                        mixRows = mixRows.mapIndexed { i, r ->
+                                                            if (i == idx) r.copy(siloCodigo = cod, siloName = nom) else r
+                                                        }
+                                                    },
+                                                    label = { Text(nom, fontSize = 10.sp) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    val defFeed = availableFeeds.getOrNull(mixRows.size % availableFeeds.size.coerceAtLeast(1))?.nombre
+                                        ?: availableFeeds.firstOrNull()?.nombre.orEmpty()
+                                    val (sCod, sNom) = findSiloForFeed(defFeed)
+                                    mixRows = mixRows + MixDraftRow(
+                                        feedName = defFeed,
+                                        unit = "Sacos (25 kg)",
+                                        amountText = "1",
+                                        siloCodigo = sCod,
+                                        siloName = sNom
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("+ Agregar otro alimento a la mezcla", fontWeight = FontWeight.Bold)
+                            }
+
+                            // Tarjeta resumen porcentual de la mezcla
+                            if (validMixComponents.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(FieldSecondaryFixed.copy(alpha = 0.45f))
+                                        .border(BorderStroke(1.5.dp, FieldPrimary), RoundedCornerShape(10.dp))
+                                        .padding(10.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("RESUMEN DE MEZCLA (${validMixComponents.size} ingredientes)", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = FieldPrimary)
+                                            Text("${String.format(Locale.US, "%.1f", effectiveTotalKg)} Kg total", fontSize = 11.sp, fontWeight = FontWeight.Black, color = FieldDarkBorder)
+                                        }
+                                        validMixComponents.forEach { comp ->
+                                            val pct = if (effectiveTotalKg > 0.0) (comp.cantidadKg * 100.0 / effectiveTotalKg) else 0.0
+                                            Text(
+                                                text = "• ${comp.tipoAlimento}: ${String.format(Locale.US, "%.1f", comp.cantidadKg)} Kg (${String.format(Locale.US, "%.0f", pct)}%) — ${comp.siloOrigen}",
+                                                fontSize = 11.sp,
+                                                color = FieldOnSurface
+                                            )
+                                        }
+                                        if (perPigRation > 0.0) {
+                                            Text(
+                                                text = "Ración promedio: ${String.format(Locale.US, "%.2f", perPigRation)} Kg/cerdo",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = FieldSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     if (availableFeeds.isEmpty()) {
                         Box(
@@ -713,9 +1033,10 @@ fun FeedSupplyScreen(
                 )
             }
 
-            // 5. Silo / Tolva de Origen
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 5. Silo / Tolva de Origen y Unidad/Cantidad (modo 1 alimento)
+            if (!isMixMode) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
@@ -779,18 +1100,18 @@ fun FeedSupplyScreen(
                                         }
                                     }
                                 }
-                                if (rowItems.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
+                                    if (rowItems.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // 5. UNIDAD DE MEDIDA Y CANTIDAD DISPENSADA
-            item {
-                TactileCard(modifier = Modifier.fillMaxWidth()) {
+                // 5b. UNIDAD DE MEDIDA Y CANTIDAD DISPENSADA
+                item {
+                    TactileCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -983,7 +1304,7 @@ fun FeedSupplyScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 AnimatedDecimalCounterText(
-                                    targetValue = totalEquivalentKg,
+                                    targetValue = effectiveTotalKg,
                                     suffix = " Kg",
                                     decimals = 1,
                                     style = MaterialTheme.typography.titleSmall.copy(
@@ -1044,6 +1365,7 @@ fun FeedSupplyScreen(
                         }
                     }
                 }
+            }
             }
 
             // 6. Notas de Consumo en Galpón
@@ -1167,18 +1489,31 @@ fun FeedSupplyScreen(
                 category = f.categoria
             )
         }
+        val currentSelectedFeed = editingMixRowIndex?.let { idx -> mixRows.getOrNull(idx)?.feedName } ?: selectedFeedName
         SearchableCatalogBottomSheet(
             title = "Seleccionar Alimento (ALIM / PRE)",
             subtitle = "Catálogo maestro de alimentos e inventario en bodega",
             items = feedItems,
-            selectedId = selectedFeedName,
+            selectedId = currentSelectedFeed,
             categories = availableFeeds.map { it.categoria }.distinct(),
             emptyMessage = "No hay alimentos registrados en el catálogo.",
             onSelect = { item ->
-                selectedFeedName = item.id
+                val targetIdx = editingMixRowIndex
+                if (targetIdx != null) {
+                    val (sCod, sNom) = findSiloForFeed(item.id)
+                    mixRows = mixRows.mapIndexed { i, r ->
+                        if (i == targetIdx) r.copy(feedName = item.id, siloCodigo = sCod, siloName = sNom) else r
+                    }
+                    editingMixRowIndex = null
+                } else {
+                    selectedFeedName = item.id
+                }
                 showFeedSheet = false
             },
-            onDismiss = { showFeedSheet = false }
+            onDismiss = {
+                editingMixRowIndex = null
+                showFeedSheet = false
+            }
         )
     }
 

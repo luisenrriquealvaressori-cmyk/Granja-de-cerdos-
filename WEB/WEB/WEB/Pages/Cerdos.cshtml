@@ -620,7 +620,17 @@
 
                 <!-- Línea Genética -->
                 <div>
-                    <label class="block text-xs font-bold text-on-surface mb-1">Línea Genética / Raza (BD): *</label>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block text-xs font-bold text-on-surface">Línea Genética / Raza (BD): *</label>
+                        @if (RoleService.EsAdmin || RoleService.EsVeterinario)
+                        {
+                            <button type="button" onclick="abrirModalGestionarRazas()"
+                                    class="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-0.5">
+                                <span class="material-symbols-outlined text-[14px]">tune</span>
+                                <span>Gestionar Razas</span>
+                            </button>
+                        }
+                    </div>
                     <select name="LineaGenetica" id="input-cerdo-genetica" class="w-full px-3 py-2 text-xs rounded-lg border border-outline-variant bg-surface-container-lowest font-medium focus:outline-none focus:border-primary">
                         @if (Model.Catalogos.LineasGeneticas.Count > 0)
                         {
@@ -720,6 +730,46 @@
                 </div>
             </div>
 
+            <!-- Genealogía / Pedigrí (Madre, Padre, Camada & Destete) -->
+            <div class="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200 flex flex-col gap-2.5 text-xs">
+                <div class="font-bold text-indigo-950 flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px] text-indigo-700">family_history</span>
+                    <span>Genealogía &amp; Pedigrí (Madre, Padre y Camada)</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-bold text-indigo-900 mb-1">Madre (Arete / Caravana)</label>
+                        <input type="text" name="MadreCrotal" id="input-cerdo-madre" list="datalist-madres-pedigri" onchange="autocompletarRazaMadre(this.value)" placeholder="Ej. MAD-012" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white uppercase font-semibold" />
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-indigo-900 mb-1">Raza de la Madre</label>
+                        <input type="text" name="MadreRaza" id="input-cerdo-madre-raza" placeholder="Ej. Landrace / TN70" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white" />
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-indigo-900 mb-1">Padre / Verraco</label>
+                        <input type="text" name="PadreCodigo" id="input-cerdo-padre" list="datalist-padres-pedigri" onchange="autocompletarRazaPadre(this.value)" placeholder="Ej. VER-003 / Duroc" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white uppercase font-semibold" />
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-indigo-900 mb-1">Raza del Padre</label>
+                        <input type="text" name="PadreRaza" id="input-cerdo-padre-raza" placeholder="Ej. Duroc / Pietrain" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white" />
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                        <label class="block text-[11px] font-bold text-indigo-900 mb-1">N° Camada / Parto</label>
+                        <input type="text" name="NumeroCamada" id="input-cerdo-camada" placeholder="Ej. CAM-2026-08" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white uppercase" />
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-indigo-900 mb-1">Peso al Nacer (Kg)</label>
+                        <input type="number" step="0.01" min="0" max="10" name="PesoNacimientoKg" id="input-cerdo-pesonac" placeholder="Ej. 1.45" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white" />
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-indigo-900 mb-1">Fecha de Destete</label>
+                        <input type="date" name="FechaDestete" id="input-cerdo-destete" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white" />
+                    </div>
+                </div>
+            </div>
+
             <!-- Observaciones -->
             <div>
                 <label class="block text-xs font-bold text-on-surface mb-1">Observaciones / Notas Clínicas:</label>
@@ -767,11 +817,24 @@
             <!-- Se inyecta dinámicamente con JS -->
         </div>
 
-        <div class="px-6 py-3 border-t border-outline-variant bg-surface-container-low/40 flex items-center justify-between">
+        <div class="px-6 py-3 border-t border-outline-variant bg-surface-container-low/40 flex flex-wrap items-center justify-between gap-2">
             <span class="text-11px text-outline">Datos sincronizados con PostgreSQL central <strong>agropig_db</strong></span>
-            <button type="button" onclick="cerrarModalFicha()" class="px-4 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-secondary">
-                Cerrar Ficha
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="imprimirFichaTecnica()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-outline-variant bg-white text-on-surface text-xs font-bold hover:bg-surface-container-low">
+                    <span class="material-symbols-outlined text-[15px]">print</span>
+                    <span>Imprimir Ficha (PDF)</span>
+                </button>
+                @if (RoleService.EsAdmin)
+                {
+                    <button type="button" id="btn-ficha-carta-venta" onclick="abrirCartaVentaCerdoActual()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-700 text-white text-xs font-bold hover:bg-indigo-800">
+                        <span class="material-symbols-outlined text-[15px]">description</span>
+                        <span>Carta de Venta</span>
+                    </button>
+                }
+                <button type="button" onclick="cerrarModalFicha()" class="px-4 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-secondary">
+                    Cerrar Ficha
+                </button>
+            </div>
         </div>
     </div>
 </div>
@@ -872,6 +935,20 @@
     }
 </datalist>
 
+<datalist id="datalist-madres-pedigri">
+    @foreach (var m in Model.MadresDisponibles)
+    {
+        <option value="@m.Codigo" data-raza="@m.Raza">@m.Codigo — @m.Raza</option>
+    }
+</datalist>
+
+<datalist id="datalist-padres-pedigri">
+    @foreach (var p in Model.PadresDisponibles)
+    {
+        <option value="@p.Codigo" data-raza="@p.Raza">@p.Codigo · @p.Nombre (@p.Raza)</option>
+    }
+</datalist>
+
 <!-- ========================================================================= -->
 <!-- MODAL: REGISTRAR VARIOS CERDOS O METER LOTE COMPLETO EN JAULA -->
 <!-- ========================================================================= -->
@@ -899,35 +976,88 @@
             </button>
         </div>
 
-        <!-- PANEL A: REGISTRAR VARIOS CERDOS -->
-        <form method="post" asp-page-handler="GuardarVariosCerdos" id="form-varios-cerdos" class="flex-1 overflow-y-auto p-6 flex flex-col gap-3.5 text-xs">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div class="sm:col-span-2">
-                    <label class="block font-bold text-on-surface mb-1">Jaula / Corral Destino *</label>
-                    <select name="JaulaCorralId" id="lj-jaula" required onchange="actualizarPreviewVarios()" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold">
-                        @foreach (var j in Model.Data.Jaulas)
-                        {
-                            <option value="@j.Id" data-cod="@j.Codigo" data-cap="@j.CapacidadMaxima" data-ocup="@j.OcupacionActual" data-etapa="@j.EtapaZootecnica">
-                                @j.Codigo — @j.Nombre (@j.EtapaZootecnica · Ocup: @j.OcupacionActual/@j.CapacidadMaxima)
-                            </option>
-                        }
-                    </select>
-                    <div id="lj-cupo-banner" class="mt-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/60"></div>
-                </div>
+        <!-- PANEL A: REGISTRAR VARIOS CERDOS CON DISTRIBUCIÓN EN JAULAS Y SEXO -->
+        <form method="post" asp-page-handler="GuardarVariosCerdos" id="form-varios-cerdos" onsubmit="return prepararEnvioVariosCerdos()" class="flex-1 overflow-y-auto p-6 flex flex-col gap-3.5 text-xs">
+            <input type="hidden" name="JaulaCorralId" id="lj-jaula" />
+            <input type="hidden" name="DistribucionJaulasJson" id="lj-dist-json" />
+            <input type="hidden" name="DistribucionEtapasJson" id="lj-etapas-json" />
 
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                    <label class="block font-bold text-on-surface mb-1">Cantidad de Cerdos (1 - 200) *</label>
-                    <input type="number" name="Cantidad" id="lj-cantidad" min="1" max="200" value="10" required oninput="actualizarPreviewVarios()" class="w-full px-3 py-2 rounded-lg border border-outline-variant font-bold text-primary" />
+                    <label class="block font-bold text-on-surface mb-1">Total Cerdos (1 - 500) *</label>
+                    <input type="number" name="Cantidad" id="lj-cantidad" min="1" max="500" value="10" required oninput="onCambioSexoVarios('total')" class="w-full px-3 py-2 rounded-lg border border-outline-variant font-bold text-primary" />
                 </div>
                 <div>
-                    <label class="block font-bold text-on-surface mb-1">Sexo / Distribución</label>
-                    <select name="Sexo" id="lj-sexo" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest">
-                        <option value="Mixto">Mixto (alternar Hembras / Machos)</option>
+                    <label class="block font-bold text-on-surface mb-1">Sexo / Composición *</label>
+                    <select name="Sexo" id="lj-sexo" onchange="onCambiarModoSexo('lj')" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold">
+                        <option value="Mixto">Mixto (especificar Hembras y Machos)</option>
                         <option value="Hembra">Todas Hembras</option>
                         <option value="Macho">Todos Machos Enteros</option>
                         <option value="Castrado">Todos Machos Castrados</option>
                     </select>
                 </div>
+            </div>
+
+            <div id="lj-wrap-mixto" class="p-3 rounded-xl bg-surface-container-low border border-outline-variant space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span id="lj-mixto-lbl" class="text-[11px] font-bold text-on-surface">Desglose de nacimiento (cuántas Hembras y cuántos Machos)</span>
+                    <span id="lj-mixto-estado" class="text-[10px] font-bold text-amber-800">Especifica cuántas Hembras y cuántos Machos hay</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                        <label class="block font-bold text-pink-900 mb-1">Hembras (H) *</label>
+                        <input type="number" name="CantidadHembras" id="lj-hembras" min="0" max="500" value="" placeholder="¿Cuántas?" oninput="onCambioSexoVarios('hm')" class="w-full px-3 py-2 rounded-lg border border-pink-300 bg-white font-bold text-pink-900" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-blue-900 mb-1">Machos (M) *</label>
+                        <input type="number" name="CantidadMachos" id="lj-machos" min="0" max="500" value="" placeholder="¿Cuántos?" oninput="onCambioSexoVarios('hm')" class="w-full px-3 py-2 rounded-lg border border-blue-300 bg-white font-bold text-blue-900" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-on-surface mb-1">Tipo de Machos</label>
+                        <select name="TipoMacho" id="lj-tipo-macho" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white">
+                            <option value="Macho">Machos Enteros</option>
+                            <option value="Castrado">Machos Castrados</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Distribución por Etapas según Edad -->
+            <div class="border border-teal-300 rounded-xl overflow-hidden bg-teal-50/30">
+                <div class="px-3 py-2 bg-teal-50/70 border-b border-teal-200 flex flex-wrap items-center justify-between gap-2">
+                    <label class="inline-flex items-center gap-2 font-bold text-teal-950 cursor-pointer">
+                        <input type="checkbox" id="lj-chk-etapas" onchange="toggleEtapasUI('lj')" class="rounded text-teal-700" />
+                        <span>Distribuir por Etapas según Edad (Lactancia / Precebo / Crecimiento / Engorde)</span>
+                    </label>
+                    <span class="text-[10px] font-semibold text-teal-800">Clasificación automática por días</span>
+                </div>
+                <div id="lj-etapas-wrap" class="hidden">
+                    <div id="lj-etapas-list" class="max-h-52 overflow-y-auto divide-y divide-teal-200/60 bg-white"></div>
+                    <div id="lj-etapas-resumen" class="px-3 py-1.5 bg-teal-50 border-t border-teal-200 text-[11px] font-semibold text-teal-900"></div>
+                </div>
+            </div>
+
+            <!-- Distribución en 1 o varias jaulas -->
+            <div class="border border-outline-variant rounded-xl overflow-hidden bg-surface-container-low/30">
+                <div class="px-3 py-2 bg-surface-container-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-2">
+                    <div class="font-bold text-on-surface flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px] text-primary">view_comfy_alt</span>
+                        <span>Distribución en Jaulas (<span id="lj-jaulas-sel-cnt" class="text-primary">1</span> elegida(s))</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" onclick="distribuirAutoIngreso('lj', 'equitativo')" class="px-2 py-1 rounded-md border border-primary/40 bg-white text-primary text-[11px] font-bold hover:bg-primary-fixed/40">
+                            Repartir equitativamente
+                        </button>
+                        <button type="button" onclick="distribuirAutoIngreso('lj', 'separar')" class="px-2 py-1 rounded-md border border-indigo-300 bg-indigo-50 text-indigo-800 text-[11px] font-bold hover:bg-indigo-100">
+                            Separar H / M
+                        </button>
+                    </div>
+                </div>
+                <div id="lj-dist-list" class="max-h-44 overflow-y-auto divide-y divide-outline-variant/40 bg-surface-container-lowest"></div>
+                <div id="lj-cupo-banner" class="px-3 py-1.5 border-t border-outline-variant text-[11px] font-semibold bg-emerald-50 text-emerald-900"></div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Prefijo de Crotal *</label>
                     <input type="text" name="PrefijoCrotal" id="lj-prefijo" value="CR-" required oninput="actualizarPreviewVarios()" class="w-full px-3 py-2 rounded-lg border border-outline-variant font-bold uppercase" />
@@ -942,15 +1072,26 @@
 
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Fecha de Nacimiento *</label>
-                    <input type="date" name="FechaNacimiento" id="lj-fecha-nac" value="@DateTime.Today.AddDays(-28).ToString("yyyy-MM-dd")" required class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+                    <input type="date" name="FechaNacimiento" id="lj-fecha-nac" value="@DateTime.Today.AddDays(-28).ToString("yyyy-MM-dd")" required onchange="actualizarPreviewVarios()" class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
+                    <div id="lj-edad-etapa-badge" class="mt-1 text-[10px] font-bold text-teal-800"></div>
                 </div>
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Peso Promedio (Kg) *</label>
                     <input type="number" step="0.1" min="0.5" max="350" name="PesoPromedioKg" id="lj-peso" value="7.5" required class="w-full px-3 py-2 rounded-lg border border-outline-variant font-bold" />
                 </div>
                 <div>
-                    <label class="block font-bold text-on-surface mb-1">Línea Genética</label>
-                    <select name="LineaGenetica" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest">
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block font-bold text-on-surface">Línea Genética</label>
+                        @if (RoleService.EsAdmin || RoleService.EsVeterinario)
+                        {
+                            <button type="button" onclick="abrirModalGestionarRazas()"
+                                    class="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-0.5">
+                                <span class="material-symbols-outlined text-[14px]">tune</span>
+                                <span>Gestionar Razas</span>
+                            </button>
+                        }
+                    </div>
+                    <select name="LineaGenetica" id="lj-genetica" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest">
                         @if (Model.Catalogos.LineasGeneticas.Count > 0)
                         {
                             @foreach (var lin in Model.Catalogos.LineasGeneticas)
@@ -1024,6 +1165,22 @@
                 </div>
             </div>
 
+            <!-- Genealogía de la Camada / Grupo -->
+            <div class="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                    <label class="block text-[11px] font-bold text-indigo-900 mb-1">Madre (Arete / Caravana)</label>
+                    <input type="text" name="MadreCrotal" list="datalist-madres-pedigri" placeholder="Ej. MAD-012" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white uppercase font-semibold" />
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-indigo-900 mb-1">Padre / Verraco</label>
+                    <input type="text" name="PadreCodigo" list="datalist-padres-pedigri" placeholder="Ej. VER-003" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white uppercase font-semibold" />
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-indigo-900 mb-1">N° Camada</label>
+                    <input type="text" name="NumeroCamada" placeholder="Ej. CAM-2026-08" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white uppercase" />
+                </div>
+            </div>
+
             <div>
                 <label class="block font-bold text-on-surface mb-1">Observaciones</label>
                 <input type="text" name="Observaciones" placeholder="Ej. Camada destetada, ingreso de lechones..." class="w-full px-3 py-2 rounded-lg border border-outline-variant" />
@@ -1033,47 +1190,101 @@
                 <button type="button" onclick="cerrarModalLoteJaula()" class="px-4 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
                 <button type="submit" class="px-5 py-2 rounded-lg bg-primary text-on-primary font-bold hover:bg-secondary inline-flex items-center gap-1.5">
                     <span class="material-symbols-outlined text-[16px]">save</span>
-                    <span>Registrar Cerdos en Jaula</span>
+                    <span>Registrar Cerdos en Jaula(s)</span>
                 </button>
             </div>
         </form>
 
-        <!-- PANEL B: METER LOTE COMPLETO EXISTENTE EN JAULA -->
-        <form method="post" asp-page-handler="MeterLoteEnJaula" id="form-meter-lote" class="hidden flex-1 overflow-y-auto p-6 flex flex-col gap-3.5 text-xs">
+        <!-- PANEL B: METER Y DISTRIBUIR LOTE COMPLETO EN JAULA(S) -->
+        <form method="post" asp-page-handler="MeterLoteEnJaula" id="form-meter-lote" onsubmit="return prepararEnvioMeterLote()" class="hidden flex-1 overflow-y-auto p-6 flex flex-col gap-3.5 text-xs">
+            <input type="hidden" name="jaulaCorralId" id="ml-jaula" />
+            <input type="hidden" name="distribucionJaulasJson" id="ml-dist-json" />
+            <input type="hidden" name="distribucionEtapasJson" id="ml-etapas-json" />
+
             <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-[11px] font-medium">
-                Si el lote ya tiene cerdos individuales, los moverá todos a la jaula elegida. Si el lote aún no tiene fichas individuales, creará automáticamente todas sus cabezas dentro de esa jaula.
+                Elige el lote, indica si es <strong>Mixto</strong> (cuántos Machos y Hembras) y, si aplica, distribúyelos por <strong>etapas según su edad</strong> y jaula(s).
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Lote Activo *</label>
-                    <select name="loteCodigo" id="ml-lote" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold">
+                    <select name="loteCodigo" id="ml-lote" required onchange="onCambiarLoteMeter()" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold">
                         @foreach (var l in Model.Catalogos.Lotes)
                         {
-                            <option value="@l.Codigo">@l.Codigo — @l.Etapa (@l.Animales cab.)</option>
-                        }
-                    </select>
-                </div>
-                <div>
-                    <label class="block font-bold text-on-surface mb-1">Jaula / Corral Destino *</label>
-                    <select name="jaulaCorralId" id="ml-jaula" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold">
-                        @foreach (var j in Model.Data.Jaulas)
-                        {
-                            <option value="@j.Id">@j.Codigo — @j.Nombre (Ocup: @j.OcupacionActual/@j.CapacidadMaxima)</option>
+                            <option value="@l.Codigo" data-animales="@l.Animales">@l.Codigo — @l.Etapa (@l.Animales cab.)</option>
                         }
                     </select>
                 </div>
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Prefijo Crotales (si genera nuevos)</label>
-                    <input type="text" name="prefijoCrotal" placeholder="Ej. LOT-01- (vacío = código del lote)" class="w-full px-3 py-2 rounded-lg border border-outline-variant uppercase" />
+                    <input type="text" name="prefijoCrotal" placeholder="Ej. LOT-01- (vacío = código)" class="w-full px-3 py-2 rounded-lg border border-outline-variant uppercase" />
                 </div>
                 <div>
-                    <label class="block font-bold text-on-surface mb-1">Sexo (si genera nuevos)</label>
-                    <select name="sexo" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest">
-                        <option value="Mixto">Mixto (Hembras / Machos)</option>
+                    <label class="block font-bold text-on-surface mb-1">Sexo *</label>
+                    <select name="sexo" id="ml-sexo" onchange="onCambiarModoSexo('ml')" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest font-semibold">
+                        <option value="Mixto">Mixto (especificar Hembras y Machos)</option>
                         <option value="Hembra">Todas Hembras</option>
                         <option value="Macho">Todos Machos</option>
                     </select>
                 </div>
+            </div>
+
+            <div id="ml-wrap-mixto" class="p-3 rounded-xl bg-surface-container-low border border-outline-variant space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span id="ml-mixto-lbl" class="text-[11px] font-bold text-on-surface">Desglose de nacimiento del lote (Hembras / Machos)</span>
+                    <span id="ml-mixto-estado" class="text-[10px] font-bold text-amber-800">Especifica Hembras y Machos del lote</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block font-bold text-pink-900 mb-1">Hembras en el Lote (H) *</label>
+                        <input type="number" name="cantidadHembras" id="ml-hembras" min="0" max="500" value="" placeholder="¿Cuántas?" oninput="onCambioSexoMeterLote()" class="w-full px-3 py-2 rounded-lg border border-pink-300 bg-white font-bold text-pink-900" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-blue-900 mb-1">Machos en el Lote (M) *</label>
+                        <input type="number" name="cantidadMachos" id="ml-machos" min="0" max="500" value="" placeholder="¿Cuántos?" oninput="onCambioSexoMeterLote()" class="w-full px-3 py-2 rounded-lg border border-blue-300 bg-white font-bold text-blue-900" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-on-surface mb-1">Tipo de Machos</label>
+                        <select name="tipoMacho" id="ml-tipo-macho" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-white">
+                            <option value="Macho">Machos Enteros</option>
+                            <option value="Castrado">Machos Castrados</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Distribución por Etapas según Edad en Meter Lote -->
+            <div class="border border-teal-300 rounded-xl overflow-hidden bg-teal-50/30">
+                <div class="px-3 py-2 bg-teal-50/70 border-b border-teal-200 flex flex-wrap items-center justify-between gap-2">
+                    <label class="inline-flex items-center gap-2 font-bold text-teal-950 cursor-pointer">
+                        <input type="checkbox" id="ml-chk-etapas" onchange="toggleEtapasUI('ml')" class="rounded text-teal-700" />
+                        <span>Distribuir el lote por Etapas según Edad y Jaula</span>
+                    </label>
+                    <span class="text-[10px] font-semibold text-teal-800">Lactancia · Precebo · Crecimiento · Engorde</span>
+                </div>
+                <div id="ml-etapas-wrap" class="hidden">
+                    <div id="ml-etapas-list" class="max-h-52 overflow-y-auto divide-y divide-teal-200/60 bg-white"></div>
+                    <div id="ml-etapas-resumen" class="px-3 py-1.5 bg-teal-50 border-t border-teal-200 text-[11px] font-semibold text-teal-900"></div>
+                </div>
+            </div>
+
+            <!-- Distribución multi-jaula del lote -->
+            <div class="border border-outline-variant rounded-xl overflow-hidden bg-surface-container-low/30">
+                <div class="px-3 py-2 bg-surface-container-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-2">
+                    <div class="font-bold text-on-surface flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px] text-primary">view_comfy_alt</span>
+                        <span>Distribuir Lote en Jaulas (<span id="ml-jaulas-sel-cnt" class="text-primary">1</span> elegida(s))</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" onclick="distribuirAutoIngreso('ml', 'equitativo')" class="px-2 py-1 rounded-md border border-primary/40 bg-white text-primary text-[11px] font-bold hover:bg-primary-fixed/40">
+                            Repartir equitativamente
+                        </button>
+                        <button type="button" onclick="distribuirAutoIngreso('ml', 'separar')" class="px-2 py-1 rounded-md border border-indigo-300 bg-indigo-50 text-indigo-800 text-[11px] font-bold hover:bg-indigo-100">
+                            Separar H / M
+                        </button>
+                    </div>
+                </div>
+                <div id="ml-dist-list" class="max-h-44 overflow-y-auto divide-y divide-outline-variant/40 bg-surface-container-lowest"></div>
+                <div id="ml-cupo-banner" class="px-3 py-1.5 border-t border-outline-variant text-[11px] font-semibold bg-emerald-50 text-emerald-900"></div>
             </div>
 
             <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col gap-2.5">
@@ -1120,56 +1331,82 @@
                 <button type="button" onclick="cerrarModalLoteJaula()" class="px-4 py-2 rounded-lg border border-outline-variant font-bold">Cancelar</button>
                 <button type="submit" class="px-5 py-2 rounded-lg bg-primary text-on-primary font-bold hover:bg-secondary inline-flex items-center gap-1.5">
                     <span class="material-symbols-outlined text-[16px]">login</span>
-                    <span>Meter Lote en Jaula</span>
+                    <span>Distribuir Lote en Jaula(s)</span>
                 </button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- MODAL TRASLADO MASIVO ENTRE JAULAS -->
-<div id="modal-traslado-masivo" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
-    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs">
-        <div class="flex items-center justify-between border-b border-outline-variant pb-2">
+<!-- MODAL MOVER / DISTRIBUIR CERDOS EN UNA O VARIAS JAULAS -->
+<div id="modal-traslado-masivo" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-3xl w-full p-5 shadow-2xl space-y-3 text-xs max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-2 shrink-0">
             <div>
                 <h3 class="font-headline font-bold text-sm text-on-surface flex items-center gap-1.5">
                     <span class="material-symbols-outlined text-primary">drive_file_move</span>
-                    <span id="tm-titulo">Trasladar Cerdos a Otra Jaula</span>
+                    <span id="tm-titulo">Mover y Distribuir Cerdos en Jaulas</span>
                 </h3>
-                <p id="tm-subtitulo" class="text-[11px] text-on-surface-variant">Actualiza corral, galpón y ocupación en PostgreSQL.</p>
+                <p id="tm-subtitulo" class="text-[11px] text-on-surface-variant">Elige cuántas y cuáles jaulas destino usar, y selecciona qué cerdos van a cada corral.</p>
             </div>
             <button type="button" onclick="cerrarModalTrasladoMasivo()" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
         </div>
-        <form onsubmit="enviarTrasladoMasivo(event)" class="space-y-3">
+
+        <form onsubmit="enviarTrasladoMasivo(event)" class="flex-1 overflow-y-auto space-y-3 pr-1">
             <input type="hidden" id="tm-jaula-origen-id" />
-            <div>
-                <label class="block font-bold mb-1">Jaula / Corral Destino *</label>
-                <select id="tm-jaula-destino-id" required class="w-full h-9 px-3 rounded-xl border border-outline-variant font-semibold">
-                    @foreach (var j in Model.Data.Jaulas)
-                    {
-                        <option value="@j.Id">@j.Codigo — @j.Nombre (@j.EtapaZootecnica · @j.OcupacionActual/@j.CapacidadMaxima)</option>
-                    }
-                </select>
+
+            <!-- Paso 1: Seleccionar jaulas destino -->
+            <div class="border border-outline-variant rounded-xl overflow-hidden">
+                <div class="px-3 py-2 bg-surface-container-low border-b border-outline-variant flex items-center justify-between">
+                    <span class="font-bold text-on-surface">1. Selecciona jaulas destino (<span id="tm-dest-count" class="text-primary">0</span> elegida(s))</span>
+                    <span class="text-[10px] text-outline">Marca 1 o varias jaulas para repartir</span>
+                </div>
+                <div id="tm-jaulas-dest-grid" class="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-surface-container-lowest"></div>
             </div>
-            <div>
-                <label class="block font-bold mb-1">Etapa al trasladar</label>
-                <select id="tm-nueva-etapa" class="w-full h-9 px-3 rounded-xl border border-outline-variant font-semibold">
-                    <option value="auto">Ajustar automáticamente a etapa de jaula destino</option>
-                    <option value="mantener">Mantener etapa actual de los cerdos</option>
-                    <option value="Precebo">Precebo</option>
-                    <option value="Crecimiento">Crecimiento</option>
-                    <option value="Engorde">Engorde</option>
-                    <option value="Gestación">Gestación</option>
-                    <option value="Maternidad">Maternidad</option>
-                </select>
+
+            <!-- Paso 2: Elegir cerdos y asignar destino individual -->
+            <div class="border border-outline-variant rounded-xl overflow-hidden">
+                <div class="px-3 py-2 bg-surface-container-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold text-on-surface">2. Cerdos a mover (<span id="tm-cerdos-sel-count" class="text-primary">0</span>)</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" onclick="filtrarSeleccionMover('todos')" class="px-2 py-0.5 rounded border border-outline-variant bg-white text-[10px] font-bold">Todos</button>
+                        <button type="button" onclick="filtrarSeleccionMover('ninguno')" class="px-2 py-0.5 rounded border border-outline-variant bg-white text-[10px] font-semibold">Ninguno</button>
+                        <button type="button" onclick="filtrarSeleccionMover('Hembra')" class="px-2 py-0.5 rounded border border-pink-300 bg-pink-50 text-pink-900 text-[10px] font-bold">Solo Hembras</button>
+                        <button type="button" onclick="filtrarSeleccionMover('Macho')" class="px-2 py-0.5 rounded border border-blue-300 bg-blue-50 text-blue-900 text-[10px] font-bold">Solo Machos</button>
+                        <span class="text-outline">|</span>
+                        <button type="button" onclick="repartirMoverEntreJaulas('equitativo')" class="px-2 py-0.5 rounded bg-primary text-on-primary text-[10px] font-bold">Repartir equit.</button>
+                        <button type="button" onclick="repartirMoverEntreJaulas('separar')" class="px-2 py-0.5 rounded bg-indigo-700 text-white text-[10px] font-bold">Separar H / M</button>
+                    </div>
+                </div>
+                <div id="tm-cerdos-list" class="max-h-52 overflow-y-auto divide-y divide-outline-variant/40 bg-surface-container-lowest">
+                    <div class="p-4 text-center text-outline">Cargando cerdos de la jaula...</div>
+                </div>
             </div>
-            <div>
-                <label class="block font-bold mb-1">Motivo / Observaciones</label>
-                <input type="text" id="tm-obs" placeholder="Ej. Cambio de fase por peso..." class="w-full h-9 px-3 rounded-xl border border-outline-variant" />
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Etapa al trasladar</label>
+                    <select id="tm-nueva-etapa" class="w-full h-9 px-3 rounded-xl border border-outline-variant font-semibold">
+                        <option value="auto">Ajustar automáticamente a etapa de cada jaula destino</option>
+                        <option value="mantener">Mantener etapa actual de los cerdos</option>
+                        <option value="Precebo">Precebo</option>
+                        <option value="Crecimiento">Crecimiento</option>
+                        <option value="Engorde">Engorde</option>
+                        <option value="Gestación">Gestación</option>
+                        <option value="Maternidad">Maternidad</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Motivo / Observaciones</label>
+                    <input type="text" id="tm-obs" placeholder="Ej. Separación por sexo / Cambio de fase..." class="w-full h-9 px-3 rounded-xl border border-outline-variant" />
+                </div>
             </div>
-            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+
+            <div id="tm-resumen-bar" class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-semibold"></div>
+
+            <div class="flex justify-end gap-2 pt-2 border-t border-outline-variant shrink-0">
                 <button type="button" onclick="cerrarModalTrasladoMasivo()" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
-                <button type="submit" class="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold">Confirmar Traslado</button>
+                <button type="submit" id="tm-btn-submit" class="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold">Confirmar Distribución</button>
             </div>
         </form>
     </div>
@@ -1203,6 +1440,75 @@
                 <button type="submit" class="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold">Guardar Peso</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- MODAL: GESTIONAR LÍNEAS GENÉTICAS / RAZAS DE LA GRANJA -->
+<div id="modal-gestionar-razas" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/55 p-4 overflow-y-auto">
+    <div class="w-full max-w-2xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4 my-8 max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <div>
+                <h3 class="font-headline font-bold text-base text-on-surface flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-primary text-[19px]">genetics</span>
+                    <span>Razas y Líneas Genéticas de la Granja</span>
+                </h3>
+                <p class="text-[11px] text-outline">Crea, edita o elimina las razas disponibles para toda la granja.</p>
+            </div>
+            <button type="button" onclick="cerrarModalGestionarRazas()" class="text-outline hover:text-on-surface">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+
+        <form onsubmit="guardarRazaAjax(event)" class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant space-y-2.5 text-xs">
+            <input type="hidden" id="raza-id" />
+            <div class="flex items-center justify-between">
+                <span id="raza-form-titulo" class="font-bold text-primary">Nueva Raza / Línea Genética</span>
+                <button type="button" id="raza-btn-limpiar" onclick="limpiarFormRaza()" class="hidden text-[11px] font-semibold text-outline hover:underline">Cancelar edición</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                    <label class="block font-bold mb-1">Nombre de Raza / Línea *</label>
+                    <input type="text" id="raza-nombre" required placeholder="Ej: Yorkshire x Landrace F1, Duroc..." class="w-full px-3 py-1.5 rounded-lg border border-outline-variant bg-white font-semibold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Casa Genética / Origen</label>
+                    <input type="text" id="raza-casa" value="Propia / Mixta" placeholder="Topigs, DanBred, Propia..." class="w-full px-3 py-1.5 rounded-lg border border-outline-variant bg-white" />
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+                <div>
+                    <label class="block font-bold mb-1">GMD Obj. (g/d)</label>
+                    <input type="number" min="0" id="raza-gmd" value="950" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white font-mono font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">FCR Objetivo</label>
+                    <input type="number" step="0.01" min="0" id="raza-fcr" value="2.40" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white font-mono font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Prolificidad (NV)</label>
+                    <input type="number" step="0.01" min="0" id="raza-prol" value="14.50" class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white font-mono font-bold" />
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                <div class="sm:col-span-2">
+                    <label class="block font-bold mb-1">Características / Notas</label>
+                    <input type="text" id="raza-desc" placeholder="Aptitud materna, rusticidad, rendimiento magro..." class="w-full px-3 py-1.5 rounded-lg border border-outline-variant bg-white" />
+                </div>
+                <button type="submit" id="raza-btn-guardar" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold hover:bg-secondary">
+                    Guardar Raza
+                </button>
+            </div>
+        </form>
+
+        <div class="border border-outline-variant rounded-xl overflow-hidden text-xs">
+            <div class="px-3 py-2 bg-surface-container-low font-bold flex items-center justify-between border-b border-outline-variant">
+                <span>Razas Registradas en PostgreSQL</span>
+                <span id="raza-total-badge" class="font-mono text-primary">0 razas</span>
+            </div>
+            <div id="raza-lista-body" class="max-h-60 overflow-y-auto divide-y divide-surface-container">
+                <div class="p-4 text-center text-outline">Cargando razas...</div>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -1429,6 +1735,13 @@
         if (document.getElementById("ind-origen-nac")) document.getElementById("ind-origen-nac").checked = true;
         if (document.getElementById("ind-prov")) document.getElementById("ind-prov").value = "";
         if (document.getElementById("ind-costo")) document.getElementById("ind-costo").value = "0";
+        if (document.getElementById("input-cerdo-madre")) document.getElementById("input-cerdo-madre").value = "";
+        if (document.getElementById("input-cerdo-madre-raza")) document.getElementById("input-cerdo-madre-raza").value = "";
+        if (document.getElementById("input-cerdo-padre")) document.getElementById("input-cerdo-padre").value = "";
+        if (document.getElementById("input-cerdo-padre-raza")) document.getElementById("input-cerdo-padre-raza").value = "";
+        if (document.getElementById("input-cerdo-camada")) document.getElementById("input-cerdo-camada").value = "";
+        if (document.getElementById("input-cerdo-pesonac")) document.getElementById("input-cerdo-pesonac").value = "";
+        if (document.getElementById("input-cerdo-destete")) document.getElementById("input-cerdo-destete").value = "";
         toggleOrigenIndividual();
 
         recalcularModalEnVivo();
@@ -1459,6 +1772,13 @@
             document.getElementById("ind-costo").value = cerdo.CostoCompraUsd > 0 ? Number(cerdo.CostoCompraUsd).toFixed(2) : "0";
             if (cerdo.CostoCompraUsd > 0 && document.getElementById("ind-moneda")) document.getElementById("ind-moneda").value = "USD";
         }
+        if (document.getElementById("input-cerdo-madre")) document.getElementById("input-cerdo-madre").value = cerdo.MadreCrotal || "";
+        if (document.getElementById("input-cerdo-madre-raza")) document.getElementById("input-cerdo-madre-raza").value = cerdo.MadreRaza || "";
+        if (document.getElementById("input-cerdo-padre")) document.getElementById("input-cerdo-padre").value = cerdo.PadreCodigo || "";
+        if (document.getElementById("input-cerdo-padre-raza")) document.getElementById("input-cerdo-padre-raza").value = cerdo.PadreRaza || "";
+        if (document.getElementById("input-cerdo-camada")) document.getElementById("input-cerdo-camada").value = cerdo.NumeroCamada || "";
+        if (document.getElementById("input-cerdo-pesonac")) document.getElementById("input-cerdo-pesonac").value = cerdo.PesoNacimientoKg != null ? cerdo.PesoNacimientoKg : "";
+        if (document.getElementById("input-cerdo-destete")) document.getElementById("input-cerdo-destete").value = cerdo.FechaDestete ? String(cerdo.FechaDestete).split("T")[0] : "";
         toggleOrigenIndividual();
 
         recalcularModalEnVivo();
@@ -1527,32 +1847,169 @@
         document.getElementById("modal-preview-calculo").innerHTML = html;
     }
 
-    // Modal Ficha Completa
-    function verFichaCerdo(id) {
-        const cerdo = cerdosData.find(c => c.Id.toLowerCase() === id.toLowerCase());
-        if (!cerdo) return;
+    let fichaCerdoActualId = "";
+    let fichaCerdoActualData = null;
 
-        document.getElementById("modal-ficha-titulo").innerText = `Ficha Técnica Zootécnica - Cerdo ${cerdo.Crotal}`;
+    function autocompletarRazaMadre(val) {
+        const inp = document.getElementById("input-cerdo-madre-raza");
+        if (!inp || !val) return;
+        const opt = Array.from(document.querySelectorAll("#datalist-madres-pedigri option"))
+            .find(o => (o.value || "").toLowerCase() === val.trim().toLowerCase());
+        if (opt?.dataset?.raza && !inp.value) inp.value = opt.dataset.raza;
+    }
+
+    function autocompletarRazaPadre(val) {
+        const inp = document.getElementById("input-cerdo-padre-raza");
+        if (!inp || !val) return;
+        const opt = Array.from(document.querySelectorAll("#datalist-padres-pedigri option"))
+            .find(o => (o.value || "").toLowerCase() === val.trim().toLowerCase());
+        if (opt?.dataset?.raza && !inp.value) inp.value = opt.dataset.raza;
+    }
+
+    // Modal Ficha Completa (con Pedigrí Madre/Padre + Historial Real de Vacunas)
+    async function verFichaCerdo(id) {
+        const fallback = cerdosData.find(c => c.Id.toLowerCase() === id.toLowerCase());
+        fichaCerdoActualId = id;
+        fichaCerdoActualData = null;
+
+        document.getElementById("modal-ficha-titulo").innerText = fallback
+            ? `Ficha Técnica Zootécnica — Cerdo ${fallback.Crotal}`
+            : "Ficha Técnica Zootécnica";
+        document.getElementById("modal-ficha-body").innerHTML = '<div class="py-12 text-center text-xs text-outline">Cargando ficha técnica, genealogía e historial vacunal real...</div>';
+        document.getElementById("modal-ficha").classList.remove("hidden");
+        document.getElementById("modal-ficha").classList.add("flex");
+
+        let ficha = null;
+        try {
+            const res = await fetch(`/api/v1/cerdos/${id}/ficha`);
+            if (res.ok) {
+                const json = await res.json();
+                ficha = json.ficha || null;
+            }
+        } catch { /* usa fallback local si falla red */ }
+
+        fichaCerdoActualData = ficha;
+        const d = ficha || fallback;
+        if (!d) {
+            document.getElementById("modal-ficha-body").innerHTML = '<div class="py-8 text-center text-error text-xs">No se pudo cargar la información del cerdo.</div>';
+            return;
+        }
+
+        const g = (p, c) => d[c] ?? d[p];
+        const crotal = g("Crotal", "crotal") || "";
+        const rfid = g("Rfid", "rfid") || "";
+        const sexo = g("Sexo", "sexo") || "";
+        const genetica = g("LineaGenetica", "lineaGenetica") || "";
+        const sanitario = g("EstatusSanitario", "estatusSanitario") || "";
+        const jaulaCod = g("JaulaCodigo", "jaulaCodigo") || "";
+        const jaulaNom = g("JaulaNombre", "jaulaNombre") || "";
+        const galponNom = g("GalponNombre", "galponNombre") || "";
+        const loteCod = g("LoteCodigo", "loteCodigo") || "";
+        const diasVida = g("DiasVida", "diasVida") ?? 0;
+        const fechaNac = String(g("FechaNacimiento", "fechaNacimiento") || "").split("T")[0];
+        const pesoKg = Number(g("PesoActualKg", "pesoActualKg") || 0);
+        const subEtapa = g("SubEtapa", "subEtapa") || "";
+        const etapaActual = g("EtapaActual", "etapaActual") || "";
+        const consumoDiarioKg = Number(g("ConsumoDiarioKg", "consumoDiarioKg") || 0);
+        const consumoDiarioG = g("ConsumoDiarioGramos", "consumoDiarioGramos") ?? 0;
+        const tomasDia = g("TomasAlDia", "tomasAlDia") ?? 2;
+        const alimentoTipo = g("AlimentoTipo", "alimentoTipo") || "";
+        const cantTomaG = g("CantidadPorTomaGramos", "cantidadPorTomaGramos") ?? 0;
+        const cantTomaKg = Number(g("CantidadPorTomaKg", "cantidadPorTomaKg") || 0);
+        const horarios = g("HorariosSugeridos", "horariosSugeridos") || "";
+        const recNut = g("RecomendacionNutricional", "recomendacionNutricional") || "";
+        const obs = g("Observaciones", "observaciones") || "";
+
+        const madreCrotal = g("MadreCrotal", "madreCrotal") || "";
+        const madreRaza = g("MadreRaza", "madreRaza") || "";
+        const madreParidad = g("MadreParidad", "madreParidad");
+        const padreCodigo = g("PadreCodigo", "padreCodigo") || "";
+        const padreNombre = g("PadreNombre", "padreNombre") || "";
+        const padreRaza = g("PadreRaza", "padreRaza") || "";
+        const padreTipo = g("PadreTipo", "padreTipo") || "";
+        const numCamada = g("NumeroCamada", "numeroCamada") || "";
+        const pesoNac = g("PesoNacimientoKg", "pesoNacimientoKg");
+        const fechaDestete = g("FechaDestete", "fechaDestete");
+        const hermanos = g("HermanosCamada", "hermanosCamada") || [];
+
+        const historialVacunas = g("HistorialVacunas", "historialVacunas") || [];
+        const historialPesajes = g("HistorialPesajes", "historialPesajes") || [];
+        const planVac = g("PlanVacunacion", "planVacunacion") || [];
+
+        let vacRealHtml = "";
+        if (historialVacunas.length === 0) {
+            vacRealHtml = '<tr><td colspan="5" class="p-4 text-center text-outline">Aún no hay vacunas o tratamientos registrados en PostgreSQL para este animal o su lote.</td></tr>';
+        } else {
+            vacRealHtml = historialVacunas.map(v => {
+                const fv = String(v.fechaAplicacion ?? v.FechaAplicacion ?? "").split("T")[0];
+                const med = v.nombreMedicamento ?? v.NombreMedicamento ?? "";
+                const dos = `${v.dosisAplicada ?? v.DosisAplicada ?? 0} ${v.unidadMedida ?? v.UnidadMedida ?? "ml"} (${v.viaAdministracion ?? v.ViaAdministracion ?? ""})`;
+                const diag = v.diagnostico ?? v.Diagnostico ?? "";
+                const vet = v.veterinarioResponsable ?? v.VeterinarioResponsable ?? "";
+                const mat = v.matriculaVeterinario ?? v.MatriculaVeterinario ?? "";
+                const alc = v.alcance ?? v.Alcance ?? "Individual";
+                return `
+                    <tr class="hover:bg-surface-container-low/60">
+                        <td class="p-2.5 font-mono font-semibold whitespace-nowrap">${fv}</td>
+                        <td class="p-2.5 font-bold text-on-surface">${escHtmlRaza(med)} <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9px]">${escHtmlRaza(alc)}</span></td>
+                        <td class="p-2.5">${escHtmlRaza(dos)}</td>
+                        <td class="p-2.5 text-on-surface-variant">${escHtmlRaza(diag)}</td>
+                        <td class="p-2.5 text-outline">${escHtmlRaza(vet)}${mat ? ` (Mat. ${escHtmlRaza(mat)})` : ""}</td>
+                    </tr>`;
+            }).join("");
+        }
 
         let vacunasRows = "";
-        cerdo.PlanVacunacion.forEach(v => {
-            const fechaStr = v.FechaEstimada.split("T")[0];
+        planVac.forEach(v => {
+            const fechaStr = String(v.FechaEstimada ?? v.fechaEstimada ?? "").split("T")[0];
+            const nombreBio = v.VacunaBiológico ?? v.vacunaBiológico ?? v.vacunaBiologico ?? "";
+            const aplicadaReal = historialVacunas.some(hv => {
+                const nm = (hv.nombreMedicamento ?? hv.NombreMedicamento ?? "").toLowerCase();
+                const dg = (hv.diagnostico ?? hv.Diagnostico ?? "").toLowerCase();
+                const token = nombreBio.toLowerCase().split(" ")[0];
+                return token.length >= 4 && (nm.includes(token) || dg.includes(token));
+            });
+            const badgeHtml = aplicadaReal
+                ? `<span class="inline-flex items-center gap-1 text-10px font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300"><span class="material-symbols-outlined text-12px">verified</span>Aplicada (Real)</span>`
+                : `<span class="inline-flex items-center gap-1 text-10px font-bold px-2 py-0.5 rounded-full ${v.BadgeClass ?? v.badgeClass ?? ""}">
+                        <span class="material-symbols-outlined text-12px">${v.Icono ?? v.icono ?? "vaccines"}</span>
+                        ${v.Estado ?? v.estado ?? ""}
+                   </span>`;
             vacunasRows += `
                 <tr class="hover:bg-surface-container-low transition-colors">
-                    <td class="p-2.5 font-bold tabular-nums">Día ${v.DiaVidaProgramado}</td>
+                    <td class="p-2.5 font-bold tabular-nums">Día ${v.DiaVidaProgramado ?? v.diaVidaProgramado}</td>
                     <td class="p-2.5 font-medium tabular-nums">${fechaStr}</td>
-                    <td class="p-2.5 font-bold text-on-surface">${v.VacunaBiológico}</td>
-                    <td class="p-2.5 text-11px text-on-surface-variant">${v.EnfermedadPrevenida}</td>
-                    <td class="p-2.5 text-11px">${v.Dosis} (${v.Via})</td>
-                    <td class="p-2.5">
-                        <span class="inline-flex items-center gap-1 text-10px font-bold px-2 py-0.5 rounded-full ${v.BadgeClass}">
-                            <span class="material-symbols-outlined text-12px">${v.Icono}</span>
-                            ${v.Estado}
-                        </span>
-                    </td>
-                </tr>
-            `;
+                    <td class="p-2.5 font-bold text-on-surface">${escHtmlRaza(nombreBio)}</td>
+                    <td class="p-2.5 text-11px text-on-surface-variant">${escHtmlRaza(v.EnfermedadPrevenida ?? v.enfermedadPrevenida ?? "")}</td>
+                    <td class="p-2.5 text-11px">${escHtmlRaza(v.Dosis ?? v.dosis ?? "")} (${escHtmlRaza(v.Via ?? v.via ?? "")})</td>
+                    <td class="p-2.5">${badgeHtml}</td>
+                </tr>`;
         });
+
+        let pesajesHtml = "";
+        if (historialPesajes.length > 0) {
+            pesajesHtml = `
+                <div class="rounded-xl border border-outline-variant bg-surface-container-lowest overflow-hidden">
+                    <div class="p-3 bg-surface-container-low/60 border-b border-outline-variant flex items-center justify-between">
+                        <span class="font-bold text-xs uppercase tracking-wider text-on-surface">Historial de Pesajes Registrados</span>
+                        <span class="text-[11px] text-outline">${historialPesajes.length} registro(s)</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead><tr class="border-b border-outline-variant text-outline font-bold"><th class="p-2">Fecha</th><th class="p-2">Peso</th><th class="p-2">GMD</th><th class="p-2">Observación</th></tr></thead>
+                            <tbody class="divide-y divide-outline-variant/40">
+                                ${historialPesajes.map(ps => `
+                                    <tr>
+                                        <td class="p-2 font-mono">${String(ps.fechaPesaje ?? "").split("T")[0]}</td>
+                                        <td class="p-2 font-bold">${Number(ps.pesoPromedioKg ?? 0).toFixed(2)} kg</td>
+                                        <td class="p-2 font-mono">${ps.gmdGDia != null ? Number(ps.gmdGDia).toFixed(0) + " g/d" : "—"}</td>
+                                        <td class="p-2 text-outline">${escHtmlRaza(ps.observaciones || "—")}</td>
+                                    </tr>`).join("")}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>`;
+        }
 
         const html = `
             <!-- Encabezado del Cerdo -->
@@ -1562,15 +2019,50 @@
                         <span class="material-symbols-outlined text-28px">pets</span>
                     </div>
                     <div>
-                        <div class="text-xl font-headline font-bold text-on-surface">${cerdo.Crotal} <span class="text-xs text-outline font-normal">(${cerdo.Rfid || "Sin RFID"})</span></div>
-                        <div class="text-xs text-on-surface-variant mt-0.5">${cerdo.Sexo} | ${cerdo.LineaGenetica} | Estatus: <strong class="text-emerald-700">${cerdo.EstatusSanitario}</strong></div>
+                        <div class="text-xl font-headline font-bold text-on-surface">${escHtmlRaza(crotal)} <span class="text-xs text-outline font-normal">(${escHtmlRaza(rfid || "Sin RFID")})</span></div>
+                        <div class="text-xs text-on-surface-variant mt-0.5">${escHtmlRaza(sexo)} | ${escHtmlRaza(genetica)} ${loteCod ? `| Lote: <strong>${escHtmlRaza(loteCod)}</strong>` : ""} | Estatus: <strong class="text-emerald-700">${escHtmlRaza(sanitario)}</strong></div>
                     </div>
                 </div>
-                <div class="flex items-center gap-3">
-                    <div class="text-right">
-                        <div class="text-xs text-outline font-bold uppercase">Ubicación Actual</div>
-                        <div class="text-sm font-bold text-primary">${cerdo.JaulaCodigo} - ${cerdo.JaulaNombre}</div>
-                        <div class="text-10px text-on-surface-variant">${cerdo.GalponNombre}</div>
+                <div class="text-right">
+                    <div class="text-xs text-outline font-bold uppercase">Ubicación Actual</div>
+                    <div class="text-sm font-bold text-primary">${escHtmlRaza(jaulaCod)} - ${escHtmlRaza(jaulaNom)}</div>
+                    <div class="text-10px text-on-surface-variant">${escHtmlRaza(galponNom)}</div>
+                </div>
+            </div>
+
+            <!-- Tarjeta de Genealogía / Pedigrí (Madre, Padre, Camada) -->
+            <div class="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 text-xs space-y-2.5">
+                <div class="flex items-center justify-between border-b border-indigo-200/70 pb-2">
+                    <div class="flex items-center gap-2 font-bold uppercase tracking-wider text-indigo-950">
+                        <span class="material-symbols-outlined text-indigo-700 text-18px">family_history</span>
+                        <span>Genealogía &amp; Trazabilidad Genética (Pedigrí)</span>
+                    </div>
+                    ${numCamada ? `<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 font-bold text-[10px]">Camada: ${escHtmlRaza(numCamada)}</span>` : ""}
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="p-2.5 rounded-lg bg-white border border-indigo-100">
+                        <div class="text-[10px] font-bold uppercase text-pink-800">Madre (Cerda Reproductora)</div>
+                        <div class="text-sm font-extrabold text-on-surface mt-0.5">${escHtmlRaza(madreCrotal || "No registrada")}</div>
+                        <div class="text-[11px] text-outline mt-0.5">
+                            Raza: <strong>${escHtmlRaza(madreRaza || "—")}</strong>
+                            ${madreParidad != null ? ` · Paridad: ${madreParidad}` : ""}
+                        </div>
+                    </div>
+                    <div class="p-2.5 rounded-lg bg-white border border-indigo-100">
+                        <div class="text-[10px] font-bold uppercase text-blue-800">Padre (Verraco / Línea Seminal)</div>
+                        <div class="text-sm font-extrabold text-on-surface mt-0.5">${escHtmlRaza(padreCodigo || "No registrado")}${padreNombre ? ` · ${escHtmlRaza(padreNombre)}` : ""}</div>
+                        <div class="text-[11px] text-outline mt-0.5">
+                            Raza: <strong>${escHtmlRaza(padreRaza || "—")}</strong>
+                            ${padreTipo ? ` · ${escHtmlRaza(padreTipo)}` : ""}
+                        </div>
+                    </div>
+                    <div class="p-2.5 rounded-lg bg-white border border-indigo-100">
+                        <div class="text-[10px] font-bold uppercase text-indigo-800">Datos de Nacimiento &amp; Camada</div>
+                        <div class="text-[11px] text-on-surface mt-0.5">Peso al nacer: <strong>${pesoNac != null ? Number(pesoNac).toFixed(2) + " kg" : "—"}</strong></div>
+                        <div class="text-[11px] text-on-surface">Destete: <strong>${fechaDestete ? String(fechaDestete).split("T")[0] : "—"}</strong></div>
+                        <div class="text-[10px] text-outline mt-0.5 truncate" title="${escHtmlRaza(hermanos.join(", "))}">
+                            Hermanos: ${hermanos.length > 0 ? escHtmlRaza(hermanos.slice(0, 6).join(", ")) + (hermanos.length > 6 ? ` (+${hermanos.length - 6})` : "") : "—"}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1579,23 +2071,23 @@
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-lowest">
                     <span class="text-outline text-10px font-bold uppercase">Edad Exacta</span>
-                    <div class="text-lg font-bold text-on-surface tabular-nums mt-0.5">${cerdo.DiasVida} días</div>
-                    <div class="text-10px text-outline">Nacido el ${cerdo.FechaNacimiento.split("T")[0]}</div>
+                    <div class="text-lg font-bold text-on-surface tabular-nums mt-0.5">${diasVida} días</div>
+                    <div class="text-10px text-outline">Nacido el ${fechaNac}</div>
                 </div>
                 <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-lowest">
                     <span class="text-outline text-10px font-bold uppercase">Peso Actual</span>
-                    <div class="text-lg font-bold text-on-surface tabular-nums mt-0.5">${cerdo.PesoActualKg.toFixed(2)} kg</div>
-                    <div class="text-10px text-primary font-semibold">${cerdo.SubEtapa}</div>
+                    <div class="text-lg font-bold text-on-surface tabular-nums mt-0.5">${pesoKg.toFixed(2)} kg</div>
+                    <div class="text-10px text-primary font-semibold">${escHtmlRaza(subEtapa)}</div>
                 </div>
                 <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-lowest">
                     <span class="text-outline text-10px font-bold uppercase">Etapa Zootécnica</span>
-                    <div class="text-sm font-bold text-primary mt-1">${cerdo.EtapaActual}</div>
+                    <div class="text-sm font-bold text-primary mt-1">${escHtmlRaza(etapaActual)}</div>
                     <div class="text-10px text-outline">Clasificación zootécnica</div>
                 </div>
                 <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-lowest">
                     <span class="text-outline text-10px font-bold uppercase">Ración Diaria Total</span>
-                    <div class="text-lg font-bold text-emerald-800 tabular-nums mt-0.5">${cerdo.ConsumoDiarioKg.toFixed(2)} kg/día</div>
-                    <div class="text-10px text-outline">${cerdo.ConsumoDiarioGramos} gramos al día</div>
+                    <div class="text-lg font-bold text-emerald-800 tabular-nums mt-0.5">${consumoDiarioKg.toFixed(2)} kg/día</div>
+                    <div class="text-10px text-outline">${consumoDiarioG} gramos al día</div>
                 </div>
             </div>
 
@@ -1607,37 +2099,66 @@
                         <h4 class="font-bold text-xs uppercase tracking-wider text-on-surface">Plan Nutricional: División de Tomas Diarias</h4>
                     </div>
                     <span class="px-2.5 py-0.5 rounded-full text-10px font-bold bg-primary/10 text-primary">
-                        ${cerdo.TomasAlDia} Tomas Diarias
+                        ${tomasDia} Tomas Diarias
                     </span>
                 </div>
                 <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                     <div>
                         <div class="text-outline text-11px font-bold">Fórmula / Tipo de Alimento:</div>
-                        <div class="font-bold text-on-surface mt-0.5">${cerdo.AlimentoTipo}</div>
+                        <div class="font-bold text-on-surface mt-0.5">${escHtmlRaza(alimentoTipo)}</div>
                         <div class="text-outline text-11px font-bold mt-2">Dosis por Toma:</div>
-                        <div class="text-sm font-bold text-primary mt-0.5">${cerdo.CantidadPorTomaGramos} gramos por servicio (${cerdo.CantidadPorTomaKg.toFixed(3)} kg)</div>
+                        <div class="text-sm font-bold text-primary mt-0.5">${cantTomaG} gramos por servicio (${cantTomaKg.toFixed(3)} kg)</div>
                     </div>
                     <div>
                         <div class="text-outline text-11px font-bold">Horarios de Alimentación Recomendados:</div>
                         <div class="font-bold text-on-surface mt-0.5 flex items-center gap-1.5">
                             <span class="material-symbols-outlined text-14px text-primary">schedule</span>
-                            ${cerdo.HorariosSugeridos}
+                            ${escHtmlRaza(horarios)}
                         </div>
                         <div class="text-10px text-on-surface-variant mt-2 bg-surface-container-low p-2 rounded-lg border border-outline-variant/40">
-                            <strong>Manejo:</strong> ${cerdo.RecomendacionNutricional}
+                            <strong>Manejo:</strong> ${escHtmlRaza(recNut)}${obs ? `<br/><strong>Notas:</strong> ${escHtmlRaza(obs)}` : ""}
                         </div>
                     </div>
                 </div>
             </div>
 
-            <!-- Calendario Vacunal Cronológico -->
+            <!-- Historial Real de Vacunas & Tratamientos Aplicados -->
+            <div class="rounded-xl border border-emerald-300 bg-surface-container-lowest overflow-hidden">
+                <div class="p-3.5 bg-emerald-50/70 border-b border-emerald-200 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="material-symbols-outlined text-emerald-700 text-18px">verified</span>
+                        <h4 class="font-bold text-xs uppercase tracking-wider text-emerald-950">Historial Real de Vacunas &amp; Tratamientos Aplicados (${historialVacunas.length})</h4>
+                    </div>
+                    <span class="text-11px font-medium text-emerald-800">Registro clínico certificado (Individual y Lote)</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="border-b border-outline-variant text-outline bg-surface-container-low/30 font-bold">
+                                <th class="p-2.5">Fecha</th>
+                                <th class="p-2.5">Vacuna / Medicamento</th>
+                                <th class="p-2.5">Dosis &amp; Vía</th>
+                                <th class="p-2.5">Diagnóstico / Motivo</th>
+                                <th class="p-2.5">Veterinario Responsable</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-outline-variant/40">
+                            ${vacRealHtml}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            ${pesajesHtml}
+
+            <!-- Calendario Vacunal Cronológico Proyectado -->
             <div class="rounded-xl border border-outline-variant bg-surface-container-lowest overflow-hidden">
                 <div class="p-3.5 bg-surface-container-low/60 border-b border-outline-variant flex items-center justify-between">
                     <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-rose-700 text-18px">vaccines</span>
-                        <h4 class="font-bold text-xs uppercase tracking-wider text-on-surface">Calendario Sanitario &amp; Profilaxis Biológica</h4>
+                        <h4 class="font-bold text-xs uppercase tracking-wider text-on-surface">Esquema Vacunal Proyectado</h4>
                     </div>
-                    <span class="text-11px font-medium text-outline">Proyectado según fecha de nacimiento</span>
+                    <span class="text-11px font-medium text-outline">Según fecha de nacimiento y protocolos BD</span>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left border-collapse text-xs">
@@ -1648,7 +2169,7 @@
                                 <th class="p-2.5">Vacuna / Fármaco</th>
                                 <th class="p-2.5">Patógeno / Prevención</th>
                                 <th class="p-2.5">Dosis &amp; Vía</th>
-                                <th class="p-2.5">Estado para este Cerdo</th>
+                                <th class="p-2.5">Estado</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-outline-variant/40">
@@ -1660,8 +2181,106 @@
         `;
 
         document.getElementById("modal-ficha-body").innerHTML = html;
-        document.getElementById("modal-ficha").classList.remove("hidden");
-        document.getElementById("modal-ficha").classList.add("flex");
+    }
+
+    function imprimirFichaTecnica() {
+        const body = document.getElementById("modal-ficha-body")?.innerHTML || "";
+        const titulo = document.getElementById("modal-ficha-titulo")?.innerText || "Ficha Técnica";
+        const win = window.open("", "_blank", "width=960,height=780");
+        if (!win) { window.print(); return; }
+        win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escHtmlRaza(titulo)}</title>
+            <script src="https://cdn.tailwindcss.com"><\/script>
+            <style>body{font-family:system-ui,sans-serif;padding:24px;color:#111} .material-symbols-outlined{display:none} @@media print{button{display:none}}</style>
+            </head><body><h1 style="font-size:18px;font-weight:800;margin-bottom:12px;">${escHtmlRaza(titulo)}</h1><div style="display:flex;flex-direction:column;gap:14px;">${body}</div>
+            <script>setTimeout(()=>window.print(),450);<\/script></body></html>`);
+        win.document.close();
+    }
+
+    async function abrirCartaVentaCerdoActual() {
+        if (!fichaCerdoActualId) return;
+        try {
+            const res = await fetch(`/api/v1/carta-venta?cerdoId=${fichaCerdoActualId}`);
+            const data = await res.json();
+            if (!res.ok || !data.carta) throw new Error(data.error || "No se pudo generar la Carta de Venta.");
+            const c = data.carta;
+            const compradorNom = prompt("Nombre del Comprador / Matadero (para imprimir en la Carta de Venta):", c.compradorNombre || "") ?? "";
+            const compradorCed = prompt("Cédula / RUC del Comprador (opcional):", "") ?? "";
+            const precioStr = prompt("Precio acordado C$ o USD (opcional, ej. C$ 8,500):", "") ?? "";
+            const a = (c.animales || [])[0] || {};
+            const vacs = c.historialVacunas || [];
+            const vacRows = vacs.length === 0
+                ? '<tr><td colspan="5" style="padding:8px;text-align:center;color:#666">Sin vacunas/tratamientos clínicos registrados en BD.</td></tr>'
+                : vacs.map(v => `<tr>
+                    <td style="padding:6px;border-bottom:1px solid #ddd">${String(v.fechaAplicacion || "").split("T")[0]}</td>
+                    <td style="padding:6px;border-bottom:1px solid #ddd"><strong>${escHtmlRaza(v.nombreMedicamento)}</strong> (${escHtmlRaza(v.alcance)})</td>
+                    <td style="padding:6px;border-bottom:1px solid #ddd">${v.dosisAplicada} ${escHtmlRaza(v.unidadMedida)} · ${escHtmlRaza(v.viaAdministracion)}</td>
+                    <td style="padding:6px;border-bottom:1px solid #ddd">${escHtmlRaza(v.diagnostico)}</td>
+                    <td style="padding:6px;border-bottom:1px solid #ddd">${escHtmlRaza(v.veterinarioResponsable)}${v.matriculaVeterinario ? " (" + escHtmlRaza(v.matriculaVeterinario) + ")" : ""}</td>
+                </tr>`).join("");
+
+            const win = window.open("", "_blank", "width=920,height=840");
+            if (!win) { window.showToast("Permite ventanas emergentes para imprimir la Carta de Venta.", "error"); return; }
+            win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Carta de Venta ${escHtmlRaza(c.numeroCarta)}</title>
+                <style>
+                    body{font-family:Georgia,serif;padding:32px;color:#1b1f1c;line-height:1.45;font-size:13px}
+                    .head{display:flex;justify-content:space-between;border-bottom:3px solid #2e4a2b;padding-bottom:12px;margin-bottom:18px}
+                    h1{margin:0;font-size:20px;color:#2e4a2b;letter-spacing:0.5px}
+                    .box{border:1px solid #cbd5c9;border-radius:8px;padding:12px;margin-bottom:14px;background:#fafcf9}
+                    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+                    table{width:100%;border-collapse:collapse;font-size:12px;font-family:system-ui,sans-serif}
+                    th{background:#eef3ec;text-align:left;padding:7px;border-bottom:2px solid #cbd5c9}
+                    .firmas{display:grid;grid-template-columns:1fr 1fr 1fr;gap:28px;margin-top:46px;text-align:center}
+                    .linea{border-top:1px solid #333;padding-top:6px;font-size:11px}
+                </style></head><body>
+                <div class="head">
+                    <div>
+                        <h1>CARTA DE VENTA PORCINA &amp; CERTIFICADO SANITARIO</h1>
+                        <div><strong>${escHtmlRaza(c.granjaNombre)}</strong> (${escHtmlRaza(c.granjaCodigo)}) · ${escHtmlRaza(c.granjaUbicacion || "Nicaragua")}</div>
+                        <div style="font-size:11px;color:#4a5d48">Estatus Sanitario: ${escHtmlRaza(c.estatusSanitarioNacional || "Vigente")}</div>
+                    </div>
+                    <div style="text-align:right">
+                        <div style="font-family:monospace;font-weight:bold;font-size:14px">${escHtmlRaza(c.numeroCarta)}</div>
+                        <div>Fecha de emisión: <strong>${String(c.fechaEmision || "").split("T")[0]}</strong></div>
+                        ${precioStr ? `<div>Monto / Valor: <strong>${escHtmlRaza(precioStr)}</strong></div>` : ""}
+                    </div>
+                </div>
+                <div class="grid2">
+                    <div class="box">
+                        <strong>DATOS DEL COMPRADOR</strong><br/>
+                        Nombre / Razón Social: <strong>${escHtmlRaza(compradorNom || "____________________________")}</strong><br/>
+                        Cédula / RUC: ${escHtmlRaza(compradorCed || "_______________________")}
+                    </div>
+                    <div class="box">
+                        <strong>IDENTIFICACIÓN DEL ANIMAL</strong><br/>
+                        Crotal / Arete: <strong>${escHtmlRaza(a.crotal)}</strong> (RFID: ${escHtmlRaza(a.rfid || "N/A")})<br/>
+                        Sexo: ${escHtmlRaza(a.sexo)} · Raza: <strong>${escHtmlRaza(a.lineaGenetica)}</strong> · Edad: ${a.diasVida} días · Peso: <strong>${Number(a.pesoActualKg || 0).toFixed(2)} kg</strong>
+                    </div>
+                </div>
+                <div class="box">
+                    <strong>GENEALOGÍA CERTIFICADA (PEDIGRÍ)</strong>
+                    <div class="grid2" style="margin-top:6px">
+                        <div>Madre (Caravana): <strong>${escHtmlRaza(a.madreCrotal || "No registrada")}</strong> · Raza: ${escHtmlRaza(a.madreRaza || "—")}</div>
+                        <div>Padre (Verraco): <strong>${escHtmlRaza(a.padreCodigo || "No registrado")}</strong> · Raza: ${escHtmlRaza(a.padreRaza || "—")} · Camada: ${escHtmlRaza(a.numeroCamada || "—")}</div>
+                    </div>
+                </div>
+                <div class="box">
+                    <strong>HISTORIAL OFICIAL DE VACUNAS Y TRATAMIENTOS APLICADOS</strong>
+                    <table style="margin-top:8px">
+                        <thead><tr><th>Fecha</th><th>Vacuna / Biológico</th><th>Dosis y Vía</th><th>Diagnóstico / Plan</th><th>Veterinario</th></tr></thead>
+                        <tbody>${vacRows}</tbody>
+                    </table>
+                </div>
+                <p style="font-size:11px;color:#444">Se extiende la presente Carta de Venta haciendo constar la propiedad, procedencia genética y trazabilidad sanitaria del ejemplar detallado.</p>
+                <div class="firmas">
+                    <div class="linea"><strong>Vendedor / Granja</strong><br/>${escHtmlRaza(c.granjaNombre)}</div>
+                    <div class="linea"><strong>Comprador</strong><br/>${escHtmlRaza(compradorNom || "Firma / Cédula")}</div>
+                    <div class="linea"><strong>Médico Veterinario</strong><br/>Certificación Sanitaria</div>
+                </div>
+                <script>setTimeout(()=>window.print(),350);<\/script></body></html>`);
+            win.document.close();
+        } catch (err) {
+            window.showToast(err.message || "Error al generar la Carta de Venta.", "error");
+        }
     }
 
     function cerrarModalFicha() {
@@ -1828,14 +2447,375 @@
         if (wrap) wrap.classList.toggle("hidden", !esCompra);
     }
 
+    // Estado para distribución en jaulas (Panel Varios & Panel Meter Lote)
+    const distState = { lj: [], ml: [] };
+
+    function renderTablaDistribucionIngreso(prefix) {
+        const listEl = document.getElementById(`${prefix}-dist-list`);
+        if (!listEl) return;
+        const rows = distState[prefix];
+        const totalH = rows.filter(r => r.checked).reduce((s, r) => s + r.h, 0);
+        const totalM = rows.filter(r => r.checked).reduce((s, r) => s + r.m, 0);
+
+        listEl.innerHTML = rows.map((r, idx) => {
+            const j = r.jaula;
+            const totRow = r.checked ? (r.h + r.m) : 0;
+            const proy = j.OcupacionActual + totRow;
+            const excede = j.CapacidadMaxima > 0 && proy > j.CapacidadMaxima;
+            const cupoCls = excede ? "text-amber-800 font-bold" : "text-emerald-800 font-semibold";
+            return `
+                <div class="px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${r.checked ? "bg-primary-fixed/15" : ""}">
+                    <label class="flex items-center gap-2 min-w-[200px] flex-1 cursor-pointer">
+                        <input type="checkbox" ${r.checked ? "checked" : ""} onchange="toggleJaulaIngreso('${prefix}', ${idx}, this.checked)" class="rounded text-primary" />
+                        <div class="min-w-0">
+                            <div class="font-bold text-on-surface truncate">${escHtmlRaza(j.Codigo)} — ${escHtmlRaza(j.Nombre)}</div>
+                            <div class="text-[10px] text-outline">${escHtmlRaza(j.EtapaZootecnica)} · Actual: ${j.OcupacionActual}/${j.CapacidadMaxima} ${totRow > 0 ? `→ <span class="${cupoCls}">${proy}/${j.CapacidadMaxima}</span>` : ""}</div>
+                        </div>
+                    </label>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <div class="flex items-center gap-1">
+                            <span class="text-[10px] font-bold text-pink-800">H:</span>
+                            <input type="number" min="0" max="500" value="${r.h}" ${r.checked ? "" : "disabled"} oninput="cambiarCantJaulaIngreso('${prefix}', ${idx}, 'h', this.value)"
+                                   class="w-14 px-1.5 py-1 rounded border border-pink-300 bg-white font-bold text-center disabled:opacity-40" />
+                        </div>
+                        <div class="flex items-center gap-1">
+                            <span class="text-[10px] font-bold text-blue-800">M:</span>
+                            <input type="number" min="0" max="500" value="${r.m}" ${r.checked ? "" : "disabled"} oninput="cambiarCantJaulaIngreso('${prefix}', ${idx}, 'm', this.value)"
+                                   class="w-14 px-1.5 py-1 rounded border border-blue-300 bg-white font-bold text-center disabled:opacity-40" />
+                        </div>
+                    </div>
+                </div>`;
+        }).join("");
+
+        const cntEl = document.getElementById(`${prefix}-jaulas-sel-cnt`);
+        const selRows = rows.filter(r => r.checked);
+        if (cntEl) cntEl.textContent = String(selRows.length);
+
+        const targetH = parseInt(document.getElementById(`${prefix}-hembras`)?.value || "0", 10) || 0;
+        const targetM = parseInt(document.getElementById(`${prefix}-machos`)?.value || "0", 10) || 0;
+        const banner = document.getElementById(`${prefix}-cupo-banner`);
+        if (banner) {
+            const match = (totalH === targetH && totalM === targetM && (totalH + totalM) > 0);
+            banner.className = match
+                ? "px-3 py-1.5 border-t border-outline-variant text-[11px] font-semibold bg-emerald-50 text-emerald-900"
+                : "px-3 py-1.5 border-t border-outline-variant text-[11px] font-bold bg-amber-50 text-amber-900";
+            banner.textContent = match
+                ? `Distribución lista: ${totalH} Hembras + ${totalM} Machos = ${totalH + totalM} cerdos en ${selRows.length} jaula(s).`
+                : `Asignado en jaulas: ${totalH} H / ${totalM} M (meta arriba: ${targetH} H / ${targetM} M). Ajusta o usa "Repartir equitativamente".`;
+        }
+    }
+
+    function inicializarDistribucionIngreso(prefix, defaultJaulaId) {
+        const targetH = Math.max(0, parseInt(document.getElementById(`${prefix}-hembras`)?.value || "0", 10) || 0);
+        const targetM = Math.max(0, parseInt(document.getElementById(`${prefix}-machos`)?.value || "0", 10) || 0);
+        let pickedId = defaultJaulaId || (jaulasData[0]?.Id || "");
+        distState[prefix] = jaulasData.map(j => {
+            const isSel = pickedId && j.Id.toLowerCase() === pickedId.toLowerCase();
+            return { jaula: j, checked: isSel, h: isSel ? targetH : 0, m: isSel ? targetM : 0 };
+        });
+        if (!distState[prefix].some(x => x.checked) && distState[prefix].length > 0) {
+            distState[prefix][0].checked = true;
+            distState[prefix][0].h = targetH;
+            distState[prefix][0].m = targetM;
+        }
+        renderTablaDistribucionIngreso(prefix);
+    }
+
+    function syncSingleCheckedToTarget(prefix) {
+        const targetH = Math.max(0, parseInt(document.getElementById(`${prefix}-hembras`)?.value || "0", 10) || 0);
+        const targetM = Math.max(0, parseInt(document.getElementById(`${prefix}-machos`)?.value || "0", 10) || 0);
+        const sel = distState[prefix].filter(r => r.checked);
+        if (sel.length === 1) {
+            sel[0].h = targetH;
+            sel[0].m = targetM;
+        } else if (sel.length > 1) {
+            distribuirAutoIngreso(prefix, "equitativo");
+            return;
+        }
+        renderTablaDistribucionIngreso(prefix);
+    }
+
+    function toggleJaulaIngreso(prefix, idx, checked) {
+        const row = distState[prefix][idx];
+        if (!row) return;
+        row.checked = checked;
+        if (!checked) { row.h = 0; row.m = 0; }
+        const sel = distState[prefix].filter(r => r.checked);
+        if (sel.length > 0) {
+            distribuirAutoIngreso(prefix, "equitativo");
+        } else {
+            renderTablaDistribucionIngreso(prefix);
+        }
+    }
+
+    function cambiarCantJaulaIngreso(prefix, idx, field, val) {
+        const row = distState[prefix][idx];
+        if (!row) return;
+        row[field] = Math.max(0, parseInt(val || "0", 10) || 0);
+        const rows = distState[prefix].filter(r => r.checked);
+        const sumH = rows.reduce((s, r) => s + r.h, 0);
+        const sumM = rows.reduce((s, r) => s + r.m, 0);
+        const hEl = document.getElementById(`${prefix}-hembras`);
+        const mEl = document.getElementById(`${prefix}-machos`);
+        if (hEl) hEl.value = String(sumH);
+        if (mEl) mEl.value = String(sumM);
+        if (prefix === "lj") {
+            const cEl = document.getElementById("lj-cantidad");
+            if (cEl) cEl.value = String(Math.max(1, sumH + sumM));
+        }
+        renderTablaDistribucionIngreso(prefix);
+        if (prefix === "lj") actualizarPreviewVarios();
+    }
+
+    function distribuirAutoIngreso(prefix, modo) {
+        const targetH = Math.max(0, parseInt(document.getElementById(`${prefix}-hembras`)?.value || "0", 10) || 0);
+        const targetM = Math.max(0, parseInt(document.getElementById(`${prefix}-machos`)?.value || "0", 10) || 0);
+        let sel = distState[prefix].filter(r => r.checked);
+        if (sel.length === 0) {
+            distState[prefix].slice(0, modo === "separar" ? 2 : 1).forEach(r => { r.checked = true; });
+            sel = distState[prefix].filter(r => r.checked);
+        }
+        if (sel.length === 0) return;
+
+        sel.forEach(r => { r.h = 0; r.m = 0; });
+        if (modo === "separar" && sel.length >= 2) {
+            const half = Math.ceil(sel.length / 2);
+            const hBuckets = sel.slice(0, half);
+            const mBuckets = sel.slice(half);
+            for (let i = 0; i < targetH; i++) hBuckets[i % hBuckets.length].h++;
+            for (let i = 0; i < targetM; i++) mBuckets[i % mBuckets.length].m++;
+        } else {
+            for (let i = 0; i < targetH; i++) sel[i % sel.length].h++;
+            for (let i = 0; i < targetM; i++) sel[(i + (targetH % sel.length)) % sel.length].m++;
+        }
+        renderTablaDistribucionIngreso(prefix);
+    }
+
+    function actualizarEstadoMixto(prefix) {
+        const estEl = document.getElementById(`${prefix}-mixto-estado`);
+        const hEl = document.getElementById(`${prefix}-hembras`);
+        const mEl = document.getElementById(`${prefix}-machos`);
+        if (!estEl || !hEl || !mEl) return;
+        const hRaw = hEl.value.trim();
+        const mRaw = mEl.value.trim();
+        const h = Math.max(0, parseInt(hRaw || "0", 10) || 0);
+        const m = Math.max(0, parseInt(mRaw || "0", 10) || 0);
+
+        if (prefix === "lj") {
+            const tot = Math.max(1, parseInt(document.getElementById("lj-cantidad")?.value || "1", 10) || 1);
+            if (hRaw === "" || mRaw === "") {
+                estEl.className = "text-[10px] font-bold text-amber-800";
+                estEl.textContent = "Especifica cuántas Hembras y cuántos Machos hay";
+            } else if ((h + m) <= 0) {
+                estEl.className = "text-[10px] font-bold text-red-700";
+                estEl.textContent = "Ingresa al menos 1 cerdo entre Hembras y Machos";
+            } else if ((h + m) !== tot) {
+                estEl.className = "text-[10px] font-bold text-amber-800";
+                estEl.textContent = `Suma: ${h + m} vs Total ingresado: ${tot}`;
+            } else {
+                estEl.className = "text-[10px] font-bold text-emerald-800";
+                estEl.textContent = `Confirmado: ${h} Hembras + ${m} Machos = ${h + m}`;
+            }
+        } else {
+            const selL = document.getElementById("ml-lote");
+            const cab = selL && selL.selectedIndex >= 0
+                ? Math.max(1, parseInt(selL.options[selL.selectedIndex].dataset.animales || "1", 10) || 1)
+                : 0;
+            if (hRaw === "" || mRaw === "") {
+                estEl.className = "text-[10px] font-bold text-amber-800";
+                estEl.textContent = cab > 0 ? `Lote de ${cab} cab.: especifica Hembras y Machos` : "Especifica Hembras y Machos del lote";
+            } else if ((h + m) <= 0) {
+                estEl.className = "text-[10px] font-bold text-red-700";
+                estEl.textContent = "Ingresa al menos 1 cerdo entre Hembras y Machos";
+            } else if (cab > 0 && (h + m) !== cab) {
+                estEl.className = "text-[10px] font-bold text-amber-800";
+                estEl.textContent = `Ingresado: ${h}H + ${m}M = ${h + m} (lote: ${cab})`;
+            } else {
+                estEl.className = "text-[10px] font-bold text-emerald-800";
+                estEl.textContent = `Confirmado: ${h} Hembras + ${m} Machos = ${h + m}`;
+            }
+        }
+    }
+
+    function onCambioSexoVarios(origen) {
+        const hEl = document.getElementById("lj-hembras");
+        const mEl = document.getElementById("lj-machos");
+        const tEl = document.getElementById("lj-cantidad");
+        if (!hEl || !mEl || !tEl) return;
+        const modo = document.getElementById("lj-sexo")?.value || "Mixto";
+        if (origen === "hm") {
+            const h = Math.max(0, parseInt(hEl.value || "0", 10) || 0);
+            const m = Math.max(0, parseInt(mEl.value || "0", 10) || 0);
+            if ((h + m) > 0) tEl.value = String(h + m);
+        } else {
+            const tot = Math.max(1, parseInt(tEl.value || "1", 10) || 1);
+            if (modo === "Hembra") {
+                hEl.value = String(tot);
+                mEl.value = "0";
+            } else if (modo === "Macho" || modo === "Castrado") {
+                hEl.value = "0";
+                mEl.value = String(tot);
+            }
+        }
+        actualizarEstadoMixto("lj");
+        syncSingleCheckedToTarget("lj");
+        actualizarPreviewVarios();
+    }
+
+    function prepararEnvioVariosCerdos() {
+        const usarEtapas = document.getElementById("lj-chk-etapas")?.checked || false;
+        const etActivas = usarEtapas ? etapasState.lj.filter(e => (e.h + e.m) > 0) : [];
+        if (etActivas.length > 0) {
+            const totalH = etActivas.reduce((s, r) => s + r.h, 0);
+            const totalM = etActivas.reduce((s, r) => s + r.m, 0);
+            document.getElementById("lj-hembras").value = String(totalH);
+            document.getElementById("lj-machos").value = String(totalM);
+            document.getElementById("lj-cantidad").value = String(totalH + totalM);
+            document.getElementById("lj-jaula").value = etActivas[0].jaulaId || (distState.lj.find(r => r.checked)?.jaula?.Id || "");
+            document.getElementById("lj-etapas-json").value = JSON.stringify(etActivas.map(e => ({
+                etapa: e.etapa,
+                edadDias: e.edadDias,
+                pesoPromedioKg: e.pesoKg,
+                jaulaCorralId: e.jaulaId || null,
+                cantidadHembras: e.h,
+                cantidadMachos: e.m
+            })));
+            document.getElementById("lj-dist-json").value = "";
+            return true;
+        }
+        document.getElementById("lj-etapas-json").value = "";
+
+        const modoSexo = document.getElementById("lj-sexo")?.value || "Mixto";
+        if (modoSexo === "Mixto") {
+            const hEl = document.getElementById("lj-hembras");
+            const mEl = document.getElementById("lj-machos");
+            const hRaw = (hEl?.value || "").trim();
+            const mRaw = (mEl?.value || "").trim();
+            const h = Math.max(0, parseInt(hRaw || "0", 10) || 0);
+            const m = Math.max(0, parseInt(mRaw || "0", 10) || 0);
+            const tot = Math.max(1, parseInt(document.getElementById("lj-cantidad")?.value || "0", 10) || 0);
+            if (hRaw === "" || mRaw === "" || (h + m) <= 0) {
+                window.showToast("Al seleccionar Mixto debes especificar cuántas Hembras y cuántos Machos hay.", "error");
+                if (hRaw === "") hEl?.focus();
+                else mEl?.focus();
+                return false;
+            }
+            if (tot > 0 && (h + m) !== tot) {
+                window.showToast(`La suma de Hembras (${h}) + Machos (${m}) debe coincidir con Total Cerdos (${tot}).`, "error");
+                hEl?.focus();
+                return false;
+            }
+        }
+
+        const sel = distState.lj.filter(r => r.checked && (r.h + r.m) > 0);
+        if (sel.length === 0) {
+            window.showToast("Asigna al menos 1 cerdo en al menos una jaula.", "error");
+            return false;
+        }
+        const totalH = sel.reduce((s, r) => s + r.h, 0);
+        const totalM = sel.reduce((s, r) => s + r.m, 0);
+        document.getElementById("lj-hembras").value = String(totalH);
+        document.getElementById("lj-machos").value = String(totalM);
+        document.getElementById("lj-cantidad").value = String(totalH + totalM);
+        document.getElementById("lj-jaula").value = sel[0].jaula.Id;
+        document.getElementById("lj-dist-json").value = JSON.stringify(sel.map(r => ({
+            jaulaCorralId: r.jaula.Id,
+            cantidadHembras: r.h,
+            cantidadMachos: r.m
+        })));
+        return true;
+    }
+
+    function onCambiarLoteMeter() {
+        const selL = document.getElementById("ml-lote");
+        if (!selL || selL.selectedIndex < 0) return;
+        const opt = selL.options[selL.selectedIndex];
+        const cab = Math.max(1, parseInt(opt.dataset.animales || "1", 10) || 1);
+        const modo = document.getElementById("ml-sexo")?.value || "Mixto";
+        const hEl = document.getElementById("ml-hembras");
+        const mEl = document.getElementById("ml-machos");
+        if (modo === "Hembra") {
+            if (hEl) hEl.value = String(cab);
+            if (mEl) mEl.value = "0";
+        } else if (modo === "Macho" || modo === "Castrado") {
+            if (hEl) hEl.value = "0";
+            if (mEl) mEl.value = String(cab);
+        } else {
+            if (hEl) hEl.value = "";
+            if (mEl) mEl.value = "";
+        }
+        actualizarEstadoMixto("ml");
+        syncSingleCheckedToTarget("ml");
+    }
+
+    function onCambioSexoMeterLote() {
+        actualizarEstadoMixto("ml");
+        syncSingleCheckedToTarget("ml");
+    }
+
+    function prepararEnvioMeterLote() {
+        const usarEtapas = document.getElementById("ml-chk-etapas")?.checked || false;
+        const etActivas = usarEtapas ? etapasState.ml.filter(e => (e.h + e.m) > 0) : [];
+        if (etActivas.length > 0) {
+            document.getElementById("ml-jaula").value = etActivas[0].jaulaId || (distState.ml.find(r => r.checked)?.jaula?.Id || "");
+            document.getElementById("ml-etapas-json").value = JSON.stringify(etActivas.map(e => ({
+                etapa: e.etapa,
+                edadDias: e.edadDias,
+                pesoPromedioKg: e.pesoKg,
+                jaulaCorralId: e.jaulaId || null,
+                cantidadHembras: e.h,
+                cantidadMachos: e.m
+            })));
+            document.getElementById("ml-dist-json").value = "";
+            return true;
+        }
+        document.getElementById("ml-etapas-json").value = "";
+
+        const modoSexo = document.getElementById("ml-sexo")?.value || "Mixto";
+        if (modoSexo === "Mixto") {
+            const hEl = document.getElementById("ml-hembras");
+            const mEl = document.getElementById("ml-machos");
+            const hRaw = (hEl?.value || "").trim();
+            const mRaw = (mEl?.value || "").trim();
+            const h = Math.max(0, parseInt(hRaw || "0", 10) || 0);
+            const m = Math.max(0, parseInt(mRaw || "0", 10) || 0);
+            if (hRaw === "" || mRaw === "" || (h + m) <= 0) {
+                window.showToast("Al seleccionar Mixto debes especificar cuántas Hembras y cuántos Machos hay.", "error");
+                if (hRaw === "") hEl?.focus();
+                else mEl?.focus();
+                return false;
+            }
+        }
+
+        const sel = distState.ml.filter(r => r.checked && (r.h + r.m) > 0);
+        if (sel.length === 0) {
+            window.showToast("Selecciona al menos una jaula con Hembras o Machos para distribuir el lote.", "error");
+            return false;
+        }
+        document.getElementById("ml-jaula").value = sel[0].jaula.Id;
+        document.getElementById("ml-dist-json").value = JSON.stringify(sel.map(r => ({
+            jaulaCorralId: r.jaula.Id,
+            cantidadHembras: r.h,
+            cantidadMachos: r.m
+        })));
+        return true;
+    }
+
     function abrirModalLoteJaula(modo, jaulaId, jaulaCod) {
         cambiarTabLoteJaula(modo || "varios");
-        if (jaulaId) {
-            const selV = document.getElementById("lj-jaula");
-            if (selV) selV.value = jaulaId;
-            const selM = document.getElementById("ml-jaula");
-            if (selM) selM.value = jaulaId;
+        if ((document.getElementById("lj-sexo")?.value || "Mixto") === "Mixto") {
+            const hEl = document.getElementById("lj-hembras");
+            const mEl = document.getElementById("lj-machos");
+            if (hEl) hEl.value = "";
+            if (mEl) mEl.value = "";
         }
+        actualizarEstadoMixto("lj");
+        inicializarDistribucionIngreso("lj", jaulaId);
+        onCambiarLoteMeter();
+        inicializarDistribucionIngreso("ml", jaulaId);
+        initEtapasState("lj");
+        initEtapasState("ml");
+        toggleOrigenMeterLote();
         actualizarPreviewVarios();
         const modal = document.getElementById("modal-lote-jaula");
         modal.classList.remove("hidden");
@@ -1868,10 +2848,144 @@
         const esCompra = document.getElementById("ml-orig-comp")?.checked;
         const wrap = document.getElementById("ml-wrap-compra");
         if (wrap) wrap.classList.toggle("hidden", !esCompra);
+        const lbl = document.getElementById("ml-mixto-lbl");
+        if (lbl) lbl.textContent = esCompra
+            ? "Desglose de compra del lote (cuántas Hembras y Machos se compraron)"
+            : "Desglose de nacimiento del lote (cuántas Hembras y Machos nacieron)";
+    }
+
+    const ETAPAS_BASE = [
+        { etapa: "Lactancia", rango: "0 - 21 días", edadDefault: 14, pesoDefault: 4.5 },
+        { etapa: "Precebo", rango: "22 - 60 días", edadDefault: 35, pesoDefault: 12.0 },
+        { etapa: "Crecimiento", rango: "61 - 105 días", edadDefault: 80, pesoDefault: 38.0 },
+        { etapa: "Engorde", rango: "106 - 165 días", edadDefault: 130, pesoDefault: 78.0 },
+        { etapa: "Reemplazo / Gestación", rango: "> 165 días", edadDefault: 190, pesoDefault: 120.0 }
+    ];
+    const etapasState = { lj: [], ml: [] };
+
+    function clasificarEtapaPorDiasJS(dias) {
+        if (dias <= 21) return "Lactancia (0-21 días)";
+        if (dias <= 60) return "Precebo (22-60 días)";
+        if (dias <= 105) return "Crecimiento (61-105 días)";
+        if (dias <= 165) return "Engorde (106-165 días)";
+        return "Reemplazo / Gestación (>165 días)";
+    }
+
+    function initEtapasState(prefix) {
+        etapasState[prefix] = ETAPAS_BASE.map(e => {
+            const matchJ = jaulasData.find(j => (j.EtapaZootecnica || "").toLowerCase().includes(e.etapa.split(" ")[0].toLowerCase())) || jaulasData[0];
+            return {
+                etapa: e.etapa,
+                rango: e.rango,
+                edadDias: e.edadDefault,
+                pesoKg: e.pesoDefault,
+                jaulaId: matchJ?.Id || "",
+                h: 0,
+                m: 0
+            };
+        });
+        renderEtapasUI(prefix);
+    }
+
+    function toggleEtapasUI(prefix) {
+        const chk = document.getElementById(`${prefix}-chk-etapas`)?.checked || false;
+        const wrap = document.getElementById(`${prefix}-etapas-wrap`);
+        if (wrap) wrap.classList.toggle("hidden", !chk);
+        if (chk && etapasState[prefix].length === 0) initEtapasState(prefix);
+        else renderEtapasUI(prefix);
+    }
+
+    function renderEtapasUI(prefix) {
+        const listEl = document.getElementById(`${prefix}-etapas-list`);
+        const resEl = document.getElementById(`${prefix}-etapas-resumen`);
+        if (!listEl) return;
+        const jOpts = jaulasData.map(j => `<option value="${j.Id}">${escHtmlRaza(j.Codigo)} (${escHtmlRaza(j.EtapaZootecnica)})</option>`).join("");
+        listEl.innerHTML = etapasState[prefix].map((r, idx) => `
+            <div class="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div class="min-w-[140px]">
+                    <div class="font-bold text-teal-950">${escHtmlRaza(r.etapa)}</div>
+                    <div class="text-[10px] text-outline">Rango: ${escHtmlRaza(r.rango)}</div>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <label class="text-[10px] text-outline">Edad (d):
+                        <input type="number" min="0" max="1000" value="${r.edadDias}" oninput="etapasState['${prefix}'][${idx}].edadDias=Math.max(0,parseInt(this.value||'0',10)||0)" class="w-12 px-1 py-0.5 rounded border border-outline-variant text-center font-mono bg-white" />
+                    </label>
+                    <label class="text-[10px] text-pink-800 font-bold">H:
+                        <input type="number" min="0" max="500" value="${r.h}" oninput="onCambiarEtapaCant('${prefix}', ${idx}, 'h', this.value)" class="w-12 px-1 py-0.5 rounded border border-pink-300 text-center font-bold bg-white" />
+                    </label>
+                    <label class="text-[10px] text-blue-800 font-bold">M:
+                        <input type="number" min="0" max="500" value="${r.m}" oninput="onCambiarEtapaCant('${prefix}', ${idx}, 'm', this.value)" class="w-12 px-1 py-0.5 rounded border border-blue-300 text-center font-bold bg-white" />
+                    </label>
+                    <select onchange="etapasState['${prefix}'][${idx}].jaulaId=this.value" class="px-1.5 py-0.5 rounded border border-outline-variant bg-white text-[10px] max-w-[145px]">
+                        ${jOpts}
+                    </select>
+                </div>
+            </div>`).join("");
+        const sels = listEl.querySelectorAll("select");
+        etapasState[prefix].forEach((r, idx) => { if (sels[idx] && r.jaulaId) sels[idx].value = r.jaulaId; });
+
+        const sumH = etapasState[prefix].reduce((s, r) => s + r.h, 0);
+        const sumM = etapasState[prefix].reduce((s, r) => s + r.m, 0);
+        if (resEl) {
+            resEl.textContent = (sumH + sumM) > 0
+                ? `Total por etapas: ${sumH} Hembras + ${sumM} Machos = ${sumH + sumM} cerdo(s).`
+                : "Ingresa cuántas Hembras y Machos hay en cada etapa según su edad.";
+        }
+    }
+
+    function onCambiarEtapaCant(prefix, idx, field, val) {
+        if (!etapasState[prefix][idx]) return;
+        etapasState[prefix][idx][field] = Math.max(0, parseInt(val || "0", 10) || 0);
+        const sumH = etapasState[prefix].reduce((s, r) => s + r.h, 0);
+        const sumM = etapasState[prefix].reduce((s, r) => s + r.m, 0);
+        if ((sumH + sumM) > 0) {
+            const hEl = document.getElementById(`${prefix}-hembras`);
+            const mEl = document.getElementById(`${prefix}-machos`);
+            if (hEl) hEl.value = String(sumH);
+            if (mEl) mEl.value = String(sumM);
+            if (prefix === "lj") {
+                const cEl = document.getElementById("lj-cantidad");
+                if (cEl) cEl.value = String(sumH + sumM);
+                actualizarPreviewVarios();
+            }
+        }
+        renderEtapasUI(prefix);
+    }
+
+    function onCambiarModoSexo(prefix) {
+        const modo = document.getElementById(`${prefix}-sexo`)?.value || "Mixto";
+        const wrap = document.getElementById(`${prefix}-wrap-mixto`);
+        const hEl = document.getElementById(`${prefix}-hembras`);
+        const mEl = document.getElementById(`${prefix}-machos`);
+        const tot = prefix === "lj"
+            ? Math.max(1, parseInt(document.getElementById("lj-cantidad")?.value || "1", 10) || 1)
+            : (document.getElementById("ml-lote")?.selectedIndex >= 0
+                ? Math.max(1, parseInt(document.getElementById("ml-lote").options[document.getElementById("ml-lote").selectedIndex].dataset.animales || "1", 10) || 1)
+                : Math.max(1, (parseInt(hEl?.value || "0", 10) || 0) + (parseInt(mEl?.value || "0", 10) || 0)));
+
+        if (wrap) wrap.classList.toggle("hidden", modo !== "Mixto");
+        if (modo === "Hembra") {
+            if (hEl) hEl.value = String(tot);
+            if (mEl) mEl.value = "0";
+        } else if (modo === "Macho" || modo === "Castrado") {
+            if (hEl) hEl.value = "0";
+            if (mEl) mEl.value = String(tot);
+            const tm = document.getElementById(`${prefix}-tipo-macho`);
+            if (tm) tm.value = modo === "Castrado" ? "Castrado" : "Macho";
+        } else {
+            if (hEl) hEl.value = "";
+            if (mEl) mEl.value = "";
+            setTimeout(() => hEl?.focus(), 30);
+        }
+        actualizarEstadoMixto(prefix);
+        syncSingleCheckedToTarget(prefix);
+        if (prefix === "lj") actualizarPreviewVarios();
     }
 
     function actualizarPreviewVarios() {
-        const cant = Math.max(1, parseInt(document.getElementById("lj-cantidad")?.value || "1", 10) || 1);
+        const h = Math.max(0, parseInt(document.getElementById("lj-hembras")?.value || "0", 10) || 0);
+        const m = Math.max(0, parseInt(document.getElementById("lj-machos")?.value || "0", 10) || 0);
+        const cant = Math.max(1, h + m || parseInt(document.getElementById("lj-cantidad")?.value || "1", 10) || 1);
         const pref = (document.getElementById("lj-prefijo")?.value || "CR-").trim().toUpperCase() || "CR-";
         const ini = Math.max(1, parseInt(document.getElementById("lj-num-ini")?.value || "1", 10) || 1);
         const pad = n => String(n).padStart(3, "0");
@@ -1880,27 +2994,25 @@
             const first = pref + pad(ini);
             const last = pref + pad(ini + cant - 1);
             previewEl.textContent = cant === 1
-                ? `Vista previa del crotal: ${first}`
-                : `Vista previa (${cant} cerdos): ${first} → ${last}`;
+                ? `Vista previa del crotal: ${first} (${h}H / ${m}M)`
+                : `Vista previa (${cant} cerdos · ${h} Hembras, ${m} Machos): ${first} → ${last}`;
         }
 
-        const selJ = document.getElementById("lj-jaula");
-        const banner = document.getElementById("lj-cupo-banner");
-        if (selJ && banner && selJ.selectedIndex >= 0) {
-            const opt = selJ.options[selJ.selectedIndex];
-            const cap = parseInt(opt.dataset.cap || "0", 10) || 0;
-            const ocup = parseInt(opt.dataset.ocup || "0", 10) || 0;
-            const nueva = ocup + cant;
-            if (cap > 0 && nueva > cap) {
-                banner.className = "mt-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900";
-                banner.textContent = `Aviso de capacidad: quedaría en ${nueva}/${cap} plazas (+${nueva - cap} sobre el cupo sugerido).`;
-            } else {
-                banner.className = "mt-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900";
-                banner.textContent = `Cupo disponible OK: ocupará ${nueva} de ${cap} plazas reglamentadas.`;
-            }
+        const fNacVal = document.getElementById("lj-fecha-nac")?.value;
+        const badgeEd = document.getElementById("lj-edad-etapa-badge");
+        if (fNacVal && badgeEd) {
+            const fn = new Date(fNacVal + "T00:00:00");
+            const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+            const dias = Math.max(0, Math.floor((hoy - fn) / 86400000));
+            badgeEd.textContent = `Edad: ${dias} días → Etapa: ${clasificarEtapaPorDiasJS(dias)}`;
         }
 
         const esCompra = document.getElementById("lj-orig-comp")?.checked;
+        const mixtoLbl = document.getElementById("lj-mixto-lbl");
+        if (mixtoLbl) mixtoLbl.textContent = esCompra
+            ? "Desglose de compra (cuántas Hembras y Machos se compraron)"
+            : "Desglose de nacimiento (cuántas Hembras y Machos nacieron)";
+
         const wrapComp = document.getElementById("lj-wrap-compra");
         if (wrapComp) wrapComp.classList.toggle("hidden", !esCompra);
         if (esCompra) {
@@ -1943,26 +3055,256 @@
         actualizarBarraSeleccionCerdos();
     }
 
+    // Estado para distribución de traslado multi-jaula
+    const tmState = {
+        origenId: "",
+        destSelected: new Set(),
+        pigs: [] // { id, crotal, sexo, peso, etapa, lote, checked, destId }
+    };
+
+    function inicializarDestinosMover(excludeJaulaId) {
+        tmState.destSelected.clear();
+        const candidatos = jaulasData.filter(j => !excludeJaulaId || j.Id.toLowerCase() !== excludeJaulaId.toLowerCase());
+        if (candidatos.length > 0) tmState.destSelected.add(candidatos[0].Id);
+    }
+
+    function getDestinosActivosMover() {
+        return jaulasData.filter(j => tmState.destSelected.has(j.Id));
+    }
+
+    function renderMoverUI() {
+        const destGrid = document.getElementById("tm-jaulas-dest-grid");
+        const cerdosList = document.getElementById("tm-cerdos-list");
+        const destinos = getDestinosActivosMover();
+        const countsPerDest = {};
+        tmState.pigs.filter(p => p.checked && p.destId).forEach(p => {
+            countsPerDest[p.destId] = (countsPerDest[p.destId] || 0) + 1;
+        });
+
+        if (destGrid) {
+            destGrid.innerHTML = jaulasData.map(j => {
+                const esOrigen = tmState.origenId && j.Id.toLowerCase() === tmState.origenId.toLowerCase();
+                const checked = tmState.destSelected.has(j.Id);
+                const addCnt = countsPerDest[j.Id] || 0;
+                const nueva = j.OcupacionActual + addCnt;
+                const excede = j.CapacidadMaxima > 0 && nueva > j.CapacidadMaxima;
+                return `
+                    <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] ${esOrigen ? "opacity-45 bg-stone-50 border-stone-200 cursor-not-allowed" : checked ? "border-primary bg-primary-fixed/20 cursor-pointer" : "border-outline-variant hover:bg-surface-container-low cursor-pointer"}">
+                        <span class="flex items-center gap-2 min-w-0">
+                            <input type="checkbox" ${checked ? "checked" : ""} ${esOrigen ? "disabled" : ""} onchange="toggleDestinoMover('${j.Id}', this.checked)" class="rounded text-primary" />
+                            <span class="min-w-0">
+                                <span class="font-bold text-on-surface block truncate">${escHtmlRaza(j.Codigo)} — ${escHtmlRaza(j.Nombre)}</span>
+                                <span class="text-[10px] text-outline">${escHtmlRaza(j.EtapaZootecnica)} · ${j.OcupacionActual}/${j.CapacidadMaxima}</span>
+                            </span>
+                        </span>
+                        ${addCnt > 0 ? `<span class="shrink-0 font-mono text-[10px] px-1.5 py-0.5 rounded ${excede ? "bg-amber-100 text-amber-900 font-bold" : "bg-emerald-100 text-emerald-800 font-bold"}">+${addCnt} (${nueva}/${j.CapacidadMaxima})</span>` : ""}
+                    </label>`;
+            }).join("");
+        }
+
+        const destCntEl = document.getElementById("tm-dest-count");
+        if (destCntEl) destCntEl.textContent = String(destinos.length);
+
+        const defaultDestId = destinos[0]?.Id || "";
+        tmState.pigs.forEach(p => {
+            if (!p.destId || !tmState.destSelected.has(p.destId)) p.destId = defaultDestId;
+        });
+
+        if (cerdosList) {
+            if (tmState.pigs.length === 0) {
+                cerdosList.innerHTML = '<div class="p-4 text-center text-outline">No hay cerdos activos disponibles para mover.</div>';
+            } else {
+                const optionsHtml = destinos.length === 0
+                    ? '<option value="">Selecciona jaula destino arriba</option>'
+                    : destinos.map(d => `<option value="${d.Id}">${escHtmlRaza(d.Codigo)} (${d.EtapaZootecnica})</option>`).join("");
+                cerdosList.innerHTML = tmState.pigs.map((p, idx) => {
+                    const esH = (p.sexo || "").toLowerCase().includes("hembra");
+                    const sexBadge = esH
+                        ? '<span class="px-1.5 py-0.5 rounded bg-pink-50 text-pink-800 border border-pink-200 font-bold text-[10px]">H</span>'
+                        : '<span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold text-[10px]">M</span>';
+                    return `
+                        <div class="px-3 py-1.5 flex items-center justify-between gap-2 ${p.checked ? "bg-white" : "bg-stone-50/70 opacity-65"}">
+                            <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                                <input type="checkbox" ${p.checked ? "checked" : ""} onchange="toggleCerdoMover(${idx}, this.checked)" class="rounded text-primary" />
+                                <span class="font-mono font-bold text-primary">${escHtmlRaza(p.crotal)}</span>
+                                ${sexBadge}
+                                <span class="text-[11px] text-outline truncate">${Number(p.peso || 0).toFixed(1)} kg · ${escHtmlRaza(p.etapa || "")} ${p.lote ? "· " + escHtmlRaza(p.lote) : ""}</span>
+                            </label>
+                            <select ${p.checked && destinos.length > 0 ? "" : "disabled"} onchange="cambiarDestinoCerdoMover(${idx}, this.value)"
+                                    class="px-2 py-1 rounded-lg border border-outline-variant bg-surface-container-lowest text-[11px] font-semibold max-w-[190px]">
+                                ${optionsHtml}
+                            </select>
+                        </div>`;
+                }).join("");
+
+                const selects = cerdosList.querySelectorAll("select");
+                tmState.pigs.forEach((p, idx) => {
+                    if (selects[idx] && p.destId) selects[idx].value = p.destId;
+                });
+            }
+        }
+
+        const selPigs = tmState.pigs.filter(p => p.checked && p.destId);
+        const selCntEl = document.getElementById("tm-cerdos-sel-count");
+        if (selCntEl) selCntEl.textContent = `${selPigs.length} / ${tmState.pigs.length}`;
+
+        const btnSub = document.getElementById("tm-btn-submit");
+        if (btnSub) btnSub.disabled = (selPigs.length === 0 || destinos.length === 0);
+
+        const resBar = document.getElementById("tm-resumen-bar");
+        if (resBar) {
+            if (destinos.length === 0 || selPigs.length === 0) {
+                resBar.className = "px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold";
+                resBar.textContent = "Selecciona al menos 1 jaula destino y 1 cerdo para confirmar la distribución.";
+            } else {
+                const detalle = destinos
+                    .filter(d => (countsPerDest[d.Id] || 0) > 0)
+                    .map(d => `${d.Codigo}: ${countsPerDest[d.Id]} cab.`);
+                resBar.className = "px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-semibold";
+                resBar.textContent = `Se moverán ${selPigs.length} cerdo(s) → ${detalle.join(" · ")}`;
+            }
+        }
+    }
+
+    function toggleDestinoMover(jaulaId, checked) {
+        if (checked) tmState.destSelected.add(jaulaId);
+        else tmState.destSelected.delete(jaulaId);
+        const destinos = getDestinosActivosMover();
+        if (destinos.length > 1) {
+            repartirMoverEntreJaulas("equitativo");
+        } else {
+            renderMoverUI();
+        }
+    }
+
+    function toggleCerdoMover(idx, checked) {
+        if (!tmState.pigs[idx]) return;
+        tmState.pigs[idx].checked = checked;
+        renderMoverUI();
+    }
+
+    function cambiarDestinoCerdoMover(idx, destId) {
+        if (!tmState.pigs[idx]) return;
+        tmState.pigs[idx].destId = destId;
+        renderMoverUI();
+    }
+
+    function filtrarSeleccionMover(modo) {
+        tmState.pigs.forEach(p => {
+            if (modo === "todos") p.checked = true;
+            else if (modo === "ninguno") p.checked = false;
+            else if (modo === "Hembra") p.checked = (p.sexo || "").toLowerCase().includes("hembra");
+            else if (modo === "Macho") p.checked = !(p.sexo || "").toLowerCase().includes("hembra");
+        });
+        renderMoverUI();
+    }
+
+    function repartirMoverEntreJaulas(modo) {
+        const destinos = getDestinosActivosMover();
+        if (destinos.length === 0) {
+            window.showToast("Marca al menos 1 jaula destino arriba primero.", "error");
+            return;
+        }
+        const activos = tmState.pigs.filter(p => p.checked);
+        if (activos.length === 0) return;
+
+        if (modo === "separar" && destinos.length >= 2) {
+            const half = Math.ceil(destinos.length / 2);
+            const hDest = destinos.slice(0, half);
+            const mDest = destinos.slice(half);
+            let hi = 0, mi = 0;
+            activos.forEach(p => {
+                if ((p.sexo || "").toLowerCase().includes("hembra")) {
+                    p.destId = hDest[hi % hDest.length].Id;
+                    hi++;
+                } else {
+                    p.destId = mDest[mi % mDest.length].Id;
+                    mi++;
+                }
+            });
+        } else {
+            activos.forEach((p, idx) => {
+                p.destId = destinos[idx % destinos.length].Id;
+            });
+        }
+        renderMoverUI();
+    }
+
     function abrirModalTrasladoSeleccionados() {
         const ids = obtenerCerdosSeleccionados();
         if (ids.length === 0) return;
+        tmState.origenId = "";
         document.getElementById("tm-jaula-origen-id").value = "";
-        document.getElementById("tm-titulo").textContent = `Trasladar ${ids.length} Cerdo(s)`;
-        document.getElementById("tm-subtitulo").textContent = "Selecciona la jaula o corral de destino.";
+        document.getElementById("tm-titulo").textContent = `Distribuir ${ids.length} Cerdo(s) Seleccionados`;
+        document.getElementById("tm-subtitulo").textContent = "Elige cuántas y cuáles jaulas destino y asigna cada animal.";
         document.getElementById("tm-obs").value = "";
+
+        const setIds = new Set(ids.map(x => x.toLowerCase()));
+        tmState.pigs = cerdosData
+            .filter(c => setIds.has((c.Id || "").toLowerCase()))
+            .map(c => ({
+                id: c.Id,
+                crotal: c.Crotal,
+                sexo: c.Sexo,
+                peso: c.PesoActualKg,
+                etapa: c.EtapaActual,
+                lote: c.LoteCodigo,
+                checked: true,
+                destId: ""
+            }));
+        inicializarDestinosMover("");
+        renderMoverUI();
+
         const m = document.getElementById("modal-traslado-masivo");
         m.classList.remove("hidden");
         m.classList.add("flex");
     }
 
-    function abrirModalTrasladoJaulaCompleta(jaulaId, codigo, ocup) {
+    async function abrirModalTrasladoJaulaCompleta(jaulaId, codigo, ocup) {
+        tmState.origenId = jaulaId;
         document.getElementById("tm-jaula-origen-id").value = jaulaId;
-        document.getElementById("tm-titulo").textContent = `Mover Jaula ${codigo} (${ocup} cab.)`;
-        document.getElementById("tm-subtitulo").textContent = "Trasladará todos los cerdos activos de esta jaula al corral destino.";
+        document.getElementById("tm-titulo").textContent = `Mover y Distribuir Jaula ${codigo} (${ocup} cab.)`;
+        document.getElementById("tm-subtitulo").textContent = "Selecciona en cuántas y cuáles jaulas quieres repartir estos cerdos.";
         document.getElementById("tm-obs").value = "";
+
+        inicializarDestinosMover(jaulaId);
+        tmState.pigs = cerdosData
+            .filter(c => (c.JaulaCorralId || "").toLowerCase() === (jaulaId || "").toLowerCase())
+            .map(c => ({
+                id: c.Id,
+                crotal: c.Crotal,
+                sexo: c.Sexo,
+                peso: c.PesoActualKg,
+                etapa: c.EtapaActual,
+                lote: c.LoteCodigo,
+                checked: true,
+                destId: ""
+            }));
+
         const m = document.getElementById("modal-traslado-masivo");
         m.classList.remove("hidden");
         m.classList.add("flex");
+        renderMoverUI();
+
+        try {
+            const res = await fetch(`/api/v1/jaulas/${jaulaId}/cerdos`);
+            if (res.ok) {
+                const data = await res.json();
+                if (Array.isArray(data.cerdos) && data.cerdos.length > 0) {
+                    tmState.pigs = data.cerdos.map(c => ({
+                        id: c.id,
+                        crotal: c.crotal,
+                        sexo: c.sexo,
+                        peso: c.pesoActualKg,
+                        etapa: c.etapaActual,
+                        lote: c.loteCodigo,
+                        checked: true,
+                        destId: ""
+                    }));
+                    renderMoverUI();
+                }
+            }
+        } catch { /* usa cerdosData como fallback */ }
     }
 
     function cerrarModalTrasladoMasivo() {
@@ -1973,24 +3315,34 @@
 
     async function enviarTrasladoMasivo(e) {
         e.preventDefault();
-        const jaulaOrigenId = document.getElementById("tm-jaula-origen-id").value || null;
-        const jaulaDestinoId = document.getElementById("tm-jaula-destino-id").value;
         const nuevaEtapa = document.getElementById("tm-nueva-etapa").value;
         const observaciones = document.getElementById("tm-obs").value;
-        const cerdoIds = jaulaOrigenId ? null : obtenerCerdosSeleccionados();
+        const porDestino = {};
+        tmState.pigs.filter(p => p.checked && p.destId).forEach(p => {
+            if (!porDestino[p.destId]) porDestino[p.destId] = [];
+            porDestino[p.destId].push(p.id);
+        });
+        const asignaciones = Object.keys(porDestino).map(destId => ({
+            jaulaDestinoId: destId,
+            cerdoIds: porDestino[destId]
+        }));
+        if (asignaciones.length === 0) {
+            window.showToast("Selecciona al menos un cerdo y una jaula destino.", "error");
+            return;
+        }
         try {
-            const res = await fetch("/api/v1/cerdos/trasladar", {
+            const res = await fetch("/api/v1/cerdos/distribuir-traslado", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ cerdoIds, jaulaOrigenId, jaulaDestinoId, nuevaEtapa, observaciones })
+                body: JSON.stringify({ asignaciones, nuevaEtapa, observaciones })
             });
             const data = await res.json();
-            if (!res.ok) throw new Error(data.error || "No se pudo trasladar.");
+            if (!res.ok) throw new Error(data.error || "No se pudo distribuir el traslado.");
             cerrarModalTrasladoMasivo();
-            window.showToast(data.message || "Traslado completado.", "ok");
+            window.showToast(data.message || "Distribución completada.", "ok");
             setTimeout(() => window.location.reload(), 650);
         } catch (err) {
-            window.showToast(err.message || "Error al trasladar.", "error");
+            window.showToast(err.message || "Error al distribuir traslado.", "error");
         }
     }
 
@@ -2029,6 +3381,160 @@
             setTimeout(() => window.location.reload(), 650);
         } catch (err) {
             window.showToast(err.message || "No se pudo guardar el peso.", "error");
+        }
+    }
+
+    let razasCache = [];
+
+    function escHtmlRaza(s) {
+        return String(s ?? "").replace(/[&<>"']/g, c => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+        })[c]);
+    }
+
+    async function abrirModalGestionarRazas() {
+        limpiarFormRaza();
+        const m = document.getElementById("modal-gestionar-razas");
+        if (m) {
+            m.classList.remove("hidden");
+            m.classList.add("flex");
+        }
+        await cargarRazasServidor();
+    }
+
+    function cerrarModalGestionarRazas() {
+        const m = document.getElementById("modal-gestionar-razas");
+        if (m) {
+            m.classList.add("hidden");
+            m.classList.remove("flex");
+        }
+    }
+
+    function limpiarFormRaza() {
+        document.getElementById("raza-id").value = "";
+        document.getElementById("raza-nombre").value = "";
+        document.getElementById("raza-casa").value = "Propia / Mixta";
+        document.getElementById("raza-gmd").value = "950";
+        document.getElementById("raza-fcr").value = "2.40";
+        document.getElementById("raza-prol").value = "14.50";
+        document.getElementById("raza-desc").value = "";
+        document.getElementById("raza-form-titulo").textContent = "Nueva Raza / Línea Genética";
+        document.getElementById("raza-btn-guardar").textContent = "Guardar Raza";
+        document.getElementById("raza-btn-limpiar").classList.add("hidden");
+    }
+
+    function editarRazaInline(id) {
+        const item = razasCache.find(x => (x.id || "").toLowerCase() === (id || "").toLowerCase());
+        if (!item) return;
+        document.getElementById("raza-id").value = item.id;
+        document.getElementById("raza-nombre").value = item.nombre || "";
+        document.getElementById("raza-casa").value = item.casaGenetica || "Propia / Mixta";
+        document.getElementById("raza-gmd").value = item.potencialGmdGDia ?? 950;
+        document.getElementById("raza-fcr").value = item.fcrTeoricoObjetivo ?? 2.40;
+        document.getElementById("raza-prol").value = item.prolificidadObjetivoNacVivos ?? 14.50;
+        document.getElementById("raza-desc").value = item.descripcion || "";
+        document.getElementById("raza-form-titulo").textContent = `Editando: ${item.nombre}`;
+        document.getElementById("raza-btn-guardar").textContent = "Actualizar Raza";
+        document.getElementById("raza-btn-limpiar").classList.remove("hidden");
+    }
+
+    function sincronizarSelectsRazas(lineas, seleccionarNombre = "") {
+        const selects = [document.getElementById("input-cerdo-genetica"), document.getElementById("lj-genetica")].filter(Boolean);
+        selects.forEach(sel => {
+            const prev = sel.value;
+            sel.innerHTML = (lineas || []).map(l => `<option value="${escHtmlRaza(l.nombre)}">${escHtmlRaza(l.nombre)}</option>`).join("");
+            if (seleccionarNombre && Array.from(sel.options).some(o => o.value === seleccionarNombre)) {
+                sel.value = seleccionarNombre;
+            } else if (prev && Array.from(sel.options).some(o => o.value === prev)) {
+                sel.value = prev;
+            }
+        });
+    }
+
+    function renderListaRazas(lineas) {
+        razasCache = Array.isArray(lineas) ? lineas : [];
+        const badge = document.getElementById("raza-total-badge");
+        if (badge) badge.textContent = `${razasCache.length} raza(s)`;
+        const cont = document.getElementById("raza-lista-body");
+        if (!cont) return;
+        if (razasCache.length === 0) {
+            cont.innerHTML = '<div class="p-4 text-center text-outline">No hay líneas genéticas registradas. Crea la primera arriba.</div>';
+            return;
+        }
+        cont.innerHTML = razasCache.map(l => `
+            <div class="px-3 py-2 flex items-center justify-between gap-2 hover:bg-surface-container-low/50">
+                <div class="min-w-0">
+                    <div class="font-bold text-on-surface truncate">${escHtmlRaza(l.nombre)} <span class="text-[10px] font-normal text-outline">(${escHtmlRaza(l.casaGenetica)})</span></div>
+                    <div class="text-[10px] text-outline truncate">GMD ${l.potencialGmdGDia} g/d · FCR ${Number(l.fcrTeoricoObjetivo).toFixed(2)} · NV ${Number(l.prolificidadObjetivoNacVivos).toFixed(1)} ${l.descripcion ? '· ' + escHtmlRaza(l.descripcion) : ''}</div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" onclick="editarRazaInline('${l.id}')" class="px-2 py-1 rounded-lg border border-outline-variant font-bold text-primary hover:bg-primary-fixed/40">Editar</button>
+                    <button type="button" onclick="eliminarRazaAjax('${l.id}', '${escHtmlRaza(l.nombre)}')" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                        <span class="material-symbols-outlined text-[15px]">delete</span>
+                    </button>
+                </div>
+            </div>`).join("");
+    }
+
+    async function cargarRazasServidor(seleccionarNombre = "") {
+        try {
+            const res = await fetch("/api/v1/lineas-geneticas");
+            const data = await res.json();
+            if (res.ok && data.lineas) {
+                renderListaRazas(data.lineas);
+                sincronizarSelectsRazas(data.lineas, seleccionarNombre);
+            }
+        } catch { /* fallback silencioso */ }
+    }
+
+    async function guardarRazaAjax(e) {
+        e.preventDefault();
+        const id = (document.getElementById("raza-id").value || "").trim();
+        const nombre = (document.getElementById("raza-nombre").value || "").trim();
+        const casa = (document.getElementById("raza-casa").value || "").trim();
+        const gmd = parseInt(document.getElementById("raza-gmd").value || "950", 10) || 950;
+        const fcr = parseFloat(document.getElementById("raza-fcr").value || "2.40") || 2.40;
+        const prol = parseFloat(document.getElementById("raza-prol").value || "14.50") || 14.50;
+        const desc = (document.getElementById("raza-desc").value || "").trim();
+
+        if (!nombre) return;
+        const payload = {
+            id: id || null,
+            nombre,
+            casaGenetica: casa || "Propia / Mixta",
+            potencialGmdGDia: gmd,
+            fcrTeoricoObjetivo: fcr,
+            prolificidadObjetivoNacVivos: prol,
+            descripcion: desc || null
+        };
+        try {
+            const res = await fetch("/api/v1/lineas-geneticas", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || data.message || "No se pudo guardar la raza.");
+            window.showToast(data.message || "Raza guardada.", "ok");
+            renderListaRazas(data.lineas || []);
+            sincronizarSelectsRazas(data.lineas || [], nombre);
+            limpiarFormRaza();
+        } catch (err) {
+            window.showToast(err.message || "Error al guardar la raza.", "error");
+        }
+    }
+
+    async function eliminarRazaAjax(id, nombre) {
+        if (!confirm(`¿Eliminar la raza / línea genética "${nombre}"?`)) return;
+        try {
+            const res = await fetch(`/api/v1/lineas-geneticas/${id}`, { method: "DELETE" });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || data.message || "No se pudo eliminar.");
+            window.showToast(data.message || "Raza eliminada.", "ok");
+            renderListaRazas(data.lineas || []);
+            sincronizarSelectsRazas(data.lineas || []);
+        } catch (err) {
+            window.showToast(err.message || "Error al eliminar la raza.", "error");
         }
     }
 </script>

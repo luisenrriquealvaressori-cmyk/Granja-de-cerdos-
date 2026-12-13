@@ -185,13 +185,21 @@
                                     <div class="money-venta" data-usd="@v.MargenBrutoUsd.ToString(inv)">$ @v.MargenBrutoUsd.ToString("N2")</div>
                                     <div class="text-[10px]">(@v.MargenPct.ToString("N1")%)</div>
                                 </td>
-                                <td class="px-4 py-3 text-center">
-                                    <form method="post" asp-page-handler="EliminarVenta" onsubmit="return confirm('¿Eliminar esta liquidación y revertir cabezas al lote?');" class="inline">
-                                        <input type="hidden" name="id" value="@v.Id" />
-                                        <button type="submit" class="p-1.5 rounded-lg text-outline hover:text-error hover:bg-error-container/30 transition" title="Eliminar liquidación">
-                                            <span class="material-symbols-outlined text-[16px]">delete</span>
+                                <td class="px-4 py-3 text-center whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        <button type="button" onclick="abrirCartaVentaLiquidacion('@v.Id')"
+                                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 text-[11px] font-bold transition"
+                                                title="Ver e imprimir Carta de Venta con genealogía e historial vacunal">
+                                            <span class="material-symbols-outlined text-[14px]">description</span>
+                                            <span>Carta de Venta</span>
                                         </button>
-                                    </form>
+                                        <form method="post" asp-page-handler="EliminarVenta" onsubmit="return confirm('¿Eliminar esta liquidación y revertir cabezas al lote?');" class="inline">
+                                            <input type="hidden" name="id" value="@v.Id" />
+                                            <button type="submit" class="p-1.5 rounded-lg text-outline hover:text-error hover:bg-error-container/30 transition" title="Eliminar liquidación">
+                                                <span class="material-symbols-outlined text-[16px]">delete</span>
+                                            </button>
+                                        </form>
+                                    </div>
                                 </td>
                             </tr>
                         }
@@ -199,6 +207,33 @@
                 </table>
             </div>
         }
+    </div>
+</div>
+
+<!-- MODAL: CARTA DE VENTA OFICIAL CON GENEALOGÍA E HISTORIAL DE VACUNAS -->
+<div id="modal-carta-venta" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-4xl w-full shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-outline-variant flex items-center justify-between bg-surface-container-low/50 shrink-0">
+            <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-indigo-700 text-[22px]">description</span>
+                <div>
+                    <h3 class="font-headline font-bold text-sm text-on-surface" id="cv-modal-titulo">Carta de Venta Oficial &amp; Certificado Sanitario</h3>
+                    <p class="text-[11px] text-on-surface-variant">Incluye datos de comprador, genealogía (Madre / Padre) e historial de vacunación aplicado.</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="imprimirCartaVentaModal()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-700 text-white text-xs font-bold hover:bg-indigo-800 transition">
+                    <span class="material-symbols-outlined text-[15px]">print</span>
+                    <span>Imprimir / PDF</span>
+                </button>
+                <button type="button" onclick="cerrarModalCartaVenta()" class="p-1 rounded-lg text-outline hover:text-on-surface">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+        </div>
+        <div id="cv-modal-body" class="flex-1 overflow-y-auto p-6 text-xs space-y-4">
+            <div class="py-12 text-center text-outline">Cargando Carta de Venta...</div>
+        </div>
     </div>
 </div>
 
@@ -240,6 +275,24 @@
                 </div>
             </div>
 
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Cédula / RUC Comprador</label>
+                    <input type="text" name="CompradorIdentificacion" placeholder="Ej. 001-010190-0001A"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Teléfono Comprador</label>
+                    <input type="text" name="CompradorTelefono" placeholder="Ej. 8888-0000"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Dirección / Destino</label>
+                    <input type="text" name="CompradorDireccion" placeholder="Municipio / Rastro destino"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                </div>
+            </div>
+
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                     <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Fecha Venta</label>
@@ -262,6 +315,24 @@
                         <option value="kg">Kilogramos (kg)</option>
                         <option value="lb">Libras (lb)</option>
                     </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Cédula / RUC Comprador</label>
+                    <input type="text" name="CompradorIdentificacion" placeholder="Ej. 001-010190-0001A"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Teléfono Comprador</label>
+                    <input type="text" name="CompradorTelefono" placeholder="Ej. 8888-0000"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Dirección / Destino</label>
+                    <input type="text" name="CompradorDireccion" placeholder="Municipio / Rastro destino"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
                 </div>
             </div>
 
@@ -319,6 +390,33 @@
                 <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">Guardar Liquidación</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- MODAL: CARTA DE VENTA OFICIAL CON GENEALOGÍA E HISTORIAL DE VACUNAS -->
+<div id="modal-carta-venta" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-4xl w-full shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-outline-variant flex items-center justify-between bg-surface-container-low/50 shrink-0">
+            <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-indigo-700 text-[22px]">description</span>
+                <div>
+                    <h3 class="font-headline font-bold text-sm text-on-surface" id="cv-modal-titulo">Carta de Venta Oficial &amp; Certificado Sanitario</h3>
+                    <p class="text-[11px] text-on-surface-variant">Incluye datos de comprador, genealogía (Madre / Padre) e historial de vacunación aplicado.</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="imprimirCartaVentaModal()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-700 text-white text-xs font-bold hover:bg-indigo-800 transition">
+                    <span class="material-symbols-outlined text-[15px]">print</span>
+                    <span>Imprimir / PDF</span>
+                </button>
+                <button type="button" onclick="cerrarModalCartaVenta()" class="p-1 rounded-lg text-outline hover:text-on-surface">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+        </div>
+        <div id="cv-modal-body" class="flex-1 overflow-y-auto p-6 text-xs space-y-4">
+            <div class="py-12 text-center text-outline">Cargando Carta de Venta...</div>
+        </div>
     </div>
 </div>
 
@@ -408,6 +506,167 @@
     @if (Model.LoteId.HasValue && Model.LoteId.Value != Guid.Empty)
     {
         <text>document.addEventListener('DOMContentLoaded', abrirModalVenta);</text>
+    }
+
+    function escCv(s) {
+        return String(s ?? '').replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[c]);
+    }
+
+    let cartaVentaActual = null;
+
+    async function abrirCartaVentaLiquidacion(liqId) {
+        const m = document.getElementById('modal-carta-venta');
+        const body = document.getElementById('cv-modal-body');
+        if (!m || !body) return;
+        body.innerHTML = '<div class="py-12 text-center text-outline">Generando Carta de Venta con genealogía e historial vacunal...</div>';
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+
+        try {
+            const res = await fetch(`/api/v1/carta-venta?liquidacionId=${liqId}`);
+            const data = await res.json();
+            if (!res.ok || !data.carta) throw new Error(data.error || 'No se pudo cargar la Carta de Venta.');
+            cartaVentaActual = data.carta;
+            renderCartaVentaBody(data.carta);
+        } catch (err) {
+            body.innerHTML = `<div class="py-8 text-center text-error font-semibold">${escCv(err.message || 'Error cargando Carta de Venta.')}</div>`;
+        }
+    }
+
+    function cerrarModalCartaVenta() {
+        const m = document.getElementById('modal-carta-venta');
+        if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+
+    function renderCartaVentaBody(c) {
+        const body = document.getElementById('cv-modal-body');
+        if (!body) return;
+        document.getElementById('cv-modal-titulo').textContent = `Carta de Venta ${c.numeroCarta} · Lote ${c.codigoLote}`;
+
+        const fechaStr = String(c.fechaEmision || '').split('T')[0];
+        const animales = c.animales || [];
+        const vacunas = c.historialVacunas || [];
+        const netoNio = (Number(c.ingresoNetoUsd || 0) * tcVenta).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        const animalesRows = animales.length === 0
+            ? '<tr><td colspan="7" class="p-4 text-center text-outline">Venta consolidada por lote (sin fichas individuales asignadas en este lote).</td></tr>'
+            : animales.map(a => `
+                <tr class="hover:bg-surface-container-low/50">
+                    <td class="p-2 font-mono font-bold text-primary whitespace-nowrap">${escCv(a.crotal)}</td>
+                    <td class="p-2">${escCv(a.sexo)} · ${a.diasVida}d</td>
+                    <td class="p-2 font-semibold">${escCv(a.lineaGenetica)}</td>
+                    <td class="p-2 text-right font-mono">${Number(a.pesoActualKg || 0).toFixed(1)} kg</td>
+                    <td class="p-2"><strong>${escCv(a.madreCrotal || '—')}</strong> <span class="text-[10px] text-outline">${escCv(a.madreRaza)}</span></td>
+                    <td class="p-2"><strong>${escCv(a.padreCodigo || '—')}</strong> <span class="text-[10px] text-outline">${escCv(a.padreRaza)}</span></td>
+                    <td class="p-2 text-outline">${escCv(a.numeroCamada || '—')}</td>
+                </tr>`).join('');
+
+        const vacRows = vacunas.length === 0
+            ? '<tr><td colspan="5" class="p-4 text-center text-outline">No se registraron aplicaciones clínicas/vacunales en PostgreSQL para este lote/animales.</td></tr>'
+            : vacunas.map(v => `
+                <tr class="hover:bg-surface-container-low/50">
+                    <td class="p-2 font-mono whitespace-nowrap">${String(v.fechaAplicacion || '').split('T')[0]}</td>
+                    <td class="p-2 font-bold text-on-surface">${escCv(v.nombreMedicamento)} <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[9px]">${escCv(v.alcance)} · ${escCv(v.objetivo)}</span></td>
+                    <td class="p-2">${v.dosisAplicada} ${escCv(v.unidadMedida)} (${escCv(v.viaAdministracion)})</td>
+                    <td class="p-2 text-on-surface-variant">${escCv(v.diagnostico)}</td>
+                    <td class="p-2 text-outline">${escCv(v.veterinarioResponsable)}${v.matriculaVeterinario ? ' · ' + escCv(v.matriculaVeterinario) : ''}</td>
+                </tr>`).join('');
+
+        body.innerHTML = `
+            <div id="cv-printable-sheet" class="space-y-4">
+                <div class="p-4 rounded-xl border-2 border-emerald-800/30 bg-emerald-50/40 flex flex-col sm:flex-row justify-between gap-3">
+                    <div>
+                        <div class="text-[10px] font-extrabold uppercase tracking-widest text-emerald-800">Documento Oficial de Traslado y Propiedad Porcina</div>
+                        <h4 class="font-headline text-lg font-extrabold text-on-surface">CARTA DE VENTA &amp; CERTIFICADO ZOOTÉCNICO-SANITARIO</h4>
+                        <div class="text-xs font-bold text-on-surface mt-0.5">${escCv(c.granjaNombre)} (${escCv(c.granjaCodigo)}) · ${escCv(c.granjaUbicacion || 'Granja Principal')}</div>
+                        <div class="text-[11px] text-emerald-900">Estatus Sanitario: ${escCv(c.estatusSanitarioNacional || 'Vigente')}</div>
+                    </div>
+                    <div class="text-left sm:text-right shrink-0">
+                        <div class="font-mono font-extrabold text-sm text-indigo-800">${escCv(c.numeroCarta)}</div>
+                        <div>Fecha de emisión: <strong>${fechaStr}</strong></div>
+                        <div>Lote: <strong>${escCv(c.codigoLote)}</strong></div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div class="p-3.5 rounded-xl border border-outline-variant bg-surface-container-lowest space-y-1">
+                        <div class="text-[10px] font-bold uppercase text-outline">Datos del Comprador / Destino</div>
+                        <div class="font-bold text-sm text-on-surface">${escCv(c.compradorNombre)}</div>
+                        <div>Cédula / RUC: <strong>${escCv(c.compradorIdentificacion || 'No especificada')}</strong></div>
+                        <div>Teléfono: <strong>${escCv(c.compradorTelefono || '—')}</strong> · Dirección: ${escCv(c.compradorDireccion || '—')}</div>
+                    </div>
+                    <div class="p-3.5 rounded-xl border border-outline-variant bg-surface-container-lowest space-y-1">
+                        <div class="text-[10px] font-bold uppercase text-outline">Resumen de la Operación</div>
+                        <div>Cantidad: <strong>${c.cabezasVendidas} cabeza(s)</strong> · Peso Total: <strong>${Number(c.pesoTotalKg || 0).toFixed(1)} kg</strong> (${Number(c.pesoPromedioKg || 0).toFixed(1)} kg/cab)</div>
+                        <div>Precio pactado: <strong>${c.monedaOriginal === 'NIO' ? 'C$ ' : '$ '}${Number(c.precioOriginalUnitario || 0).toFixed(2)} / ${escCv(c.unidadPesoVenta)}</strong></div>
+                        <div class="text-emerald-800 font-extrabold">Total Neto: $ ${Number(c.ingresoNetoUsd || 0).toFixed(2)} USD (C$ ${netoNio} NIO)</div>
+                    </div>
+                </div>
+
+                <div class="border border-indigo-200 rounded-xl overflow-hidden bg-surface-container-lowest">
+                    <div class="px-3.5 py-2 bg-indigo-50/70 border-b border-indigo-200 flex items-center justify-between">
+                        <span class="font-bold text-indigo-950 uppercase text-[11px]">Detalle de Cerdos, Raza y Genealogía (Madre / Padre) (${animales.length})</span>
+                        <span class="text-[10px] text-indigo-800">Trazabilidad individual certificada</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-[11px]">
+                            <thead>
+                                <tr class="bg-surface-container-low border-b border-outline-variant font-bold text-outline">
+                                    <th class="p-2">Crotal</th>
+                                    <th class="p-2">Sexo / Edad</th>
+                                    <th class="p-2">Raza</th>
+                                    <th class="p-2 text-right">Peso</th>
+                                    <th class="p-2">Madre (Arete · Raza)</th>
+                                    <th class="p-2">Padre / Verraco (Cód · Raza)</th>
+                                    <th class="p-2">Camada</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-outline-variant/40">${animalesRows}</tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="border border-emerald-300 rounded-xl overflow-hidden bg-surface-container-lowest">
+                    <div class="px-3.5 py-2 bg-emerald-50/70 border-b border-emerald-200 flex items-center justify-between">
+                        <span class="font-bold text-emerald-950 uppercase text-[11px]">Historial Oficial de Vacunas y Tratamientos Aplicados (${vacunas.length})</span>
+                        <span class="text-[10px] text-emerald-800">Registro clínico veterinario</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-[11px]">
+                            <thead>
+                                <tr class="bg-surface-container-low border-b border-outline-variant font-bold text-outline">
+                                    <th class="p-2">Fecha</th>
+                                    <th class="p-2">Vacuna / Biológico</th>
+                                    <th class="p-2">Dosis &amp; Vía</th>
+                                    <th class="p-2">Diagnóstico / Plan</th>
+                                    <th class="p-2">Veterinario</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-outline-variant/40">${vacRows}</tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-6 pt-8 text-center text-[11px]">
+                    <div class="border-t border-outline pt-2"><strong>Vendedor / Granja</strong><br/>${escCv(c.granjaNombre)}</div>
+                    <div class="border-t border-outline pt-2"><strong>Comprador</strong><br/>${escCv(c.compradorNombre)}</div>
+                    <div class="border-t border-outline pt-2"><strong>Médico Veterinario</strong><br/>Firma y Sello Sanitario</div>
+                </div>
+            </div>`;
+    }
+
+    function imprimirCartaVentaModal() {
+        const sheet = document.getElementById('cv-printable-sheet')?.innerHTML || '';
+        const titulo = document.getElementById('cv-modal-titulo')?.textContent || 'Carta de Venta';
+        const win = window.open('', '_blank', 'width=960,height=860');
+        if (!win) { window.print(); return; }
+        win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escCv(titulo)}</title>
+            <script src="https://cdn.tailwindcss.com"><\/script>
+            <style>body{font-family:system-ui,sans-serif;padding:24px;color:#111} @@media print{.no-print{display:none}}</style>
+            </head><body>${sheet}<script>setTimeout(()=>window.print(),450);<\/script></body></html>`);
+        win.document.close();
     }
 </script>
 }

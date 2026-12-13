@@ -419,6 +419,28 @@ app.MapDelete("/api/v1/cerdos/{id:guid}", async (Guid id, WEB.Services.AgroPigDa
               : Results.BadRequest(new { error = "No se pudo eliminar el cerdo" });
 }).RequireAuthorization(Policies.CerdosBaja);
 
+app.MapGet("/api/v1/lineas-geneticas", async (WEB.Services.AgroPigDataService dataService) =>
+{
+    var lineas = await dataService.GetLineasGeneticasCrudAsync();
+    return Results.Ok(new { lineas });
+}).RequireAuthorization();
+
+app.MapPost("/api/v1/lineas-geneticas", async (WEB.Services.LineaGeneticaInput input, WEB.Services.AgroPigDataService dataService) =>
+{
+    var (ok, message) = await dataService.GuardarLineaGeneticaAsync(input);
+    var lineas = await dataService.GetLineasGeneticasCrudAsync();
+    return ok ? Results.Ok(new { ok, message, lineas })
+              : Results.BadRequest(new { ok, error = message, message, lineas });
+}).RequireAuthorization(Policies.LotesGestionar);
+
+app.MapDelete("/api/v1/lineas-geneticas/{id:guid}", async (Guid id, WEB.Services.AgroPigDataService dataService) =>
+{
+    var (ok, message) = await dataService.EliminarLineaGeneticaAsync(id);
+    var lineas = await dataService.GetLineasGeneticasCrudAsync();
+    return ok ? Results.Ok(new { ok, message, lineas })
+              : Results.BadRequest(new { ok, error = message, message, lineas });
+}).RequireAuthorization(Policies.LotesGestionar);
+
 app.MapGet("/api/v1/jaulas", async (string? etapa, WEB.Services.AgroPigDataService dataService) =>
 {
     var jaulas = await dataService.GetJaulasCorralesAsync(etapa);
@@ -577,6 +599,19 @@ app.MapPost("/api/v1/cerdos/trasladar", async (WEB.Services.TrasladoJaulaRequest
                   : Results.BadRequest(new { error = res.Message });
 }).RequireAuthorization(WEB.Security.Policies.CerdosEditar);
 
+app.MapGet("/api/v1/jaulas/{jaulaId:guid}/cerdos", async (Guid jaulaId, WEB.Services.AgroPigDataService dataService) =>
+{
+    var cerdos = await dataService.GetCerdosActivosDeJaulaAsync(jaulaId);
+    return Results.Ok(new { status = "success", cerdos });
+}).RequireAuthorization(WEB.Security.Policies.CerdosEditar);
+
+app.MapPost("/api/v1/cerdos/distribuir-traslado", async (WEB.Services.DistribucionTrasladoRequest req, WEB.Services.AgroPigDataService dataService) =>
+{
+    var res = await dataService.DistribuirTrasladoCerdosEntreJaulasAsync(req);
+    return res.Ok ? Results.Ok(new { status = "success", message = res.Message, movidos = res.Movidos })
+                  : Results.BadRequest(new { error = res.Message });
+}).RequireAuthorization(WEB.Security.Policies.CerdosEditar);
+
 // Pesajes de monitoreo en vivo
 app.MapPost("/api/v1/pesajes", async (WEB.Services.PesajeInputModel input, WEB.Services.AgroPigDataService dataService) =>
 {
@@ -599,6 +634,22 @@ app.MapPost("/api/v1/ventas", async (WEB.Services.LiquidacionVentaInput input, W
     var res = await dataService.RegistrarLiquidacionVentaAsync(input);
     return res.Ok ? Results.Ok(new { status = "success", message = res.Message })
                   : Results.BadRequest(new { error = res.Message });
+}).RequireAuthorization(WEB.Security.Policies.PresupuestosGestionar);
+
+// Ficha técnica zootécnica y sanitaria completa (pedigrí + vacunas reales)
+app.MapGet("/api/v1/cerdos/{cerdoId:guid}/ficha", async (Guid cerdoId, WEB.Services.AgroPigDataService dataService) =>
+{
+    var ficha = await dataService.GetFichaTecnicaCerdoAsync(cerdoId);
+    return ficha != null ? Results.Ok(new { status = "success", ficha })
+                         : Results.NotFound(new { error = "Cerdo no encontrado." });
+}).RequireAuthorization();
+
+// Carta de venta oficial con genealogía (madre/padre) e historial de vacunas
+app.MapGet("/api/v1/carta-venta", async (Guid? liquidacionId, Guid? cerdoId, WEB.Services.AgroPigDataService dataService) =>
+{
+    var carta = await dataService.GetCartaVentaAsync(liquidacionId, cerdoId);
+    return carta != null ? Results.Ok(new { status = "success", carta })
+                         : Results.NotFound(new { error = "No se encontró el registro para emitir la Carta de Venta." });
 }).RequireAuthorization(WEB.Security.Policies.PresupuestosGestionar);
 
 // Generación automática de tareas vacunales desde protocolos sanitarios

@@ -595,6 +595,7 @@ class FarmRepository(private val context: Context) {
         val activeSession = sessionManager.current()
         val operarioNombre = activeSession?.nombre ?: record.operario
 
+        val mezclaJson = if (record.componentesMezcla.isNotEmpty()) gson.toJson(record.componentesMezcla) else ""
         val entity = ConsumoAlimentoEntity(
             id = record.id,
             idGalpon = record.galponLote,
@@ -611,9 +612,27 @@ class FarmRepository(private val context: Context) {
             observacionAdicional = record.observacionAdicional,
             sincronizado = false,
             siloCodigo = record.siloCodigo.ifBlank { null },
-            horarioToma = record.horarioToma.ifBlank { null }
+            horarioToma = record.horarioToma.ifBlank { null },
+            componentesMezclaJson = mezclaJson
         )
         consumoAlimentoDao.insert(entity)
+
+        val payloadTree = gson.toJsonTree(entity).asJsonObject
+        if (record.componentesMezcla.isNotEmpty()) {
+            val compArray = com.google.gson.JsonArray()
+            record.componentesMezcla.forEach { comp ->
+                val obj = JsonObject().apply {
+                    addProperty("insumo", comp.tipoAlimento)
+                    addProperty("tipoAlimento", comp.tipoAlimento)
+                    addProperty("cantidadKg", comp.cantidadKg)
+                    addProperty("cantidad", comp.cantidadKg)
+                    addProperty("unidad", "Kg")
+                    addProperty("siloCodigo", comp.siloCodigo)
+                }
+                compArray.add(obj)
+            }
+            payloadTree.add("componentesMezcla", compArray)
+        }
 
         // Encolar en Outbox
         val queueItem = SyncQueueEntity(
@@ -621,7 +640,7 @@ class FarmRepository(private val context: Context) {
             recordId = record.id,
             entityType = "CONSUMO_ALIMENTO",
             operation = SyncOperation.CREATE,
-            payloadJson = gson.toJson(entity),
+            payloadJson = gson.toJson(payloadTree),
             timestamp = System.currentTimeMillis(),
             status = SyncStatus.PENDING
         )

@@ -24,6 +24,8 @@ public class CerdosModel : PageModel
     public List<GalponTecnicoItem> GalponesInfra { get; set; } = new();
     public List<string> ProveedoresDisponibles { get; set; } = new();
     public List<ProtocoloSanitarioCrudItem> Protocolos { get; set; } = new();
+    public List<(string Codigo, string Raza)> MadresDisponibles { get; set; } = new();
+    public List<(string Codigo, string Nombre, string Raza)> PadresDisponibles { get; set; } = new();
 
     [BindProperty(SupportsGet = true)]
     public string? EtapaFiltro { get; set; }
@@ -47,6 +49,9 @@ public class CerdosModel : PageModel
         GalponesInfra = await _dataService.GetGalponesConJaulasAsync();
         ProveedoresDisponibles = await _dataService.GetProveedoresNombresActivosAsync();
         Protocolos = await _dataService.GetProtocolosSanitariosCacheadosAsync();
+        var (madres, padres) = await _dataService.GetReproductoresPedigriOpcionesAsync();
+        MadresDisponibles = madres;
+        PadresDisponibles = padres;
     }
 
     [RequierePolitica(Policies.CerdosEditar)]
@@ -159,10 +164,10 @@ public class CerdosModel : PageModel
     [RequierePolitica(Policies.CerdosEditar)]
     public async Task<IActionResult> OnPostGuardarVariosCerdosAsync([FromForm] RegistroLoteCerdosJaulaInput input)
     {
-        if (input == null || !input.JaulaCorralId.HasValue || input.JaulaCorralId == Guid.Empty)
+        if (input == null || ((!input.JaulaCorralId.HasValue || input.JaulaCorralId == Guid.Empty) && string.IsNullOrWhiteSpace(input.DistribucionJaulasJson) && string.IsNullOrWhiteSpace(input.DistribucionEtapasJson)))
         {
-            MensajeError = "Debes seleccionar la jaula o corral destino.";
-            return RedirectToPage(new { etapa = EtapaFiltro, busqueda = Busqueda });
+            MensajeError = "Debes seleccionar al menos una jaula o corral destino.";
+            return RedirectToPage(new { tab = "jaulas", etapa = EtapaFiltro, busqueda = Busqueda });
         }
 
         var res = await _dataService.RegistrarVariosCerdosEnJaulaAsync(input);
@@ -171,7 +176,7 @@ public class CerdosModel : PageModel
         else
             MensajeError = res.Message;
 
-        return RedirectToPage(new { etapa = EtapaFiltro, busqueda = Busqueda });
+        return RedirectToPage(new { tab = "jaulas", etapa = EtapaFiltro, busqueda = Busqueda });
     }
 
     [RequierePolitica(Policies.CerdosEditar)]
@@ -185,17 +190,23 @@ public class CerdosModel : PageModel
         [FromForm] decimal costoUnitario = 0m,
         [FromForm] string monedaCosto = "NIO",
         [FromForm] string? numeroFactura = null,
-        [FromForm] bool registrarGastoFinanzas = true)
+        [FromForm] bool registrarGastoFinanzas = true,
+        [FromForm] int? cantidadHembras = null,
+        [FromForm] int? cantidadMachos = null,
+        [FromForm] string tipoMacho = "Macho",
+        [FromForm] string? distribucionJaulasJson = null,
+        [FromForm] string? distribucionEtapasJson = null)
     {
-        if (string.IsNullOrWhiteSpace(loteCodigo) || jaulaCorralId == Guid.Empty)
+        if (string.IsNullOrWhiteSpace(loteCodigo) || (jaulaCorralId == Guid.Empty && string.IsNullOrWhiteSpace(distribucionJaulasJson) && string.IsNullOrWhiteSpace(distribucionEtapasJson)))
         {
-            MensajeError = "Debes seleccionar tanto el lote como la jaula destino.";
-            return RedirectToPage(new { etapa = EtapaFiltro, busqueda = Busqueda });
+            MensajeError = "Debes seleccionar el lote y al menos una jaula destino.";
+            return RedirectToPage(new { tab = "jaulas", etapa = EtapaFiltro, busqueda = Busqueda });
         }
 
         var res = await _dataService.MeterLoteCompletoEnJaulaAsync(
-            null, loteCodigo, jaulaCorralId, null, prefijoCrotal, sexo,
-            origenIngreso, proveedorCompra, costoUnitario, monedaCosto, numeroFactura, registrarGastoFinanzas);
+            null, loteCodigo, jaulaCorralId == Guid.Empty ? null : jaulaCorralId, null, prefijoCrotal, sexo,
+            origenIngreso, proveedorCompra, costoUnitario, monedaCosto, numeroFactura, registrarGastoFinanzas,
+            cantidadHembras, cantidadMachos, tipoMacho, distribucionJaulasJson, distribucionEtapasJson);
         if (res.Ok)
             MensajeExito = res.Message;
         else

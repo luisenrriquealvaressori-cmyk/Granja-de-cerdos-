@@ -102,12 +102,38 @@ public class ComprasModel : PageModel
     }
 
     [RequierePolitica(Policies.InventarioGestionar)]
-    public async Task<IActionResult> OnPostGuardarProveedorAsync([FromForm] CrearProveedorInput input)
+    public async Task<IActionResult> OnPostGuardarProveedorAsync(
+        [FromForm] CrearProveedorInput input,
+        [FromForm] IFormFile? logoArchivo,
+        [FromForm] bool eliminarLogo = false)
     {
         if (string.IsNullOrWhiteSpace(input.NombreComercial))
         {
             MensajeError = "El nombre comercial del proveedor es obligatorio.";
             return RedirectToPage(new { tab = "proveedores" });
+        }
+
+        if (eliminarLogo)
+        {
+            input.LogoUrl = null;
+        }
+        else if (logoArchivo is { Length: > 0 })
+        {
+            var tiposPermitidos = new[] { "image/png", "image/jpeg", "image/jpg", "image/webp", "image/svg+xml", "image/gif" };
+            var mime = (logoArchivo.ContentType ?? "").Trim().ToLowerInvariant();
+            if (!tiposPermitidos.Contains(mime))
+            {
+                MensajeError = "El logo del distribuidor debe ser una imagen PNG, JPG, WebP, SVG o GIF.";
+                return RedirectToPage(new { tab = "proveedores" });
+            }
+            if (logoArchivo.Length > 512 * 1024)
+            {
+                MensajeError = "El archivo de logo excede el límite de 512 KB. Usa una imagen más ligera.";
+                return RedirectToPage(new { tab = "proveedores" });
+            }
+            using var ms = new MemoryStream();
+            await logoArchivo.CopyToAsync(ms);
+            input.LogoUrl = $"data:{mime};base64,{Convert.ToBase64String(ms.ToArray())}";
         }
 
         try

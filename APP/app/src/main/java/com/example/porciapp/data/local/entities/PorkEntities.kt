@@ -78,7 +78,8 @@ data class ConsumoAlimentoEntity(
     val observacionAdicional: String,
     val sincronizado: Boolean = false,
     val siloCodigo: String? = null,
-    val horarioToma: String? = null
+    val horarioToma: String? = null,
+    val componentesMezclaJson: String = ""
 )
 
 @Entity(tableName = "tareas")
@@ -161,7 +162,11 @@ data class OperacionGastoEntity(
     val naturalezaGasto: String = "variable",
     val categoriaContable: String = "Operativo General",
     val esPlanificado: Boolean = true,
-    val aplicarGranjaGeneral: Boolean = false
+    val aplicarGranjaGeneral: Boolean = false,
+    val duracionMinutos: Int = 0,
+    val huboDesperdicioAlimento: Boolean = false,
+    val cantidadDesperdicioKg: Double = 0.0,
+    val compuestosLimpieza: String = ""
 )
 
 enum class SyncStatus {

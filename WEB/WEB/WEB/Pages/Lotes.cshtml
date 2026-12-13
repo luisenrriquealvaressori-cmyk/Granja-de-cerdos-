@@ -453,12 +453,12 @@
 
 <!-- Modal Aperturar Lote -->
 <div id="modal-nuevo-lote" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
-    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-md w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div class="flex items-center justify-between border-b border-outline-variant pb-3 mb-3">
             <h2 class="font-headline text-base font-extrabold">Aperturar Nuevo Lote</h2>
             <button type="button" onclick="document.getElementById('modal-nuevo-lote').style.display='none'" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
         </div>
-        <form method="post" asp-page-handler="CrearLote" class="flex flex-col gap-3 text-xs">
+        <form method="post" asp-page-handler="CrearLote" onsubmit="return prepararEnvioNuevoLote()" class="flex flex-col gap-3 text-xs">
             <div>
                 <label class="block font-bold mb-1">Código Lote (opcional)</label>
                 <input type="text" name="codigoLote" placeholder="Auto (ej. LOT-ENG-02)" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold uppercase" />
@@ -487,7 +487,7 @@
             <div class="grid grid-cols-2 gap-2">
                 <div>
                     <label class="block font-bold mb-1">Cantidad Cabezas *</label>
-                    <input type="number" name="cantidad" min="1" value="30" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold" />
+                    <input type="number" name="cantidad" id="nl-cantidad" min="1" value="30" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-bold" />
                 </div>
                 <div>
                     <label class="block font-bold mb-1">Peso Entrada (Kg) *</label>
@@ -559,7 +559,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                     <label class="block font-bold mb-1">Meter directo en Jaula (opcional)</label>
-                    <select name="jaulaDestinoId" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
+                    <select name="jaulaDestinoId" id="nl-jaula-dest" onchange="toggleNuevoLoteJaulaHM()" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
                         <option value="">-- Solo aperturar lote sin fichas individuales --</option>
                         @foreach (var g in Model.Data.GalponesTecnicos)
                         {
@@ -573,6 +573,17 @@
                 <div>
                     <label class="block font-bold mb-1">Prefijo Crotales (si ingresa a jaula)</label>
                     <input type="text" name="prefijoCrotal" placeholder="Ej. L26- (vacío = código lote)" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 uppercase" />
+                </div>
+            </div>
+            <div id="nl-wrap-hm" class="hidden p-3 rounded-xl bg-amber-50/70 border border-amber-200 grid grid-cols-2 gap-2">
+                <div class="col-span-2 text-[11px] font-bold text-amber-950">Especifica cuántas Hembras y cuántos Machos van en la jaula:</div>
+                <div>
+                    <label class="block font-bold mb-1 text-pink-800">Hembras (H) *</label>
+                    <input type="number" min="0" max="500" name="cantidadHembras" id="nl-hembras" value="" placeholder="¿Cuántas?" class="w-full rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-bold text-pink-700" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1 text-sky-800">Machos (M) *</label>
+                    <input type="number" min="0" max="500" name="cantidadMachos" id="nl-machos" value="" placeholder="¿Cuántos?" class="w-full rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-bold text-sky-700" />
                 </div>
             </div>
 
@@ -806,7 +817,7 @@
 
 <!-- Modal Meter Lote Completo en Jaula -->
 <div id="modal-meter-lote-jaula" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
-    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-2xl w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div class="flex items-center justify-between border-b border-outline-variant pb-3 mb-3">
             <div>
                 <h2 class="font-headline text-base font-extrabold" id="mlj-titulo">Meter Lote Completo en Jaula</h2>
@@ -814,16 +825,18 @@
             </div>
             <button type="button" onclick="cerrarModal('modal-meter-lote-jaula')" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
         </div>
-        <form method="post" asp-page-handler="MeterLoteEnJaula" class="flex flex-col gap-3 text-xs">
+        <form method="post" asp-page-handler="MeterLoteEnJaula" onsubmit="return prepararEnvioMlj()" class="flex flex-col gap-3 text-xs">
             <input type="hidden" name="loteId" id="mlj-lote-id" />
+            <input type="hidden" name="distribucionEtapasJson" id="mlj-etapas-json" />
             <div>
-                <label class="block font-bold mb-1">Jaula / Corral Destino *</label>
-                <select name="jaulaId" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                <label class="block font-bold mb-1">Jaula / Corral Destino</label>
+                <select name="jaulaId" id="mlj-jaula-id" required class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                    <option value="">-- Seleccionar Jaula / Corral único --</option>
                     @foreach (var g in Model.Data.GalponesTecnicos)
                     {
                         @foreach (var j in g.Jaulas)
                         {
-                            <option value="@j.Id">@g.Codigo · @j.Codigo — @j.Nombre (Ocup: @j.OcupacionActual/@j.CapacidadMaxima)</option>
+                            <option value="@j.Id" data-etapa="@j.EtapaZootecnica">@g.Codigo · @j.Codigo — @j.Nombre (@j.EtapaZootecnica · Ocup: @j.OcupacionActual/@j.CapacidadMaxima)</option>
                         }
                     }
                 </select>
@@ -835,11 +848,57 @@
                 </div>
                 <div>
                     <label class="block font-bold mb-1">Sexo (si genera fichas)</label>
-                    <select name="sexo" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2">
-                        <option value="Mixto">Mixto</option>
-                        <option value="Hembra">Hembras</option>
-                        <option value="Macho">Machos</option>
+                    <select name="sexo" id="mlj-sexo" onchange="onCambiarSexoMlj()" class="w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 font-semibold">
+                        <option value="Mixto">Mixto (especificar Hembras y Machos)</option>
+                        <option value="Hembra">Solo Hembras</option>
+                        <option value="Macho">Solo Machos</option>
                     </select>
+                </div>
+            </div>
+            <div id="mlj-wrap-mixto" class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-col gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span id="mlj-mixto-lbl" class="font-bold text-amber-950">¿Cuántas hembras y machos nacieron?</span>
+                    <span id="mlj-mixto-estado" class="text-[11px] font-bold text-amber-900">Especifica cuántas Hembras y cuántos Machos hay</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                        <label id="mlj-hembras-lbl" class="block font-bold mb-1 text-pink-800">Hembras nacieron (H) *</label>
+                        <input type="number" min="0" max="500" name="cantidadHembras" id="mlj-hembras" value="" placeholder="¿Cuántas?" oninput="actualizarEstadoMixtoMlj()" class="w-full rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-bold text-pink-700" />
+                    </div>
+                    <div>
+                        <label id="mlj-machos-lbl" class="block font-bold mb-1 text-sky-800">Machos nacieron (M) *</label>
+                        <input type="number" min="0" max="500" name="cantidadMachos" id="mlj-machos" value="" placeholder="¿Cuántos?" oninput="actualizarEstadoMixtoMlj()" class="w-full rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-bold text-sky-700" />
+                    </div>
+                    <div>
+                        <label class="block font-bold mb-1 text-amber-950">Condición Machos</label>
+                        <select name="tipoMacho" id="mlj-tipo-macho" class="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 font-semibold">
+                            <option value="Macho">Macho Entero</option>
+                            <option value="Castrado">Castrado</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="inline-flex items-center gap-2 cursor-pointer font-bold">
+                        <input type="checkbox" id="mlj-chk-etapas" onchange="toggleEtapasMljUI()" class="rounded text-primary" />
+                        <span>Distribuir por Etapas según Edad (varias edades / jaulas)</span>
+                    </label>
+                    <span id="mlj-etapas-total-badge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-full bg-primary-fixed text-primary">0 cab.</span>
+                </div>
+                <div id="mlj-etapas-wrap" class="hidden overflow-x-auto">
+                    <table class="w-full text-[11px] border-collapse">
+                        <thead>
+                            <tr class="text-left text-on-surface-variant border-b border-outline-variant">
+                                <th class="py-1 pr-2 font-bold">Etapa (Edad)</th>
+                                <th class="py-1 px-1.5 font-bold w-20">Días</th>
+                                <th class="py-1 px-1.5 font-bold w-20">Hembras</th>
+                                <th class="py-1 px-1.5 font-bold w-20">Machos</th>
+                                <th class="py-1 pl-1.5 font-bold">Jaula Destino</th>
+                            </tr>
+                        </thead>
+                        <tbody id="mlj-etapas-list" class="divide-y divide-outline-variant/60"></tbody>
+                    </table>
                 </div>
             </div>
             <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col gap-2">
@@ -1106,17 +1165,238 @@
             document.getElementById('nl-wrap-compra')?.classList.toggle('hidden', !esComp);
         }
 
+        function toggleNuevoLoteJaulaHM() {
+            const sel = document.getElementById('nl-jaula-dest');
+            const wrap = document.getElementById('nl-wrap-hm');
+            const tieneJaula = !!(sel && sel.value);
+            if (wrap) wrap.classList.toggle('hidden', !tieneJaula);
+            if (!tieneJaula) {
+                const hEl = document.getElementById('nl-hembras');
+                const mEl = document.getElementById('nl-machos');
+                if (hEl) hEl.value = '';
+                if (mEl) mEl.value = '';
+            }
+        }
+
+        function prepararEnvioNuevoLote() {
+            const sel = document.getElementById('nl-jaula-dest');
+            if (sel && sel.value) {
+                const hEl = document.getElementById('nl-hembras');
+                const mEl = document.getElementById('nl-machos');
+                const hRaw = (hEl?.value || '').trim();
+                const mRaw = (mEl?.value || '').trim();
+                const h = Math.max(0, parseInt(hRaw || '0', 10) || 0);
+                const m = Math.max(0, parseInt(mRaw || '0', 10) || 0);
+                if (hRaw === '' || mRaw === '' || (h + m) <= 0) {
+                    window.showToast('Si asignas una jaula al crear el lote, especifica cuántas Hembras y cuántos Machos hay.', 'error');
+                    if (hRaw === '') hEl?.focus();
+                    else mEl?.focus();
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        const ETAPAS_MLJ_BASE = [
+            { etapa: 'Lactancia', rango: '0-21 d', edadDias: 10 },
+            { etapa: 'Precebo', rango: '22-60 d', edadDias: 35 },
+            { etapa: 'Crecimiento', rango: '61-105 d', edadDias: 80 },
+            { etapa: 'Engorde', rango: '106-165 d', edadDias: 130 },
+            { etapa: 'Reemplazo', rango: '>165 d', edadDias: 190 }
+        ];
+        let mljEtapasState = [];
+        let mljCabezasActual = 0;
+
         function toggleOrigenMlj() {
             const esComp = document.getElementById('mlj-orig-comp')?.checked;
             document.getElementById('mlj-wrap-compra')?.classList.toggle('hidden', !esComp);
+            const verbo = esComp ? 'se compraron' : 'nacieron';
+            const lbl = document.getElementById('mlj-mixto-lbl');
+            if (lbl) lbl.textContent = `¿Cuántas hembras y machos ${verbo}?`;
+            const hLbl = document.getElementById('mlj-hembras-lbl');
+            const mLbl = document.getElementById('mlj-machos-lbl');
+            if (hLbl) hLbl.textContent = `Hembras ${verbo} (H) *`;
+            if (mLbl) mLbl.textContent = `Machos ${verbo} (M) *`;
+        }
+
+        function actualizarEstadoMixtoMlj() {
+            const est = document.getElementById('mlj-mixto-estado');
+            const hEl = document.getElementById('mlj-hembras');
+            const mEl = document.getElementById('mlj-machos');
+            if (!est || !hEl || !mEl) return;
+            const hRaw = hEl.value.trim();
+            const mRaw = mEl.value.trim();
+            const h = Math.max(0, parseInt(hRaw || '0', 10) || 0);
+            const m = Math.max(0, parseInt(mRaw || '0', 10) || 0);
+            if (hRaw === '' || mRaw === '') {
+                est.className = 'text-[11px] font-bold text-amber-900';
+                est.textContent = mljCabezasActual > 0
+                    ? `Lote de ${mljCabezasActual} cab.: especifica Hembras y Machos`
+                    : 'Especifica cuántas Hembras y cuántos Machos hay';
+            } else if ((h + m) <= 0) {
+                est.className = 'text-[11px] font-bold text-red-700';
+                est.textContent = 'Ingresa al menos 1 cerdo entre Hembras y Machos';
+            } else if (mljCabezasActual > 0 && (h + m) !== mljCabezasActual) {
+                est.className = 'text-[11px] font-bold text-amber-900';
+                est.textContent = `Ingresado: ${h}H + ${m}M = ${h + m} (lote: ${mljCabezasActual})`;
+            } else {
+                est.className = 'text-[11px] font-bold text-emerald-800';
+                est.textContent = `Confirmado: ${h} Hembras + ${m} Machos = ${h + m}`;
+            }
+        }
+
+        function onCambiarSexoMlj() {
+            const sexo = document.getElementById('mlj-sexo')?.value || 'Mixto';
+            const chkEtapas = document.getElementById('mlj-chk-etapas')?.checked;
+            document.getElementById('mlj-wrap-mixto')?.classList.toggle('hidden', sexo !== 'Mixto' || chkEtapas);
+            const hEl = document.getElementById('mlj-hembras');
+            const mEl = document.getElementById('mlj-machos');
+            if (hEl && mEl) {
+                if (sexo === 'Hembra') {
+                    hEl.value = mljCabezasActual;
+                    mEl.value = 0;
+                } else if (sexo === 'Macho') {
+                    hEl.value = 0;
+                    mEl.value = mljCabezasActual;
+                } else {
+                    hEl.value = '';
+                    mEl.value = '';
+                }
+            }
+            actualizarEstadoMixtoMlj();
+        }
+
+        function initEtapasMljState() {
+            const opts = Array.from(document.querySelectorAll('#mlj-jaula-id option')).filter(o => o.value);
+            const jaulaDefault = document.getElementById('mlj-jaula-id')?.value || (opts[0]?.value || '');
+            mljEtapasState = ETAPAS_MLJ_BASE.map(b => {
+                const match = opts.find(o => (o.dataset.etapa || '').toLowerCase().includes(b.etapa.toLowerCase().slice(0, 5)));
+                return {
+                    etapa: b.etapa,
+                    rango: b.rango,
+                    edadDias: b.edadDias,
+                    hembras: 0,
+                    machos: 0,
+                    jaulaId: match ? match.value : jaulaDefault
+                };
+            });
+        }
+
+        function toggleEtapasMljUI() {
+            const activo = document.getElementById('mlj-chk-etapas')?.checked;
+            document.getElementById('mlj-etapas-wrap')?.classList.toggle('hidden', !activo);
+            document.getElementById('mlj-etapas-total-badge')?.classList.toggle('hidden', !activo);
+            const jSel = document.getElementById('mlj-jaula-id');
+            if (jSel) jSel.required = !activo;
+            const sexo = document.getElementById('mlj-sexo')?.value || 'Mixto';
+            document.getElementById('mlj-wrap-mixto')?.classList.toggle('hidden', sexo !== 'Mixto' || activo);
+            if (activo) {
+                initEtapasMljState();
+                const h = Math.max(0, parseInt(document.getElementById('mlj-hembras')?.value || '0', 10) || 0);
+                const m = Math.max(0, parseInt(document.getElementById('mlj-machos')?.value || '0', 10) || 0);
+                mljEtapasState[1].hembras = h;
+                mljEtapasState[1].machos = m;
+                renderEtapasMljUI();
+            }
+        }
+
+        function renderEtapasMljUI() {
+            const tbody = document.getElementById('mlj-etapas-list');
+            if (!tbody) return;
+            const opts = Array.from(document.querySelectorAll('#mlj-jaula-id option'))
+                .filter(o => o.value)
+                .map(o => ({ val: o.value, txt: o.textContent }));
+
+            let total = 0;
+            let html = '';
+            mljEtapasState.forEach((row, idx) => {
+                total += (row.hembras + row.machos);
+                const selOpts = opts.map(o => `<option value="${o.val}" ${o.val === row.jaulaId ? 'selected' : ''}>${o.txt}</option>`).join('');
+                html += `
+                    <tr>
+                        <td class="py-1 pr-2 font-bold">${row.etapa} <span class="text-[10px] font-normal text-on-surface-variant">(${row.rango})</span></td>
+                        <td class="py-1 px-1.5"><input type="number" min="0" max="1500" value="${row.edadDias}" oninput="onCambiarEtapaMlj(${idx}, 'edadDias', this.value)" class="w-16 rounded border border-outline-variant bg-white px-1.5 py-1 font-semibold" /></td>
+                        <td class="py-1 px-1.5"><input type="number" min="0" max="500" value="${row.hembras}" oninput="onCambiarEtapaMlj(${idx}, 'hembras', this.value)" class="w-16 rounded border border-pink-300 bg-white px-1.5 py-1 font-bold text-pink-700" /></td>
+                        <td class="py-1 px-1.5"><input type="number" min="0" max="500" value="${row.machos}" oninput="onCambiarEtapaMlj(${idx}, 'machos', this.value)" class="w-16 rounded border border-sky-300 bg-white px-1.5 py-1 font-bold text-sky-700" /></td>
+                        <td class="py-1 pl-1.5"><select onchange="onCambiarEtapaMlj(${idx}, 'jaulaId', this.value)" class="w-full rounded border border-outline-variant bg-white px-1.5 py-1">${selOpts}</select></td>
+                    </tr>`;
+            });
+            tbody.innerHTML = html;
+            const badge = document.getElementById('mlj-etapas-total-badge');
+            if (badge) badge.textContent = `${total} cab.`;
+        }
+
+        function onCambiarEtapaMlj(idx, campo, val) {
+            if (!mljEtapasState[idx]) return;
+            if (campo === 'jaulaId') mljEtapasState[idx].jaulaId = val;
+            else mljEtapasState[idx][campo] = Math.max(0, parseInt(val || '0', 10) || 0);
+            const total = mljEtapasState.reduce((acc, x) => acc + x.hembras + x.machos, 0);
+            const badge = document.getElementById('mlj-etapas-total-badge');
+            if (badge) badge.textContent = `${total} cab.`;
+        }
+
+        function prepararEnvioMlj() {
+            const activo = document.getElementById('mlj-chk-etapas')?.checked;
+            const hid = document.getElementById('mlj-etapas-json');
+            if (activo) {
+                const validos = mljEtapasState.filter(x => (x.hembras + x.machos) > 0);
+                if (validos.length === 0) {
+                    window.showToast('Ingresa al menos 1 hembra o macho en alguna etapa.', 'error');
+                    return false;
+                }
+                if (validos.some(x => !x.jaulaId)) {
+                    window.showToast('Selecciona la jaula destino para cada etapa con cerdos.', 'error');
+                    return false;
+                }
+                if (hid) hid.value = JSON.stringify(validos.map(x => ({
+                    etapa: x.etapa,
+                    edadDias: x.edadDias,
+                    pesoPromedioKg: 0,
+                    jaulaCorralId: x.jaulaId,
+                    cantidadHembras: x.hembras,
+                    cantidadMachos: x.machos
+                })));
+            } else {
+                if (hid) hid.value = '';
+                const sexoMlj = document.getElementById('mlj-sexo')?.value || 'Mixto';
+                if (sexoMlj === 'Mixto') {
+                    const hEl = document.getElementById('mlj-hembras');
+                    const mEl = document.getElementById('mlj-machos');
+                    const hRaw = (hEl?.value || '').trim();
+                    const mRaw = (mEl?.value || '').trim();
+                    const h = Math.max(0, parseInt(hRaw || '0', 10) || 0);
+                    const m = Math.max(0, parseInt(mRaw || '0', 10) || 0);
+                    if (hRaw === '' || mRaw === '' || (h + m) <= 0) {
+                        window.showToast('Al seleccionar Mixto debes especificar cuántas Hembras y cuántos Machos hay.', 'error');
+                        if (hRaw === '') hEl?.focus();
+                        else mEl?.focus();
+                        return false;
+                    }
+                }
+                if (!document.getElementById('mlj-jaula-id')?.value) {
+                    window.showToast('Selecciona una jaula destino o activa la distribución por etapas.', 'error');
+                    return false;
+                }
+            }
+            return true;
         }
 
         function abrirModalMeterLoteEnJaula(btn) {
             const d = btn.dataset;
+            mljCabezasActual = Math.max(0, parseInt(d.cabezas || '0', 10) || 0);
             document.getElementById('mlj-lote-id').value = d.id || '';
             document.getElementById('mlj-titulo').textContent = `Meter Lote ${d.codigo || ''} en Jaula`;
             document.getElementById('mlj-subtitulo').textContent = `Lote con ${d.cabezas || '0'} cabezas activas.`;
             document.getElementById('mlj-prefijo').value = d.codigo ? `${d.codigo}-` : '';
+            const chk = document.getElementById('mlj-chk-etapas');
+            if (chk) chk.checked = false;
+            document.getElementById('mlj-etapas-wrap')?.classList.add('hidden');
+            document.getElementById('mlj-etapas-total-badge')?.classList.add('hidden');
+            const jSel = document.getElementById('mlj-jaula-id');
+            if (jSel) jSel.required = true;
+            document.getElementById('mlj-sexo').value = 'Mixto';
+            onCambiarSexoMlj();
+            toggleOrigenMlj();
             document.getElementById('modal-meter-lote-jaula').style.display = 'flex';
         }
 

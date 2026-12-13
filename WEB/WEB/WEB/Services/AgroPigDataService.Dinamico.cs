@@ -79,7 +79,11 @@ public partial class AgroPigDataService
                    COALESCE(lv.moneda_original, 'USD'),
                    COALESCE(lv.precio_original_unitario, COALESCE(NULLIF(lv.precio_kg_usd, 0), lv.precio_por_kg_en_pie_usd, 0)),
                    COALESCE(lv.unidad_peso_venta, 'kg'),
-                   COALESCE(lv.observaciones, '')
+                   COALESCE(lv.observaciones, ''),
+                   COALESCE(lv.numero_carta_venta, ''),
+                   COALESCE(lv.comprador_identificacion, ''),
+                   COALESCE(lv.comprador_telefono, ''),
+                   COALESCE(lv.comprador_direccion, '')
             FROM liquidaciones_ventas lv
             LEFT JOIN lotes_produccion l ON l.id = lv.lote_id
             WHERE 1=1 ");
@@ -123,7 +127,11 @@ public partial class AgroPigDataService
                     MonedaOriginal = rV.GetString(14),
                     PrecioOriginalUnitario = rV.GetDecimal(15),
                     UnidadPesoVenta = rV.GetString(16),
-                    Observaciones = rV.GetString(17)
+                    Observaciones = rV.GetString(17),
+                    NumeroCartaVenta = rV.GetString(18),
+                    CompradorIdentificacion = rV.GetString(19),
+                    CompradorTelefono = rV.GetString(20),
+                    CompradorDireccion = rV.GetString(21)
                 };
                 vm.Liquidaciones.Add(item);
             }
@@ -234,6 +242,9 @@ public partial class AgroPigDataService
                 : null;
             var fechaVenta = (input.FechaVenta == default ? DateTime.Today : input.FechaVenta).Date;
             var comprador = input.ClienteComprador.Trim();
+            var numCarta = string.IsNullOrWhiteSpace(input.NumeroCartaVenta)
+                ? $"CV-{fechaVenta:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}"
+                : input.NumeroCartaVenta.Trim().ToUpperInvariant();
 
             await using (var cmdIns = new NpgsqlCommand(@"
                 INSERT INTO liquidaciones_ventas (
@@ -243,7 +254,8 @@ public partial class AgroPigDataService
                     precio_por_kg_en_pie_usd, precio_kg_usd,
                     ingreso_bruto_total_usd, monto_bruto_usd, descuentos_transporte_usd,
                     ingreso_neto_usd, costo_total_producido_usd, margen_bruto_usd,
-                    observaciones, moneda_original, precio_original_unitario, unidad_peso_venta, registrado_por_id
+                    observaciones, moneda_original, precio_original_unitario, unidad_peso_venta, registrado_por_id,
+                    numero_carta_venta, comprador_identificacion, comprador_telefono, comprador_direccion, cerdo_ids_json, tipo_venta
                 ) VALUES (
                     @lote, @comp, @comp, @fecha, @fecha,
                     @cab, @cab, @pesoKg, @pesoKg,
@@ -251,7 +263,8 @@ public partial class AgroPigDataService
                     @precioKg, @precioKg,
                     @bruto, @bruto, @desc,
                     @neto, @costo, @margen,
-                    @obs, @mon, @precioOrig, @uni, @uid
+                    @obs, @mon, @precioOrig, @uni, @uid,
+                    @numCarta, @compId, @compTel, @compDir, @cerdoIds, @tipoV
                 );", conn, tx))
             {
                 cmdIns.Parameters.AddWithValue("lote", loteId.Value);
@@ -272,6 +285,12 @@ public partial class AgroPigDataService
                 cmdIns.Parameters.AddWithValue("precioOrig", input.PrecioUnitario);
                 cmdIns.Parameters.AddWithValue("uni", esLibra ? "lb" : "kg");
                 cmdIns.Parameters.AddWithValue("uid", CurrentUserIdDb);
+                cmdIns.Parameters.AddWithValue("numCarta", numCarta);
+                cmdIns.Parameters.AddWithValue("compId", string.IsNullOrWhiteSpace(input.CompradorIdentificacion) ? (object)DBNull.Value : input.CompradorIdentificacion.Trim());
+                cmdIns.Parameters.AddWithValue("compTel", string.IsNullOrWhiteSpace(input.CompradorTelefono) ? (object)DBNull.Value : input.CompradorTelefono.Trim());
+                cmdIns.Parameters.AddWithValue("compDir", string.IsNullOrWhiteSpace(input.CompradorDireccion) ? (object)DBNull.Value : input.CompradorDireccion.Trim());
+                cmdIns.Parameters.AddWithValue("cerdoIds", string.IsNullOrWhiteSpace(input.CerdoIdsJson) ? (object)DBNull.Value : input.CerdoIdsJson.Trim());
+                cmdIns.Parameters.AddWithValue("tipoV", "lote");
                 await cmdIns.ExecuteNonQueryAsync();
             }
 
@@ -543,6 +562,210 @@ public partial class AgroPigDataService
             await tx.RollbackAsync();
             _logger.LogError(ex, "Error en traslado masivo de cerdos");
             return (false, "No se pudo completar el traslado entre jaulas.", 0);
+        }
+    }
+
+    public async Task<List<CerdoEnJaulaResumenApiDto>> GetCerdosActivosDeJaulaAsync(Guid jaulaId)
+    {
+        var list = new List<CerdoEnJaulaResumenApiDto>();
+        if (jaulaId == Guid.Empty) return list;
+        await EnsureBaseEntitiesAsync();
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT c.id, c.crotal, COALESCE(c.sexo, 'Hembra'), COALESCE(c.peso_actual_kg, 0),
+                   COALESCE(c.etapa_actual, ''), COALESCE(l.codigo_lote, ''), c.jaula_corral_id
+            FROM cerdos_individuales c
+            LEFT JOIN lotes_produccion l ON l.id = c.lote_id
+            WHERE c.jaula_corral_id = @jid AND c.activo = TRUE
+            ORDER BY c.sexo, c.crotal;", conn);
+        cmd.Parameters.AddWithValue("jid", jaulaId);
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            list.Add(new CerdoEnJaulaResumenApiDto(
+                r.GetGuid(0),
+                r.GetString(1),
+                r.GetString(2),
+                r.GetDecimal(3),
+                r.GetString(4),
+                r.GetString(5),
+                r.IsDBNull(6) ? null : r.GetGuid(6)
+            ));
+        }
+        return list;
+    }
+
+    public async Task<(bool Ok, string Message, int Movidos)> DistribuirTrasladoCerdosEntreJaulasAsync(DistribucionTrasladoRequest req)
+    {
+        await EnsureBaseEntitiesAsync();
+        if (req?.Asignaciones == null || req.Asignaciones.Count == 0)
+            return (false, "Selecciona al menos una jaula destino y los cerdos a mover.", 0);
+
+        var usados = new HashSet<Guid>();
+        var buckets = new List<(Guid JaulaDestinoId, List<Guid> CerdoIds)>();
+        foreach (var g in req.Asignaciones
+            .Where(a => a.JaulaDestinoId != Guid.Empty && a.CerdoIds != null && a.CerdoIds.Count > 0)
+            .GroupBy(a => a.JaulaDestinoId))
+        {
+            var idsUnicos = new List<Guid>();
+            foreach (var cid in g.SelectMany(x => x.CerdoIds))
+            {
+                if (cid != Guid.Empty && usados.Add(cid))
+                    idsUnicos.Add(cid);
+            }
+            if (idsUnicos.Count > 0)
+                buckets.Add((g.Key, idsUnicos));
+        }
+
+        if (buckets.Count == 0)
+            return (false, "Selecciona al menos un cerdo para trasladar.", 0);
+
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+
+        try
+        {
+            var destinosInfo = new Dictionary<Guid, (Guid? GalponId, string Codigo, string Display, string EtapaDefault)>();
+            var destIds = buckets.Select(b => b.JaulaDestinoId).Distinct().ToArray();
+            await using (var cmdDest = new NpgsqlCommand(@"
+                SELECT id, galpon_id, codigo, codigo || ' · ' || nombre, etapa_zootecnica
+                FROM jaulas_corrales
+                WHERE id = ANY(@dids);", conn, tx))
+            {
+                cmdDest.Parameters.AddWithValue("dids", destIds);
+                await using var r = await cmdDest.ExecuteReaderAsync();
+                while (await r.ReadAsync())
+                {
+                    destinosInfo[r.GetGuid(0)] = (
+                        r.IsDBNull(1) ? null : r.GetGuid(1),
+                        r.GetString(2),
+                        r.GetString(3),
+                        r.GetString(4)
+                    );
+                }
+            }
+
+            foreach (var b in buckets)
+            {
+                if (!destinosInfo.ContainsKey(b.JaulaDestinoId))
+                {
+                    await tx.RollbackAsync();
+                    return (false, "Una de las jaulas destino seleccionadas no existe.", 0);
+                }
+            }
+
+            bool cambiarEtapa = !string.IsNullOrWhiteSpace(req.NuevaEtapa) && !string.Equals(req.NuevaEtapa, "mantener", StringComparison.OrdinalIgnoreCase);
+            bool usarAuto = string.Equals(req.NuevaEtapa, "auto", StringComparison.OrdinalIgnoreCase);
+
+            var jaulasAfectadas = new HashSet<Guid>();
+            var resumenDestino = new List<string>();
+            int totalMovidos = 0;
+
+            foreach (var bucket in buckets)
+            {
+                var info = destinosInfo[bucket.JaulaDestinoId];
+                string? etapaFinal = usarAuto ? info.EtapaDefault : (cambiarEtapa ? req.NuevaEtapa!.Trim() : null);
+
+                var lotesAfectados = new List<(Guid LoteId, string EtapaOrig, Guid? GalponOrig, int Cabezas, decimal PesoTotal)>();
+                await using (var cmdRes = new NpgsqlCommand(@"
+                    SELECT jaula_corral_id, lote_id, etapa_actual, galpon_id, COUNT(*), COALESCE(SUM(peso_actual_kg), 0)
+                    FROM cerdos_individuales
+                    WHERE id = ANY(@ids) AND activo = TRUE AND jaula_corral_id IS DISTINCT FROM @dest
+                    GROUP BY jaula_corral_id, lote_id, etapa_actual, galpon_id;", conn, tx))
+                {
+                    cmdRes.Parameters.AddWithValue("ids", bucket.CerdoIds.ToArray());
+                    cmdRes.Parameters.AddWithValue("dest", bucket.JaulaDestinoId);
+                    await using var rS = await cmdRes.ExecuteReaderAsync();
+                    while (await rS.ReadAsync())
+                    {
+                        if (!rS.IsDBNull(0)) jaulasAfectadas.Add(rS.GetGuid(0));
+                        if (!rS.IsDBNull(1))
+                        {
+                            lotesAfectados.Add((
+                                rS.GetGuid(1),
+                                rS.GetString(2),
+                                rS.IsDBNull(3) ? null : rS.GetGuid(3),
+                                Convert.ToInt32(rS.GetInt64(4)),
+                                rS.GetDecimal(5)
+                            ));
+                        }
+                    }
+                }
+
+                string obsAppend = string.IsNullOrWhiteSpace(req.Observaciones) ? "" : $" · Traslado a {info.Display}: {req.Observaciones.Trim()}";
+                await using var cmdUpd = new NpgsqlCommand(@"
+                    UPDATE cerdos_individuales
+                    SET jaula_corral_id = @dest,
+                        galpon_id = COALESCE(@galpDest, galpon_id),
+                        etapa_actual = COALESCE(@etapaDest, etapa_actual),
+                        observaciones = CASE WHEN @obsAdd = '' THEN observaciones ELSE TRIM(COALESCE(observaciones, '') || @obsAdd) END,
+                        updated_at = NOW()
+                    WHERE id = ANY(@ids) AND activo = TRUE AND jaula_corral_id IS DISTINCT FROM @dest;", conn, tx);
+                cmdUpd.Parameters.AddWithValue("dest", bucket.JaulaDestinoId);
+                cmdUpd.Parameters.AddWithValue("galpDest", (object?)info.GalponId ?? DBNull.Value);
+                cmdUpd.Parameters.AddWithValue("etapaDest", (object?)etapaFinal ?? DBNull.Value);
+                cmdUpd.Parameters.AddWithValue("obsAdd", obsAppend);
+                cmdUpd.Parameters.AddWithValue("ids", bucket.CerdoIds.ToArray());
+
+                int mov = await cmdUpd.ExecuteNonQueryAsync();
+                if (mov <= 0) continue;
+
+                totalMovidos += mov;
+                jaulasAfectadas.Add(bucket.JaulaDestinoId);
+                resumenDestino.Add($"{info.Codigo}: {mov} cab.");
+
+                foreach (var tr in lotesAfectados)
+                {
+                    var nuevaEtapaTr = etapaFinal ?? tr.EtapaOrig;
+                    if (tr.GalponOrig != info.GalponId || !string.Equals(tr.EtapaOrig, nuevaEtapaTr, StringComparison.OrdinalIgnoreCase))
+                    {
+                        await using var cmdTr = new NpgsqlCommand(@"
+                            INSERT INTO transiciones_etapa_lote (
+                                lote_id, etapa_origen, etapa_destino, fecha_transicion,
+                                cantidad_cabezas, peso_total_transferido_kg, galpon_origen_id, galpon_destino_id, aprobado_por_id
+                            ) VALUES (@lote, @origEt, @destEt, CURRENT_DATE, @cab, @peso, @galpOrig, @galpDest, @uid);", conn, tx);
+                        cmdTr.Parameters.AddWithValue("lote", tr.LoteId);
+                        cmdTr.Parameters.AddWithValue("origEt", tr.EtapaOrig);
+                        cmdTr.Parameters.AddWithValue("destEt", nuevaEtapaTr);
+                        cmdTr.Parameters.AddWithValue("cab", tr.Cabezas);
+                        cmdTr.Parameters.AddWithValue("peso", tr.PesoTotal);
+                        cmdTr.Parameters.AddWithValue("galpOrig", (object?)tr.GalponOrig ?? DBNull.Value);
+                        cmdTr.Parameters.AddWithValue("galpDest", (object?)info.GalponId ?? DBNull.Value);
+                        cmdTr.Parameters.AddWithValue("uid", CurrentUserIdDb);
+                        await cmdTr.ExecuteNonQueryAsync();
+                    }
+                }
+            }
+
+            if (totalMovidos == 0)
+            {
+                await tx.RollbackAsync();
+                return (false, "Los cerdos seleccionados ya se encontraban en las jaulas destino o no hay cerdos activos para mover.", 0);
+            }
+
+            foreach (var jId in jaulasAfectadas)
+            {
+                await using var cmdRec = new NpgsqlCommand(@"
+                    UPDATE jaulas_corrales
+                    SET ocupacion_actual = COALESCE((
+                        SELECT COUNT(*) FROM cerdos_individuales WHERE jaula_corral_id = @jid AND activo = TRUE
+                    ), 0)
+                    WHERE id = @jid;", conn, tx);
+                cmdRec.Parameters.AddWithValue("jid", jId);
+                await cmdRec.ExecuteNonQueryAsync();
+            }
+
+            await tx.CommitAsync();
+            InvalidarCachesOperativos();
+            return (true, $"{totalMovidos} cerdo(s) distribuidos en {resumenDestino.Count} jaula(s): {string.Join(", ", resumenDestino)}.", totalMovidos);
+        }
+        catch (Exception ex)
+        {
+            await tx.RollbackAsync();
+            _logger.LogError(ex, "Error en distribución de traslado multi-jaula");
+            return (false, "No se pudo completar la distribución de cerdos entre jaulas.", 0);
         }
     }
 
@@ -1263,6 +1486,487 @@ public partial class AgroPigDataService
         }
         return ToUtf8BomBytes(sb);
     }
+
+    // =========================================================================
+    // 16. FICHA TÉCNICA COMPLETA (PEDIGRÍ + HISTORIAL VACUNAL) & CARTA DE VENTA
+    // =========================================================================
+
+    public async Task<FichaTecnicaCerdoDto?> GetFichaTecnicaCerdoAsync(Guid cerdoId)
+    {
+        if (cerdoId == Guid.Empty) return null;
+        await EnsureBaseEntitiesAsync();
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        string granjaNombre = "Granja Porcina", granjaCodigo = "", granjaUbicacion = "", estatusSanNac = "";
+        await using (var cmdG = new NpgsqlCommand(
+            "SELECT codigo, nombre, COALESCE(ubicacion, ''), COALESCE(estatus_sanitario_nacional, '') FROM granjas ORDER BY created_at LIMIT 1;", conn))
+        await using (var rG = await cmdG.ExecuteReaderAsync())
+        {
+            if (await rG.ReadAsync())
+            {
+                granjaCodigo = rG.GetString(0);
+                granjaNombre = rG.GetString(1);
+                granjaUbicacion = rG.GetString(2);
+                estatusSanNac = rG.GetString(3);
+            }
+        }
+
+        Guid? loteId = null;
+        string crotal = "", rfid = "", sexo = "", jaulaCod = "Sin Jaula", jaulaNom = "No asignada", galponNom = "Sin galpón";
+        string genetica = "", sanitario = "", obs = "", origenIng = "nacimiento_granja", provComp = "", factComp = "", loteCod = "";
+        string madreCrotal = "", padreCodigo = "", madreRaza = "", padreRaza = "", numCamada = "";
+        decimal pesoKg = 0m, costoCompraUsd = 0m;
+        decimal? pesoNac = null;
+        DateTime fechaNac = DateTime.Today;
+        DateTime? fechaDest = null;
+
+        await using (var cmdC = new NpgsqlCommand(@"
+            SELECT c.id, c.crotal, COALESCE(c.rfid, ''), c.sexo, c.fecha_nacimiento, c.peso_actual_kg,
+                   c.lote_id, COALESCE(l.codigo_lote, ''), COALESCE(j.codigo, 'Sin Jaula'), COALESCE(j.nombre, 'No asignada'),
+                   COALESCE(g.nombre, 'Sin galpón'), c.linea_genetica, c.estatus_sanitario, COALESCE(c.observaciones, ''),
+                   COALESCE(c.origen_ingreso, 'nacimiento_granja'), COALESCE(c.proveedor_compra, ''),
+                   COALESCE(c.costo_compra_usd, 0), COALESCE(c.numero_factura_compra, ''),
+                   COALESCE(c.madre_crotal, ''), COALESCE(c.padre_codigo, ''), COALESCE(c.madre_raza, ''),
+                   COALESCE(c.padre_raza, ''), COALESCE(c.numero_camada, ''), c.peso_nacimiento_kg, c.fecha_destete
+            FROM cerdos_individuales c
+            LEFT JOIN jaulas_corrales j ON c.jaula_corral_id = j.id
+            LEFT JOIN galpones_naves g ON COALESCE(c.galpon_id, j.galpon_id) = g.id
+            LEFT JOIN lotes_produccion l ON c.lote_id = l.id
+            WHERE c.id = @id LIMIT 1;", conn))
+        {
+            cmdC.Parameters.AddWithValue("id", cerdoId);
+            await using var r = await cmdC.ExecuteReaderAsync();
+            if (!await r.ReadAsync()) return null;
+
+            crotal = r.GetString(1);
+            rfid = r.GetString(2);
+            sexo = r.GetString(3);
+            fechaNac = r.GetDateTime(4);
+            pesoKg = r.GetDecimal(5);
+            loteId = r.IsDBNull(6) ? null : r.GetGuid(6);
+            loteCod = r.GetString(7);
+            jaulaCod = r.GetString(8);
+            jaulaNom = r.GetString(9);
+            galponNom = r.GetString(10);
+            genetica = r.GetString(11);
+            sanitario = r.GetString(12);
+            obs = r.GetString(13);
+            origenIng = r.GetString(14);
+            provComp = r.GetString(15);
+            costoCompraUsd = r.GetDecimal(16);
+            factComp = r.GetString(17);
+            madreCrotal = r.GetString(18);
+            padreCodigo = r.GetString(19);
+            madreRaza = r.GetString(20);
+            padreRaza = r.GetString(21);
+            numCamada = r.GetString(22);
+            pesoNac = r.IsDBNull(23) ? null : r.GetDecimal(23);
+            fechaDest = r.IsDBNull(24) ? null : r.GetDateTime(24);
+        }
+
+        int? madreParidad = null;
+        if (!string.IsNullOrWhiteSpace(madreCrotal))
+        {
+            await using var cmdM = new NpgsqlCommand(@"
+                SELECT COALESCE(lg.nombre, ''), cr.paridad_acumulada
+                FROM cerdas_reproductoras cr
+                LEFT JOIN lineas_geneticas lg ON lg.id = cr.linea_genetica_id
+                WHERE upper(cr.caravana) = upper(@m) LIMIT 1;", conn);
+            cmdM.Parameters.AddWithValue("m", madreCrotal.Trim());
+            await using var rM = await cmdM.ExecuteReaderAsync();
+            if (await rM.ReadAsync())
+            {
+                if (string.IsNullOrWhiteSpace(madreRaza)) madreRaza = rM.GetString(0);
+                madreParidad = rM.GetInt32(1);
+            }
+        }
+
+        string padreNombre = "", padreTipo = "";
+        if (!string.IsNullOrWhiteSpace(padreCodigo))
+        {
+            await using var cmdP = new NpgsqlCommand(@"
+                SELECT v.nombre, COALESCE(lg.nombre, ''), COALESCE(v.tipo_reproductor, '')
+                FROM verracos_semen v
+                LEFT JOIN lineas_geneticas lg ON lg.id = v.linea_genetica_id
+                WHERE upper(v.codigo) = upper(@p) OR upper(v.nombre) = upper(@p) LIMIT 1;", conn);
+            cmdP.Parameters.AddWithValue("p", padreCodigo.Trim());
+            await using var rP = await cmdP.ExecuteReaderAsync();
+            if (await rP.ReadAsync())
+            {
+                padreNombre = rP.GetString(0);
+                if (string.IsNullOrWhiteSpace(padreRaza)) padreRaza = rP.GetString(1);
+                padreTipo = rP.GetString(2);
+            }
+        }
+
+        var hermanos = new List<string>();
+        if (!string.IsNullOrWhiteSpace(madreCrotal) || !string.IsNullOrWhiteSpace(numCamada))
+        {
+            await using var cmdH = new NpgsqlCommand(@"
+                SELECT crotal FROM cerdos_individuales
+                WHERE id <> @id
+                  AND (
+                    (@numCam <> '' AND upper(COALESCE(numero_camada, '')) = upper(@numCam))
+                    OR (@madre <> '' AND upper(COALESCE(madre_crotal, '')) = upper(@madre) AND fecha_nacimiento = @fNac)
+                  )
+                ORDER BY crotal LIMIT 24;", conn);
+            cmdH.Parameters.AddWithValue("id", cerdoId);
+            cmdH.Parameters.AddWithValue("numCam", numCamada);
+            cmdH.Parameters.AddWithValue("madre", madreCrotal);
+            cmdH.Parameters.AddWithValue("fNac", fechaNac.Date);
+            await using var rH = await cmdH.ExecuteReaderAsync();
+            while (await rH.ReadAsync()) hermanos.Add(rH.GetString(0));
+        }
+
+        var historialVacunas = new List<VacunaHistorialAplicadaDto>();
+        await using (var cmdV = new NpgsqlCommand(@"
+            SELECT fecha_aplicacion, nombre_medicamento, dosis_aplicada, unidad_medida,
+                   via_administracion, diagnostico, veterinario_responsable,
+                   COALESCE(matricula_veterinario, ''), crotal_cerda, lote_id
+            FROM registro_tratamientos_clinicos
+            WHERE upper(crotal_cerda) = upper(@crotal)
+               OR (
+                   @loteId IS NOT NULL AND lote_id = @loteId
+                   AND (
+                       upper(crotal_cerda) LIKE 'LOTE%'
+                       OR upper(crotal_cerda) = upper(@loteCod)
+                       OR crotal_cerda = ''
+                       OR crotal_cerda ILIKE '%todos%'
+                       OR crotal_cerda ILIKE '%camada%'
+                   )
+               )
+            ORDER BY fecha_aplicacion DESC;", conn))
+        {
+            cmdV.Parameters.AddWithValue("crotal", crotal);
+            cmdV.Parameters.Add(new NpgsqlParameter("loteId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = loteId.HasValue ? (object)loteId.Value : DBNull.Value });
+            cmdV.Parameters.AddWithValue("loteCod", loteCod);
+            await using var rV = await cmdV.ExecuteReaderAsync();
+            while (await rV.ReadAsync())
+            {
+                var obj = rV.GetString(8);
+                var esInd = string.Equals(obj.Trim(), crotal.Trim(), StringComparison.OrdinalIgnoreCase);
+                historialVacunas.Add(new VacunaHistorialAplicadaDto(
+                    rV.GetDateTime(0),
+                    rV.GetString(1),
+                    rV.GetDecimal(2),
+                    rV.GetString(3),
+                    rV.GetString(4),
+                    rV.GetString(5),
+                    rV.GetString(6),
+                    rV.GetString(7),
+                    esInd ? "Individual" : "Lote / Grupal",
+                    obj
+                ));
+            }
+        }
+
+        var historialPesajes = new List<PesajeHistorialItemDto>();
+        try
+        {
+            await using var cmdPs = new NpgsqlCommand(@"
+                SELECT fecha_pesaje,
+                       COALESCE(peso_promedio_kg, ROUND(peso_muestra_total_kg / GREATEST(cabezas_pesadas, 1), 2)),
+                       gmd_calculado_g_dia,
+                       COALESCE(observaciones, '')
+                FROM pesajes_monitoreo
+                WHERE cerdo_id = @cid
+                ORDER BY fecha_pesaje DESC, created_at DESC LIMIT 12;", conn);
+            cmdPs.Parameters.AddWithValue("cid", cerdoId);
+            await using var rPs = await cmdPs.ExecuteReaderAsync();
+            while (await rPs.ReadAsync())
+            {
+                historialPesajes.Add(new PesajeHistorialItemDto(
+                    rPs.GetDateTime(0),
+                    rPs.GetDecimal(1),
+                    rPs.IsDBNull(2) ? null : rPs.GetDecimal(2),
+                    rPs.GetString(3)
+                ));
+            }
+        }
+        catch { /* Resiliente */ }
+
+        var protocolosDb = await GetProtocolosSanitariosCacheadosAsync();
+        var calc = CalcularPlanZootecnico(fechaNac, pesoKg, protocolosDb);
+
+        return new FichaTecnicaCerdoDto
+        {
+            Id = cerdoId,
+            Crotal = crotal,
+            Rfid = rfid,
+            Sexo = sexo,
+            FechaNacimiento = fechaNac,
+            DiasVida = calc.DiasVida,
+            PesoActualKg = pesoKg,
+            EtapaActual = calc.EtapaClasificada,
+            SubEtapa = calc.SubEtapa,
+            JaulaCodigo = jaulaCod,
+            JaulaNombre = jaulaNom,
+            GalponNombre = galponNom,
+            LoteCodigo = loteCod,
+            LineaGenetica = genetica,
+            EstatusSanitario = sanitario,
+            Observaciones = obs,
+            OrigenIngreso = origenIng,
+            ProveedorCompra = provComp,
+            CostoCompraUsd = costoCompraUsd,
+            NumeroFacturaCompra = factComp,
+
+            GranjaNombre = granjaNombre,
+            GranjaCodigo = granjaCodigo,
+            GranjaUbicacion = granjaUbicacion,
+            EstatusSanitarioNacional = estatusSanNac,
+
+            MadreCrotal = madreCrotal,
+            MadreRaza = madreRaza,
+            MadreParidad = madreParidad,
+            PadreCodigo = padreCodigo,
+            PadreNombre = padreNombre,
+            PadreRaza = padreRaza,
+            PadreTipo = padreTipo,
+            NumeroCamada = numCamada,
+            PesoNacimientoKg = pesoNac,
+            FechaDestete = fechaDest,
+            HermanosCamada = hermanos,
+
+            AlimentoTipo = calc.AlimentoTipo,
+            ConsumoDiarioKg = calc.ConsumoDiarioKg,
+            ConsumoDiarioGramos = calc.ConsumoDiarioGramos,
+            TomasAlDia = calc.TomasAlDia,
+            CantidadPorTomaGramos = calc.CantidadPorTomaGramos,
+            CantidadPorTomaKg = calc.CantidadPorTomaKg,
+            HorariosSugeridos = calc.HorariosSugeridos,
+            RecomendacionNutricional = calc.RecomendacionNutricional,
+            PlanVacunacion = calc.PlanVacunacion,
+
+            HistorialVacunas = historialVacunas,
+            HistorialPesajes = historialPesajes
+        };
+    }
+
+    public async Task<CartaVentaDto?> GetCartaVentaAsync(Guid? liquidacionId, Guid? cerdoId)
+    {
+        if ((!liquidacionId.HasValue || liquidacionId == Guid.Empty) && (!cerdoId.HasValue || cerdoId == Guid.Empty))
+            return null;
+
+        await EnsureBaseEntitiesAsync();
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        var dto = new CartaVentaDto { FechaEmision = DateTime.Today };
+        await using (var cmdG = new NpgsqlCommand(
+            "SELECT codigo, nombre, COALESCE(ubicacion, ''), COALESCE(estatus_sanitario_nacional, '') FROM granjas ORDER BY created_at LIMIT 1;", conn))
+        await using (var rG = await cmdG.ExecuteReaderAsync())
+        {
+            if (await rG.ReadAsync())
+            {
+                dto.GranjaCodigo = rG.GetString(0);
+                dto.GranjaNombre = rG.GetString(1);
+                dto.GranjaUbicacion = rG.GetString(2);
+                dto.EstatusSanitarioNacional = rG.GetString(3);
+            }
+        }
+
+        var madreRazasMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        await using (var cmdM = new NpgsqlCommand(@"
+            SELECT cr.caravana, COALESCE(lg.nombre, '')
+            FROM cerdas_reproductoras cr
+            LEFT JOIN lineas_geneticas lg ON lg.id = cr.linea_genetica_id;", conn))
+        await using (var rM = await cmdM.ExecuteReaderAsync())
+        {
+            while (await rM.ReadAsync())
+                madreRazasMap[rM.GetString(0)] = rM.GetString(1);
+        }
+
+        var padreRazasMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        await using (var cmdP = new NpgsqlCommand(@"
+            SELECT v.codigo, v.nombre, COALESCE(lg.nombre, '')
+            FROM verracos_semen v
+            LEFT JOIN lineas_geneticas lg ON lg.id = v.linea_genetica_id;", conn))
+        await using (var rP = await cmdP.ExecuteReaderAsync())
+        {
+            while (await rP.ReadAsync())
+            {
+                var rz = rP.GetString(2);
+                if (!string.IsNullOrWhiteSpace(rz))
+                {
+                    padreRazasMap[rP.GetString(0)] = rz;
+                    padreRazasMap[rP.GetString(1)] = rz;
+                }
+            }
+        }
+
+        Guid? loteId = null;
+        string cerdoIdsJson = "";
+
+        if (liquidacionId.HasValue && liquidacionId != Guid.Empty)
+        {
+            await using var cmdLv = new NpgsqlCommand(@"
+                SELECT lv.id, lv.lote_id, COALESCE(l.codigo_lote, 'Lote'),
+                       COALESCE(lv.fecha_venta, lv.fecha_liquidacion, CURRENT_DATE),
+                       COALESCE(lv.cliente_comprador, lv.comprador_frigorifico, 'Comprador'),
+                       COALESCE(lv.comprador_identificacion, ''),
+                       COALESCE(lv.comprador_telefono, ''),
+                       COALESCE(lv.comprador_direccion, ''),
+                       COALESCE(lv.numero_carta_venta, ''),
+                       COALESCE(NULLIF(lv.cantidad_cabezas, 0), lv.cabezas_vendidas, 0),
+                       COALESCE(NULLIF(lv.peso_total_kg, 0), lv.peso_en_pie_total_kg, 0),
+                       COALESCE(NULLIF(lv.precio_kg_usd, 0), lv.precio_por_kg_en_pie_usd, 0),
+                       COALESCE(NULLIF(lv.monto_bruto_usd, 0), lv.ingreso_bruto_total_usd, 0),
+                       COALESCE(lv.descuentos_transporte_usd, 0),
+                       COALESCE(lv.ingreso_neto_usd, COALESCE(NULLIF(lv.monto_bruto_usd, 0), lv.ingreso_bruto_total_usd, 0) - COALESCE(lv.descuentos_transporte_usd, 0)),
+                       lv.rendimiento_canal_pct,
+                       COALESCE(lv.moneda_original, 'USD'),
+                       COALESCE(lv.precio_original_unitario, COALESCE(NULLIF(lv.precio_kg_usd, 0), lv.precio_por_kg_en_pie_usd, 0)),
+                       COALESCE(lv.unidad_peso_venta, 'kg'),
+                       COALESCE(lv.observaciones, ''),
+                       COALESCE(lv.cerdo_ids_json, '')
+                FROM liquidaciones_ventas lv
+                LEFT JOIN lotes_produccion l ON l.id = lv.lote_id
+                WHERE lv.id = @id LIMIT 1;", conn);
+            cmdLv.Parameters.AddWithValue("id", liquidacionId.Value);
+            await using var r = await cmdLv.ExecuteReaderAsync();
+            if (!await r.ReadAsync()) return null;
+
+            dto.LiquidacionId = r.GetGuid(0);
+            loteId = r.IsDBNull(1) ? null : r.GetGuid(1);
+            dto.CodigoLote = r.GetString(2);
+            dto.FechaEmision = r.GetDateTime(3);
+            dto.CompradorNombre = r.GetString(4);
+            dto.CompradorIdentificacion = r.GetString(5);
+            dto.CompradorTelefono = r.GetString(6);
+            dto.CompradorDireccion = r.GetString(7);
+            var nCarta = r.GetString(8);
+            dto.NumeroCarta = string.IsNullOrWhiteSpace(nCarta) ? $"CV-{dto.FechaEmision:yyyyMMdd}-{dto.CodigoLote}" : nCarta;
+            dto.CabezasVendidas = r.GetInt32(9);
+            dto.PesoTotalKg = r.GetDecimal(10);
+            dto.PrecioKgUsd = r.GetDecimal(11);
+            dto.MontoBrutoUsd = r.GetDecimal(12);
+            dto.DescuentosUsd = r.GetDecimal(13);
+            dto.IngresoNetoUsd = r.GetDecimal(14);
+            dto.RendimientoCanalPct = r.IsDBNull(15) ? null : r.GetDecimal(15);
+            dto.MonedaOriginal = r.GetString(16);
+            dto.PrecioOriginalUnitario = r.GetDecimal(17);
+            dto.UnidadPesoVenta = r.GetString(18);
+            dto.Observaciones = r.GetString(19);
+            cerdoIdsJson = r.GetString(20);
+        }
+        else if (cerdoId.HasValue && cerdoId != Guid.Empty)
+        {
+            await using var cmdC1 = new NpgsqlCommand(@"
+                SELECT c.id, c.crotal, COALESCE(c.rfid, ''), c.sexo, c.fecha_nacimiento, c.peso_actual_kg,
+                       c.linea_genetica, c.estatus_sanitario, COALESCE(c.madre_crotal, ''), COALESCE(c.padre_codigo, ''),
+                       COALESCE(c.madre_raza, ''), COALESCE(c.padre_raza, ''), COALESCE(c.numero_camada, ''),
+                       c.lote_id, COALESCE(l.codigo_lote, 'Individual')
+                FROM cerdos_individuales c
+                LEFT JOIN lotes_produccion l ON l.id = c.lote_id
+                WHERE c.id = @cid LIMIT 1;", conn);
+            cmdC1.Parameters.AddWithValue("cid", cerdoId.Value);
+            await using var rC = await cmdC1.ExecuteReaderAsync();
+            if (!await rC.ReadAsync()) return null;
+
+            var crotal = rC.GetString(1);
+            var peso = rC.GetDecimal(5);
+            var madreC = rC.GetString(8);
+            var padreC = rC.GetString(9);
+            var madreRz = !string.IsNullOrWhiteSpace(rC.GetString(10)) ? rC.GetString(10) : (madreRazasMap.TryGetValue(madreC, out var mRz) ? mRz : "");
+            var padreRz = !string.IsNullOrWhiteSpace(rC.GetString(11)) ? rC.GetString(11) : (padreRazasMap.TryGetValue(padreC, out var pRz) ? pRz : "");
+            var fNac = rC.GetDateTime(4);
+
+            loteId = rC.IsDBNull(13) ? null : rC.GetGuid(13);
+            dto.CodigoLote = rC.GetString(14);
+            dto.NumeroCarta = $"CV-IND-{DateTime.Today:yyyyMMdd}-{crotal}";
+            dto.CabezasVendidas = 1;
+            dto.PesoTotalKg = peso;
+            dto.Animales.Add(new CartaVentaAnimalDto(
+                rC.GetGuid(0), crotal, rC.GetString(2), rC.GetString(3), fNac,
+                Math.Max(0, (DateTime.Today - fNac.Date).Days), peso, rC.GetString(6),
+                rC.GetString(7), madreC, madreRz, padreC, padreRz, rC.GetString(12)
+            ));
+        }
+
+        if (dto.Animales.Count == 0 && (loteId.HasValue || !string.IsNullOrWhiteSpace(cerdoIdsJson)))
+        {
+            List<Guid> idsJson = new();
+            if (!string.IsNullOrWhiteSpace(cerdoIdsJson))
+            {
+                try
+                {
+                    idsJson = System.Text.Json.JsonSerializer.Deserialize<List<Guid>>(cerdoIdsJson) ?? new();
+                }
+                catch { /* Resiliente */ }
+            }
+
+            string sqlAnim = idsJson.Count > 0
+                ? @"SELECT id, crotal, COALESCE(rfid, ''), sexo, fecha_nacimiento, peso_actual_kg,
+                           linea_genetica, estatus_sanitario, COALESCE(madre_crotal, ''), COALESCE(padre_codigo, ''),
+                           COALESCE(madre_raza, ''), COALESCE(padre_raza, ''), COALESCE(numero_camada, '')
+                    FROM cerdos_individuales
+                    WHERE id = ANY(@ids)
+                    ORDER BY crotal;"
+                : @"SELECT id, crotal, COALESCE(rfid, ''), sexo, fecha_nacimiento, peso_actual_kg,
+                           linea_genetica, estatus_sanitario, COALESCE(madre_crotal, ''), COALESCE(padre_codigo, ''),
+                           COALESCE(madre_raza, ''), COALESCE(padre_raza, ''), COALESCE(numero_camada, '')
+                    FROM cerdos_individuales
+                    WHERE lote_id = @loteId
+                    ORDER BY crotal LIMIT 250;";
+
+            await using var cmdA = new NpgsqlCommand(sqlAnim, conn);
+            if (idsJson.Count > 0) cmdA.Parameters.AddWithValue("ids", idsJson.ToArray());
+            else cmdA.Parameters.AddWithValue("loteId", loteId!.Value);
+
+            await using var rA = await cmdA.ExecuteReaderAsync();
+            while (await rA.ReadAsync())
+            {
+                var fNac = rA.GetDateTime(4);
+                var madreC = rA.GetString(8);
+                var padreC = rA.GetString(9);
+                var madreRz = !string.IsNullOrWhiteSpace(rA.GetString(10)) ? rA.GetString(10) : (madreRazasMap.TryGetValue(madreC, out var mRz) ? mRz : "");
+                var padreRz = !string.IsNullOrWhiteSpace(rA.GetString(11)) ? rA.GetString(11) : (padreRazasMap.TryGetValue(padreC, out var pRz) ? pRz : "");
+                dto.Animales.Add(new CartaVentaAnimalDto(
+                    rA.GetGuid(0), rA.GetString(1), rA.GetString(2), rA.GetString(3), fNac,
+                    Math.Max(0, (DateTime.Today - fNac.Date).Days), rA.GetDecimal(5),
+                    rA.GetString(6), rA.GetString(7), madreC, madreRz, padreC, padreRz, rA.GetString(12)
+                ));
+            }
+        }
+
+        var crotalesUpper = dto.Animales.Select(a => a.Crotal.Trim().ToUpperInvariant()).Distinct().ToArray();
+        if (loteId.HasValue || crotalesUpper.Length > 0)
+        {
+            await using var cmdVac = new NpgsqlCommand(@"
+                SELECT fecha_aplicacion, nombre_medicamento, dosis_aplicada, unidad_medida,
+                       via_administracion, diagnostico, veterinario_responsable,
+                       COALESCE(matricula_veterinario, ''), crotal_cerda, lote_id
+                FROM registro_tratamientos_clinicos
+                WHERE (@hasCrot AND upper(crotal_cerda) = ANY(@crotales))
+                   OR (@loteId IS NOT NULL AND lote_id = @loteId)
+                ORDER BY fecha_aplicacion DESC LIMIT 100;", conn);
+            cmdVac.Parameters.AddWithValue("hasCrot", crotalesUpper.Length > 0);
+            cmdVac.Parameters.Add(new NpgsqlParameter("crotales", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text) { Value = crotalesUpper });
+            cmdVac.Parameters.Add(new NpgsqlParameter("loteId", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = loteId.HasValue ? (object)loteId.Value : DBNull.Value });
+            await using var rV = await cmdVac.ExecuteReaderAsync();
+            while (await rV.ReadAsync())
+            {
+                var obj = rV.GetString(8);
+                var esInd = crotalesUpper.Contains(obj.Trim(), StringComparer.OrdinalIgnoreCase);
+                dto.HistorialVacunas.Add(new VacunaHistorialAplicadaDto(
+                    rV.GetDateTime(0),
+                    rV.GetString(1),
+                    rV.GetDecimal(2),
+                    rV.GetString(3),
+                    rV.GetString(4),
+                    rV.GetString(5),
+                    rV.GetString(6),
+                    rV.GetString(7),
+                    esInd ? "Individual" : "Lote / Grupal",
+                    obj
+                ));
+            }
+        }
+
+        return dto;
+    }
 }
 
 // =========================================================================
@@ -1318,6 +2022,10 @@ public class LiquidacionVentaItem
     public decimal PrecioOriginalUnitario { get; set; }
     public string UnidadPesoVenta { get; set; } = "kg";
     public string Observaciones { get; set; } = "";
+    public string NumeroCartaVenta { get; set; } = "";
+    public string CompradorIdentificacion { get; set; } = "";
+    public string CompradorTelefono { get; set; } = "";
+    public string CompradorDireccion { get; set; } = "";
 }
 
 public class LiquidacionVentaInput
@@ -1336,6 +2044,135 @@ public class LiquidacionVentaInput
     public decimal? RendimientoCanalPct { get; set; }
     public bool CerrarLote { get; set; } = true;
     public string? Observaciones { get; set; }
+    public string? NumeroCartaVenta { get; set; }
+    public string? CompradorIdentificacion { get; set; }
+    public string? CompradorTelefono { get; set; }
+    public string? CompradorDireccion { get; set; }
+    public string? CerdoIdsJson { get; set; }
+}
+
+public record VacunaHistorialAplicadaDto(
+    DateTime FechaAplicacion,
+    string NombreMedicamento,
+    decimal DosisAplicada,
+    string UnidadMedida,
+    string ViaAdministracion,
+    string Diagnostico,
+    string VeterinarioResponsable,
+    string MatriculaVeterinario,
+    string Alcance,
+    string Objetivo
+);
+
+public record PesajeHistorialItemDto(
+    DateTime FechaPesaje,
+    decimal PesoPromedioKg,
+    decimal? GmdGDia,
+    string Observaciones
+);
+
+public class FichaTecnicaCerdoDto
+{
+    public Guid Id { get; set; }
+    public string Crotal { get; set; } = "";
+    public string Rfid { get; set; } = "";
+    public string Sexo { get; set; } = "";
+    public DateTime FechaNacimiento { get; set; }
+    public int DiasVida { get; set; }
+    public decimal PesoActualKg { get; set; }
+    public string EtapaActual { get; set; } = "";
+    public string SubEtapa { get; set; } = "";
+    public string JaulaCodigo { get; set; } = "";
+    public string JaulaNombre { get; set; } = "";
+    public string GalponNombre { get; set; } = "";
+    public string LoteCodigo { get; set; } = "";
+    public string LineaGenetica { get; set; } = "";
+    public string EstatusSanitario { get; set; } = "";
+    public string Observaciones { get; set; } = "";
+    public string OrigenIngreso { get; set; } = "";
+    public string ProveedorCompra { get; set; } = "";
+    public decimal CostoCompraUsd { get; set; }
+    public string NumeroFacturaCompra { get; set; } = "";
+
+    public string GranjaNombre { get; set; } = "";
+    public string GranjaCodigo { get; set; } = "";
+    public string GranjaUbicacion { get; set; } = "";
+    public string EstatusSanitarioNacional { get; set; } = "";
+
+    public string MadreCrotal { get; set; } = "";
+    public string MadreRaza { get; set; } = "";
+    public int? MadreParidad { get; set; }
+    public string PadreCodigo { get; set; } = "";
+    public string PadreNombre { get; set; } = "";
+    public string PadreRaza { get; set; } = "";
+    public string PadreTipo { get; set; } = "";
+    public string NumeroCamada { get; set; } = "";
+    public decimal? PesoNacimientoKg { get; set; }
+    public DateTime? FechaDestete { get; set; }
+    public List<string> HermanosCamada { get; set; } = new();
+
+    public string AlimentoTipo { get; set; } = "";
+    public decimal ConsumoDiarioKg { get; set; }
+    public int ConsumoDiarioGramos { get; set; }
+    public int TomasAlDia { get; set; }
+    public int CantidadPorTomaGramos { get; set; }
+    public decimal CantidadPorTomaKg { get; set; }
+    public string HorariosSugeridos { get; set; } = "";
+    public string RecomendacionNutricional { get; set; } = "";
+    public List<PlanVacunacionItem> PlanVacunacion { get; set; } = new();
+
+    public List<VacunaHistorialAplicadaDto> HistorialVacunas { get; set; } = new();
+    public List<PesajeHistorialItemDto> HistorialPesajes { get; set; } = new();
+}
+
+public record CartaVentaAnimalDto(
+    Guid Id,
+    string Crotal,
+    string Rfid,
+    string Sexo,
+    DateTime FechaNacimiento,
+    int DiasVida,
+    decimal PesoActualKg,
+    string LineaGenetica,
+    string EstatusSanitario,
+    string MadreCrotal,
+    string MadreRaza,
+    string PadreCodigo,
+    string PadreRaza,
+    string NumeroCamada
+);
+
+public class CartaVentaDto
+{
+    public string NumeroCarta { get; set; } = "";
+    public DateTime FechaEmision { get; set; } = DateTime.Today;
+    public string GranjaNombre { get; set; } = "";
+    public string GranjaCodigo { get; set; } = "";
+    public string GranjaUbicacion { get; set; } = "";
+    public string EstatusSanitarioNacional { get; set; } = "";
+
+    public string CompradorNombre { get; set; } = "";
+    public string CompradorIdentificacion { get; set; } = "";
+    public string CompradorTelefono { get; set; } = "";
+    public string CompradorDireccion { get; set; } = "";
+
+    public Guid? LiquidacionId { get; set; }
+    public string CodigoLote { get; set; } = "";
+    public int CabezasVendidas { get; set; }
+    public decimal PesoTotalKg { get; set; }
+    public decimal PesoPromedioKg => CabezasVendidas > 0 ? Math.Round(PesoTotalKg / CabezasVendidas, 2) : 0m;
+    public decimal PrecioKgUsd { get; set; }
+    public decimal MontoBrutoUsd { get; set; }
+    public decimal DescuentosUsd { get; set; }
+    public decimal IngresoNetoUsd { get; set; }
+    public string MonedaOriginal { get; set; } = "USD";
+    public decimal PrecioOriginalUnitario { get; set; }
+    public string UnidadPesoVenta { get; set; } = "kg";
+    public decimal? RendimientoCanalPct { get; set; }
+    public string Observaciones { get; set; } = "";
+
+    public List<CartaVentaAnimalDto> Animales { get; set; } = new();
+    public List<VacunaHistorialAplicadaDto> HistorialVacunas { get; set; } = new();
 }
 
 public class TrasladoJaulaRequest
@@ -1346,6 +2183,29 @@ public class TrasladoJaulaRequest
     public string? NuevaEtapa { get; set; }
     public string? Observaciones { get; set; }
 }
+
+public class AsignacionTrasladoJaulaItem
+{
+    public Guid JaulaDestinoId { get; set; }
+    public List<Guid> CerdoIds { get; set; } = new();
+}
+
+public class DistribucionTrasladoRequest
+{
+    public List<AsignacionTrasladoJaulaItem> Asignaciones { get; set; } = new();
+    public string? NuevaEtapa { get; set; } = "auto";
+    public string? Observaciones { get; set; }
+}
+
+public record CerdoEnJaulaResumenApiDto(
+    Guid Id,
+    string Crotal,
+    string Sexo,
+    decimal PesoActualKg,
+    string EtapaActual,
+    string LoteCodigo,
+    Guid? JaulaCorralId
+);
 
 public class PesajeInputModel
 {

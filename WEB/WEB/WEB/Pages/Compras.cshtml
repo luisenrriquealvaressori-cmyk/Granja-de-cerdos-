@@ -7,6 +7,8 @@
     var verCostos = RoleService.EsAdmin;
     ViewData["Title"] = verCostos ? "Compras, Proveedores & Catálogo - AgroPig Suite" : "Catálogo & Requisiciones Técnicas - AgroPig Suite";
 }
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 
 <div class="flex flex-col gap-6">
     <!-- Header Section -->
@@ -208,8 +210,9 @@
     {
         <!-- TAB 0: REGISTRO DIRECTO UNIFICADO DE COMPRA (CERDOS / ALIMENTO / PRODUCTOS Y FÁRMACOS) -->
         <div id="tab-panel-compra-directa" class="flex flex-col gap-4">
-            <form method="post" asp-page-handler="RegistrarCompraDirecta" class="p-5 sm:p-6 rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-col gap-5 text-xs">
+            <form method="post" asp-page-handler="RegistrarCompraDirecta" onsubmit="return prepararEnvioCompraDirecta()" class="p-5 sm:p-6 rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-col gap-5 text-xs">
                 <input type="hidden" name="TipoCompra" id="cd-tipo-compra" value="producto" />
+                <input type="hidden" name="DistribucionEtapasJson" id="cd-etapas-json" />
 
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant pb-4">
                     <div>
@@ -375,15 +378,15 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                         <div>
                             <label class="block font-bold text-on-surface mb-1">Cantidad de Cerdos *</label>
-                            <input type="number" min="1" max="200" name="CantidadCerdos" id="cd-cant-cerdos" value="10" oninput="recalcularTotalCompraDirecta()" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-bold" />
+                            <input type="number" min="1" max="500" name="CantidadCerdos" id="cd-cant-cerdos" value="10" oninput="onCambiarTotalCompraCerdos()" class="w-full h-10 px-3 rounded-lg border border-outline-variant bg-white font-bold" />
                         </div>
                         <div>
-                            <label class="block font-bold text-on-surface mb-1">Jaula / Corral Destino *</label>
+                            <label class="block font-bold text-on-surface mb-1">Jaula / Corral Destino</label>
                             <select name="JaulaCorralId" id="cd-jaula-id" class="w-full h-10 px-2.5 rounded-lg border border-outline-variant bg-white font-semibold">
                                 <option value="">-- Seleccionar Jaula / Corral --</option>
                                 @foreach (var j in Model.Data.JaulasDisponibles)
                                 {
-                                    <option value="@j.Id">@j.Codigo — @j.Nombre (@j.Ocupacion/@j.Capacidad · @j.Etapa)</option>
+                                    <option value="@j.Id" data-etapa="@j.Etapa">@j.Codigo — @j.Nombre (@j.Ocupacion/@j.Capacidad · @j.Etapa)</option>
                                 }
                             </select>
                         </div>
@@ -402,16 +405,17 @@
                             <input type="text" name="PrefijoCrotal" value="CMP-" class="w-full h-9 px-3 rounded-lg border border-outline-variant bg-white font-mono uppercase" />
                         </div>
                         <div>
-                            <label class="block font-bold text-on-surface mb-1">Sexo</label>
-                            <select name="Sexo" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white">
-                                <option value="Mixto">Mixto (50/50)</option>
-                                <option value="Hembra">Hembras</option>
-                                <option value="Macho">Machos</option>
+                            <label class="block font-bold text-on-surface mb-1">Sexo / Distribución</label>
+                            <select name="Sexo" id="cd-sexo" onchange="onCambiarSexoCompra(true)" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white font-semibold">
+                                <option value="Mixto">Mixto (especificar Hembras y Machos)</option>
+                                <option value="Hembra">Solo Hembras</option>
+                                <option value="Macho">Solo Machos</option>
                             </select>
                         </div>
                         <div>
                             <label class="block font-bold text-on-surface mb-1">Fecha Nacimiento Aprox.</label>
-                            <input type="date" name="FechaNacimiento" value="@DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd")" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white" />
+                            <input type="date" name="FechaNacimiento" id="cd-fecha-nac" onchange="actualizarEdadEtapaCompra()" value="@DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd")" class="w-full h-9 px-2.5 rounded-lg border border-outline-variant bg-white" />
+                            <div id="cd-edad-etapa-badge" class="text-[10px] font-bold text-primary mt-1">30 días · Precebo</div>
                         </div>
                         <div>
                             <label class="block font-bold text-on-surface mb-1">Línea Genética</label>
@@ -435,6 +439,51 @@
                                     <option value="@lt.Codigo">@lt.Codigo (@lt.Etapa · @lt.Cabezas cab.)</option>
                                 }
                             </select>
+                        </div>
+                    </div>
+
+                    <!-- Desglose Mixto (Hembras / Machos que se compraron) -->
+                    <div id="cd-wrap-mixto" class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                        <div id="cd-mixto-estado" class="sm:col-span-3 text-[11px] font-bold text-amber-900">Especifica cuántas Hembras y cuántos Machos se compraron</div>
+                        <div>
+                            <label class="block font-bold text-amber-950 mb-1">Hembras que se compraron (H) *</label>
+                            <input type="number" min="0" max="500" name="CantidadHembras" id="cd-hembras" value="" placeholder="¿Cuántas?" oninput="onCambiarHMCompra()" class="w-full h-9 px-3 rounded-lg border border-amber-300 bg-white font-bold text-pink-700" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-amber-950 mb-1">Machos que se compraron (M) *</label>
+                            <input type="number" min="0" max="500" name="CantidadMachos" id="cd-machos" value="" placeholder="¿Cuántos?" oninput="onCambiarHMCompra()" class="w-full h-9 px-3 rounded-lg border border-amber-300 bg-white font-bold text-sky-700" />
+                        </div>
+                        <div>
+                            <label class="block font-bold text-amber-950 mb-1">Condición de Machos</label>
+                            <select name="TipoMacho" id="cd-tipo-macho" class="w-full h-9 px-2.5 rounded-lg border border-amber-300 bg-white font-semibold">
+                                <option value="Macho">Macho Entero (Verraco/Cría)</option>
+                                <option value="Castrado">Castrado (Engorde)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Distribución por Etapas según Edad -->
+                    <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <label class="inline-flex items-center gap-2 font-bold text-on-surface cursor-pointer">
+                                <input type="checkbox" id="cd-chk-etapas" onchange="toggleEtapasCompraUI()" class="w-4 h-4 rounded text-primary border-outline-variant" />
+                                <span>Distribuir compra por Etapas según Edad (varias edades / jaulas)</span>
+                            </label>
+                            <span id="cd-etapas-total-badge" class="hidden text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary">0 cerdos distribuidos</span>
+                        </div>
+                        <div id="cd-etapas-wrap" class="hidden overflow-x-auto">
+                            <table class="w-full text-[11px] border-collapse">
+                                <thead>
+                                    <tr class="text-left text-on-surface-variant border-b border-outline-variant">
+                                        <th class="py-1.5 pr-2 font-bold">Etapa (Rango Edad)</th>
+                                        <th class="py-1.5 px-2 font-bold w-24">Edad (días)</th>
+                                        <th class="py-1.5 px-2 font-bold w-24">Hembras (H)</th>
+                                        <th class="py-1.5 px-2 font-bold w-24">Machos (M)</th>
+                                        <th class="py-1.5 pl-2 font-bold">Jaula / Corral Destino</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cd-etapas-list" class="divide-y divide-outline-variant/60"></tbody>
+                            </table>
                         </div>
                     </div>
                 </div>
@@ -488,8 +537,8 @@
 
         <!-- Filter bar -->
         <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
-                <span class="text-xs font-bold text-outline uppercase tracking-wider">Filtrar por Proveedor:</span>
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-bold text-outline uppercase tracking-wider">Filtrar:</span>
                 <select id="filtro-catalogo-proveedor" onchange="filtrarCatalogo()" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-outline-variant bg-surface text-on-surface focus:ring-1 focus:ring-primary">
                     <option value="">Todos los proveedores (@Model.Data.Proveedores.Count)</option>
                     @foreach (var prv in Model.Data.Proveedores)
@@ -497,6 +546,8 @@
                         <option value="@prv.Id">@prv.NombreComercial</option>
                     }
                 </select>
+                <input type="text" id="filtro-catalogo-texto" oninput="filtrarCatalogo()" placeholder="Buscar producto, marca o SKU..."
+                       class="text-xs px-3 py-1.5 rounded-lg border border-outline-variant bg-surface text-on-surface w-56 focus:ring-1 focus:ring-primary" />
             </div>
             <div class="text-xs text-on-surface-variant">
                 Mostrando <strong id="contador-productos" class="text-primary font-bold">@Model.Data.ProductosCatalogo.Count</strong> productos homologados
@@ -507,16 +558,42 @@
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="grid-productos-catalogo">
             @foreach (var prod in Model.Data.ProductosCatalogo)
             {
-                <div class="producto-card p-4 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs hover:shadow-md transition-all flex flex-col justify-between" data-proveedor-id="@prod.ProveedorId">
+                <div class="producto-card p-4 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
+                     data-proveedor-id="@prod.ProveedorId"
+                     data-search="@($"{prod.NombreProducto} {prod.CodigoProducto} {prod.Marca} {prod.ProveedorNombre}".ToLowerInvariant())">
                     <div>
-                        <!-- Header & Supplier Badge -->
+                        <!-- Header & Supplier Badge with Distributor Logo & Geo Pin -->
                         <div class="flex items-start justify-between gap-2">
                             <div>
-                                <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant">
-                                    <span class="material-symbols-outlined text-[12px]">store</span>
-                                    @prod.ProveedorNombre
-                                </span>
-                                <div class="text-[11px] font-mono text-outline mt-1 font-semibold">@prod.CodigoProducto</div>
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant">
+                                        @if (!string.IsNullOrWhiteSpace(prod.ProveedorLogoUrl))
+                                        {
+                                            <img src="@prod.ProveedorLogoUrl" alt="@prod.ProveedorNombre" class="w-4 h-4 rounded object-contain bg-white border border-outline-variant/50 shrink-0" />
+                                        }
+                                        else
+                                        {
+                                            <span class="material-symbols-outlined text-[12px]">store</span>
+                                        }
+                                        <span>@prod.ProveedorNombre</span>
+                                    </span>
+                                    @if ((prod.ProveedorLatitud.HasValue && prod.ProveedorLongitud.HasValue) || !string.IsNullOrWhiteSpace(prod.ProveedorUbicacionMapaUrl))
+                                    {
+                                        <button type="button" onclick="verMapaProveedor('@prod.ProveedorId')"
+                                                class="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100"
+                                                title="Ver ubicación georreferenciada del distribuidor">
+                                            <span class="material-symbols-outlined text-[12px]">location_on</span>
+                                            <span>Mapa</span>
+                                        </button>
+                                    }
+                                </div>
+                                <div class="flex items-center gap-1.5 flex-wrap mt-1">
+                                    <span class="text-[11px] font-mono text-outline font-semibold">@prod.CodigoProducto</span>
+                                    @if (!string.IsNullOrWhiteSpace(prod.Marca))
+                                    {
+                                        <span class="px-1.5 py-0.2 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-bold">Marca: @prod.Marca</span>
+                                    }
+                                </div>
                             </div>
                             @if (verCostos)
                             {
@@ -593,6 +670,7 @@
                                         data-insumo="@(prod.InsumoId?.ToString() ?? "")"
                                         data-codigo="@prod.CodigoProducto"
                                         data-nombre="@prod.NombreProducto"
+                                        data-marca="@prod.Marca"
                                         data-unidad="@prod.UnidadMedida"
                                         data-pusd="@prod.PrecioUnitarioUsd.ToString("0.00", inv)"
                                         data-pnio="@prod.PrecioUnitarioNio.ToString("0.00", inv)"
@@ -888,16 +966,30 @@
             {
                 <div class="p-4 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-col justify-between">
                     <div>
-                        <div class="flex items-start justify-between">
-                            <span class="text-xs font-mono font-bold text-outline">@prv.Codigo</span>
-                            <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                @if (!string.IsNullOrWhiteSpace(prv.LogoUrl))
+                                {
+                                    <img src="@prv.LogoUrl" alt="Logo @prv.NombreComercial" class="w-11 h-11 rounded-xl object-contain bg-white border border-outline-variant p-0.5 shrink-0" />
+                                }
+                                else
+                                {
+                                    <div class="w-11 h-11 rounded-xl bg-primary-fixed/40 border border-primary/20 text-primary font-headline font-extrabold text-sm flex items-center justify-center shrink-0">
+                                        @(string.IsNullOrWhiteSpace(prv.NombreComercial) ? "PR" : prv.NombreComercial.Trim().Substring(0, Math.Min(2, prv.NombreComercial.Trim().Length)).ToUpperInvariant())
+                                    </div>
+                                }
+                                <div class="min-w-0">
+                                    <span class="text-[11px] font-mono font-bold text-outline block">@prv.Codigo</span>
+                                    <h2 class="text-base font-bold text-on-surface leading-tight truncate">@prv.NombreComercial</h2>
+                                </div>
+                            </div>
+                            <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
                                 @prv.CondicionesPago
                             </span>
                         </div>
-                        <h2 class="text-base font-bold text-on-surface mt-2">@prv.NombreComercial</h2>
                         @if (!string.IsNullOrWhiteSpace(prv.RazonSocial))
                         {
-                            <div class="text-xs text-on-surface-variant font-medium">@prv.RazonSocial</div>
+                            <div class="text-xs text-on-surface-variant font-medium mt-1.5">@prv.RazonSocial</div>
                         }
                         @if (!string.IsNullOrWhiteSpace(prv.Ruc))
                         {
@@ -933,6 +1025,30 @@
                                     <span class="truncate">@prv.Direccion</span>
                                 </div>
                             }
+                            @if (prv.TieneGeoreferencia || !string.IsNullOrWhiteSpace(prv.UbicacionMapaUrl))
+                            {
+                                <div class="flex flex-wrap items-center gap-2 pt-1">
+                                    @if (prv.TieneGeoreferencia)
+                                    {
+                                        <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200">
+                                            GPS: @prv.Latitud!.Value.ToString("0.00000", inv), @prv.Longitud!.Value.ToString("0.00000", inv)
+                                        </span>
+                                    }
+                                    <button type="button" onclick="verMapaProveedor('@prv.Id')"
+                                            class="inline-flex items-center gap-1 text-[11px] font-bold text-sky-800 hover:underline">
+                                        <span class="material-symbols-outlined text-[14px]">map</span>
+                                        <span>Ver Mapa</span>
+                                    </button>
+                                    @if (!string.IsNullOrWhiteSpace(prv.UbicacionMapaUrl))
+                                    {
+                                        <a href="@prv.UbicacionMapaUrl" target="_blank" rel="noopener noreferrer"
+                                           class="inline-flex items-center gap-0.5 text-[11px] font-semibold text-primary hover:underline">
+                                            <span>Google Maps</span>
+                                            <span class="material-symbols-outlined text-[13px]">open_in_new</span>
+                                        </a>
+                                    }
+                                </div>
+                            }
                         </div>
                     </div>
 
@@ -952,6 +1068,10 @@
                                         data-email="@prv.Email"
                                         data-dir="@prv.Direccion"
                                         data-cond="@prv.CondicionesPago"
+                                        data-logo="@prv.LogoUrl"
+                                        data-lat="@(prv.Latitud?.ToString("0.#######", inv) ?? "")"
+                                        data-lng="@(prv.Longitud?.ToString("0.#######", inv) ?? "")"
+                                        data-mapa="@prv.UbicacionMapaUrl"
                                         class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
                                     Editar
                                 </button>
@@ -979,9 +1099,9 @@
 <!-- MODALES: NUEVO PROVEEDOR, NUEVO PRODUCTO Y DETALLE DE ORDEN -->
 <!-- ========================================================================= -->
 
-<!-- Modal: Nuevo / Editar Proveedor -->
-<div id="modal-nuevo-proveedor" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
-    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-lg w-full p-6 shadow-xl flex flex-col gap-4">
+<!-- Modal: Nuevo / Editar Proveedor (con Logo y Georreferencia) -->
+<div id="modal-nuevo-proveedor" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4 overflow-y-auto" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-2xl w-full p-6 shadow-xl flex flex-col gap-4 max-h-[90vh] overflow-y-auto my-6">
         <div class="flex items-center justify-between border-b border-outline-variant pb-3">
             <h2 class="text-base font-bold font-headline text-on-surface flex items-center gap-2">
                 <span class="material-symbols-outlined text-primary">add_business</span>
@@ -991,8 +1111,9 @@
                 <span class="material-symbols-outlined">close</span>
             </button>
         </div>
-        <form method="post" asp-page-handler="GuardarProveedor" class="flex flex-col gap-3 text-xs">
+        <form method="post" asp-page-handler="GuardarProveedor" enctype="multipart/form-data" class="flex flex-col gap-3 text-xs">
             <input type="hidden" name="Id" id="prov-id" />
+            <input type="hidden" name="eliminarLogo" id="prov-eliminar-logo" value="false" />
             <div class="grid grid-cols-3 gap-3">
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Código</label>
@@ -1003,6 +1124,27 @@
                     <input type="text" name="NombreComercial" id="prov-nombre" required placeholder="Ej: Nutrición Animal S.A." class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
                 </div>
             </div>
+
+            <!-- Logo del Distribuidor -->
+            <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-low/60 flex flex-col sm:flex-row sm:items-center gap-3">
+                <div class="w-16 h-16 rounded-xl bg-white border border-outline-variant flex items-center justify-center overflow-hidden shrink-0">
+                    <img id="prov-logo-preview" src="" alt="Preview logo" class="hidden w-full h-full object-contain p-1" />
+                    <span id="prov-logo-fallback" class="material-symbols-outlined text-outline text-[28px]">storefront</span>
+                </div>
+                <div class="flex-1 space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label class="font-bold text-on-surface">Logo del Distribuidor</label>
+                        <button type="button" onclick="quitarLogoProveedor()" class="text-[11px] font-semibold text-error hover:underline">Quitar logo</button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input type="file" name="logoArchivo" id="prov-logo-file" accept="image/*" onchange="procesarLogoProveedor(this)"
+                               class="w-full text-[11px] file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-primary file:text-on-primary file:font-bold" />
+                        <input type="text" name="LogoUrl" id="prov-logo-url" oninput="actualizarPreviewLogoUrl()" placeholder="O pegar URL directa (https://...)"
+                               class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white text-on-surface text-[11px]" />
+                    </div>
+                </div>
+            </div>
+
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-on-surface mb-1">Razón Social</label>
@@ -1042,11 +1184,77 @@
                 <label class="block font-bold text-on-surface mb-1">Dirección Física</label>
                 <input type="text" name="Direccion" id="prov-dir" placeholder="Dirección o Km carretera" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
             </div>
+
+            <!-- Georreferencia GPS & Mapa Interactivo -->
+            <div class="p-3 rounded-xl border border-sky-200 bg-sky-50/50 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold text-sky-950 flex items-center gap-1">
+                        <span class="material-symbols-outlined text-[16px] text-sky-700">location_on</span>
+                        <span>Georreferencia del Distribuidor (Clic en el mapa o pegar coordenadas)</span>
+                    </span>
+                    <button type="button" onclick="usarMiUbicacionProveedor()"
+                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-700 text-white font-bold text-[11px] hover:bg-sky-800">
+                        <span class="material-symbols-outlined text-[14px]">my_location</span>
+                        <span>Mi Ubicación GPS</span>
+                    </button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                        <label class="block font-bold text-sky-900 mb-0.5">Pegar link Google Maps / lat, lng</label>
+                        <input type="text" id="prov-geo-pegar" oninput="extraerCoordenadasDesdeTexto(this.value)" placeholder="12.1364, -86.2514 o URL"
+                               class="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-[11px]" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-sky-900 mb-0.5">Latitud</label>
+                        <input type="number" step="any" name="Latitud" id="prov-lat" onchange="sincronizarPinDesdeInputs()" placeholder="12.136389"
+                               class="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white font-mono text-[11px]" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-sky-900 mb-0.5">Longitud</label>
+                        <input type="number" step="any" name="Longitud" id="prov-lng" onchange="sincronizarPinDesdeInputs()" placeholder="-86.251389"
+                               class="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white font-mono text-[11px]" />
+                    </div>
+                </div>
+                <div>
+                    <label class="block font-bold text-sky-900 mb-0.5">Enlace Google Maps (autogenerado al marcar punto)</label>
+                    <input type="text" name="UbicacionMapaUrl" id="prov-mapa-url" placeholder="https://www.google.com/maps?q=..."
+                           class="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-[11px]" />
+                </div>
+                <div id="prov-mapa-picker" class="h-48 w-full rounded-xl border border-sky-200 overflow-hidden bg-white" style="z-index: 1;"></div>
+            </div>
+
             <div class="flex items-center justify-end gap-2 pt-3 border-t border-outline-variant">
                 <button type="button" onclick="cerrarModalNuevoProveedor()" class="px-3 py-2 rounded-lg border border-outline-variant font-bold text-on-surface hover:bg-surface-container">Cancelar</button>
                 <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-on-primary font-bold hover:bg-primary/90">Guardar Proveedor</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- Modal: Ver Georreferencia de Proveedor -->
+<div id="modal-ver-mapa-proveedor" class="fixed inset-0 bg-black/50 z-50 items-center justify-center p-4" style="display: none;">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-xl w-full p-5 shadow-2xl space-y-3">
+        <div class="flex items-start justify-between gap-3 border-b border-outline-variant pb-3">
+            <div class="flex items-center gap-2.5">
+                <img id="ver-mapa-logo" src="" alt="" class="hidden w-10 h-10 rounded-xl object-contain bg-white border border-outline-variant p-0.5" />
+                <div>
+                    <h3 id="ver-mapa-titulo" class="text-base font-bold font-headline text-on-surface">Ubicación del Distribuidor</h3>
+                    <div id="ver-mapa-dir" class="text-xs text-on-surface-variant"></div>
+                </div>
+            </div>
+            <button type="button" onclick="cerrarModalVerMapa()" class="text-outline hover:text-on-surface">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+        <div id="ver-mapa-canvas" class="h-64 w-full rounded-xl border border-outline-variant overflow-hidden bg-surface-container-low" style="z-index: 1;"></div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span id="ver-mapa-coords" class="font-mono text-outline"></span>
+            <a id="ver-mapa-gmaps" href="#" target="_blank" rel="noopener noreferrer"
+               class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-on-primary font-bold hover:bg-primary/90">
+                <span>Abrir en Google Maps</span>
+                <span class="material-symbols-outlined text-[14px]">open_in_new</span>
+            </a>
+        </div>
     </div>
 </div>
 
@@ -1094,9 +1302,15 @@
                     <input type="text" name="UnidadMedida" id="prod-unidad" value="qq (100 lbs)" required class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold" />
                 </div>
             </div>
-            <div>
-                <label class="block font-bold text-on-surface mb-1">Nombre Comercial del Producto *</label>
-                <input type="text" name="NombreProducto" id="prod-nombre" required placeholder="Ej: Concentrado Cerdas Gestantes Fibra Alta" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold" />
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="sm:col-span-2">
+                    <label class="block font-bold text-on-surface mb-1">Nombre Comercial del Producto *</label>
+                    <input type="text" name="NombreProducto" id="prod-nombre" required placeholder="Ej: Concentrado Cerdas Gestantes Fibra Alta" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Marca del Producto</label>
+                    <input type="text" name="Marca" id="prod-marca" placeholder="Ej: Cargill, Purina, Bayer" class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface font-semibold" />
+                </div>
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <div>
@@ -1510,10 +1724,13 @@
 
     function filtrarCatalogo() {
         const provId = document.getElementById('filtro-catalogo-proveedor').value;
+        const q = (document.getElementById('filtro-catalogo-texto')?.value || '').trim().toLowerCase();
         const cards = document.querySelectorAll('.producto-card');
         let visibles = 0;
         cards.forEach(c => {
-            const match = !provId || c.getAttribute('data-proveedor-id') === provId;
+            const matchProv = !provId || c.getAttribute('data-proveedor-id') === provId;
+            const matchQ = !q || (c.getAttribute('data-search') || '').includes(q);
+            const match = matchProv && matchQ;
             c.style.display = match ? 'flex' : 'none';
             if (match) visibles++;
         });
@@ -1784,10 +2001,213 @@
         }
     }
 
+    let provMapaPicker = null;
+    let provMapaMarker = null;
+    let verMapaInstancia = null;
+    let verMapaMarker = null;
+
+    function mostrarPreviewLogo(url) {
+        const img = document.getElementById('prov-logo-preview');
+        const fb = document.getElementById('prov-logo-fallback');
+        if (!img || !fb) return;
+        if (url && url.trim()) {
+            img.src = url.trim();
+            img.classList.remove('hidden');
+            fb.classList.add('hidden');
+        } else {
+            img.src = '';
+            img.classList.add('hidden');
+            fb.classList.remove('hidden');
+        }
+    }
+
+    function actualizarPreviewLogoUrl() {
+        document.getElementById('prov-eliminar-logo').value = 'false';
+        mostrarPreviewLogo(document.getElementById('prov-logo-url')?.value || '');
+    }
+
+    function quitarLogoProveedor() {
+        document.getElementById('prov-eliminar-logo').value = 'true';
+        document.getElementById('prov-logo-url').value = '';
+        const f = document.getElementById('prov-logo-file');
+        if (f) f.value = '';
+        mostrarPreviewLogo('');
+    }
+
+    function procesarLogoProveedor(input) {
+        const file = input?.files?.[0];
+        if (!file) return;
+        document.getElementById('prov-eliminar-logo').value = 'false';
+
+        // SVG pequeño: leer directo como Data URI
+        if (file.type === 'image/svg+xml') {
+            const r = new FileReader();
+            r.onload = () => {
+                document.getElementById('prov-logo-url').value = String(r.result || '');
+                input.value = '';
+                mostrarPreviewLogo(document.getElementById('prov-logo-url').value);
+            };
+            r.readAsDataURL(file);
+            return;
+        }
+
+        // Imagen raster: redimensionar en canvas a máx 240px para almacenamiento ligero
+        const reader = new FileReader();
+        reader.onload = ev => {
+            const im = new Image();
+            im.onload = () => {
+                const maxSide = 240;
+                const scale = Math.min(1, maxSide / Math.max(im.width, im.height));
+                const w = Math.max(1, Math.round(im.width * scale));
+                const h = Math.max(1, Math.round(im.height * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                canvas.getContext('2d').drawImage(im, 0, 0, w, h);
+                const dataUrl = canvas.toDataURL('image/png', 0.9);
+                document.getElementById('prov-logo-url').value = dataUrl;
+                input.value = '';
+                mostrarPreviewLogo(dataUrl);
+            };
+            im.src = String(ev.target?.result || '');
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function inicializarMapaPickerProveedor(lat, lng) {
+        if (typeof L === 'undefined') return;
+        const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+        const center = hasCoords ? [lat, lng] : [12.1364, -86.2514];
+        const zoom = hasCoords ? 15 : 8;
+
+        if (!provMapaPicker) {
+            provMapaPicker = L.map('prov-mapa-picker').setView(center, zoom);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap'
+            }).addTo(provMapaPicker);
+            provMapaPicker.on('click', e => fijarCoordenadaProveedor(e.latlng.lat, e.latlng.lng, false));
+        } else {
+            provMapaPicker.setView(center, zoom);
+        }
+
+        if (hasCoords) {
+            fijarCoordenadaProveedor(lat, lng, false);
+        } else if (provMapaMarker) {
+            provMapaPicker.removeLayer(provMapaMarker);
+            provMapaMarker = null;
+        }
+
+        setTimeout(() => provMapaPicker && provMapaPicker.invalidateSize(), 180);
+    }
+
+    function fijarCoordenadaProveedor(lat, lng, centrarMapa = true) {
+        const latFixed = Number(lat).toFixed(6);
+        const lngFixed = Number(lng).toFixed(6);
+        document.getElementById('prov-lat').value = latFixed;
+        document.getElementById('prov-lng').value = lngFixed;
+        document.getElementById('prov-mapa-url').value = `https://www.google.com/maps?q=${latFixed},${lngFixed}`;
+
+        if (typeof L !== 'undefined' && provMapaPicker) {
+            if (!provMapaMarker) {
+                provMapaMarker = L.marker([lat, lng], { draggable: true }).addTo(provMapaPicker);
+                provMapaMarker.on('dragend', () => {
+                    const p = provMapaMarker.getLatLng();
+                    fijarCoordenadaProveedor(p.lat, p.lng, false);
+                });
+            } else {
+                provMapaMarker.setLatLng([lat, lng]);
+            }
+            if (centrarMapa) provMapaPicker.setView([lat, lng], 15);
+        }
+    }
+
+    function sincronizarPinDesdeInputs() {
+        const lat = parseFloat(document.getElementById('prov-lat')?.value || '');
+        const lng = parseFloat(document.getElementById('prov-lng')?.value || '');
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            fijarCoordenadaProveedor(lat, lng, true);
+        }
+    }
+
+    function extraerCoordenadasDesdeTexto(txt) {
+        if (!txt) return;
+        const pat = /(-?\d{1,2}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)/;
+        const m = pat.exec(txt);
+        if (m) {
+            const lat = parseFloat(m[1]);
+            const lng = parseFloat(m[2]);
+            if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+                fijarCoordenadaProveedor(lat, lng, true);
+                if (txt.trim().startsWith('http')) {
+                    document.getElementById('prov-mapa-url').value = txt.trim();
+                }
+            }
+        }
+    }
+
+    function usarMiUbicacionProveedor() {
+        if (!navigator.geolocation) {
+            window.showToast('Tu navegador no soporta geolocalización.', 'error');
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            pos => fijarCoordenadaProveedor(pos.coords.latitude, pos.coords.longitude, true),
+            () => window.showToast('No se pudo obtener la ubicación GPS actual.', 'error'),
+            { enableHighAccuracy: true, timeout: 8000 }
+        );
+    }
+
+    function verMapaProveedor(provId) {
+        const p = PROVEEDORES_JSON.find(x => x.Id === provId);
+        if (!p) return;
+        const tiene = p.Latitud !== null && p.Latitud !== undefined && p.Longitud !== null && p.Longitud !== undefined;
+        if (!tiene && p.UbicacionMapaUrl) {
+            window.open(p.UbicacionMapaUrl, '_blank', 'noopener');
+            return;
+        }
+        if (!tiene) {
+            window.showToast('Este distribuidor aún no tiene coordenadas registradas.', 'error');
+            return;
+        }
+
+        document.getElementById('ver-mapa-titulo').textContent = p.NombreComercial || 'Ubicación';
+        document.getElementById('ver-mapa-dir').textContent = p.Direccion || p.Telefono || '';
+        const logoImg = document.getElementById('ver-mapa-logo');
+        if (p.LogoUrl) {
+            logoImg.src = p.LogoUrl;
+            logoImg.classList.remove('hidden');
+        } else {
+            logoImg.classList.add('hidden');
+        }
+        const lat = Number(p.Latitud), lng = Number(p.Longitud);
+        document.getElementById('ver-mapa-coords').textContent = `GPS: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+        document.getElementById('ver-mapa-gmaps').href = p.UbicacionMapaUrl || `https://www.google.com/maps?q=${lat},${lng}`;
+        document.getElementById('modal-ver-mapa-proveedor').style.display = 'flex';
+
+        if (typeof L !== 'undefined') {
+            if (!verMapaInstancia) {
+                verMapaInstancia = L.map('ver-mapa-canvas').setView([lat, lng], 15);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '&copy; OpenStreetMap'
+                }).addTo(verMapaInstancia);
+            } else {
+                verMapaInstancia.setView([lat, lng], 15);
+            }
+            if (verMapaMarker) verMapaInstancia.removeLayer(verMapaMarker);
+            verMapaMarker = L.marker([lat, lng]).addTo(verMapaInstancia).bindPopup(p.NombreComercial || '').openPopup();
+            setTimeout(() => verMapaInstancia && verMapaInstancia.invalidateSize(), 180);
+        }
+    }
+
+    function cerrarModalVerMapa() {
+        document.getElementById('modal-ver-mapa-proveedor').style.display = 'none';
+    }
+
     // Modal Helpers
     function abrirModalNuevoProveedor() {
         document.getElementById('modal-prov-titulo').textContent = 'Registrar Nuevo Proveedor';
         document.getElementById('prov-id').value = '';
+        document.getElementById('prov-eliminar-logo').value = 'false';
         document.getElementById('prov-codigo').value = '';
         document.getElementById('prov-nombre').value = '';
         document.getElementById('prov-razon').value = '';
@@ -1797,12 +2217,21 @@
         document.getElementById('prov-email').value = '';
         document.getElementById('prov-cond').value = 'Contado';
         document.getElementById('prov-dir').value = '';
+        document.getElementById('prov-logo-url').value = '';
+        if (document.getElementById('prov-logo-file')) document.getElementById('prov-logo-file').value = '';
+        mostrarPreviewLogo('');
+        document.getElementById('prov-geo-pegar').value = '';
+        document.getElementById('prov-lat').value = '';
+        document.getElementById('prov-lng').value = '';
+        document.getElementById('prov-mapa-url').value = '';
         document.getElementById('modal-nuevo-proveedor').style.display = 'flex';
+        inicializarMapaPickerProveedor(NaN, NaN);
     }
     function editarProveedorModal(btn) {
         const d = btn.dataset;
         document.getElementById('modal-prov-titulo').textContent = 'Editar Proveedor: ' + d.codigo;
         document.getElementById('prov-id').value = d.id || '';
+        document.getElementById('prov-eliminar-logo').value = 'false';
         document.getElementById('prov-codigo').value = d.codigo || '';
         document.getElementById('prov-nombre').value = d.nombre || '';
         document.getElementById('prov-razon').value = d.razon || '';
@@ -1812,7 +2241,15 @@
         document.getElementById('prov-email').value = d.email || '';
         document.getElementById('prov-cond').value = d.cond || 'Contado';
         document.getElementById('prov-dir').value = d.dir || '';
+        document.getElementById('prov-logo-url').value = d.logo || '';
+        if (document.getElementById('prov-logo-file')) document.getElementById('prov-logo-file').value = '';
+        mostrarPreviewLogo(d.logo || '');
+        document.getElementById('prov-geo-pegar').value = '';
+        document.getElementById('prov-lat').value = d.lat || '';
+        document.getElementById('prov-lng').value = d.lng || '';
+        document.getElementById('prov-mapa-url').value = d.mapa || '';
         document.getElementById('modal-nuevo-proveedor').style.display = 'flex';
+        inicializarMapaPickerProveedor(parseFloat(d.lat), parseFloat(d.lng));
     }
     function cerrarModalNuevoProveedor() {
         document.getElementById('modal-nuevo-proveedor').style.display = 'none';
@@ -1825,6 +2262,7 @@
         document.getElementById('prod-codigo').value = '';
         document.getElementById('prod-unidad').value = 'qq (100 lbs)';
         document.getElementById('prod-nombre').value = '';
+        if (document.getElementById('prod-marca')) document.getElementById('prod-marca').value = '';
         document.getElementById('modal-precio-usd').value = '';
         document.getElementById('modal-precio-nio').value = '';
         document.getElementById('chk-aplica-descuento').checked = false;
@@ -1847,6 +2285,7 @@
         document.getElementById('prod-codigo').value = d.codigo || '';
         document.getElementById('prod-unidad').value = d.unidad || 'qq (100 lbs)';
         document.getElementById('prod-nombre').value = d.nombre || '';
+        if (document.getElementById('prod-marca')) document.getElementById('prod-marca').value = d.marca || '';
         document.getElementById('modal-precio-usd').value = d.pusd || '';
         document.getElementById('modal-precio-nio').value = d.pnio || '';
         document.getElementById('chk-aplica-descuento').checked = d.aplica === 'true';
@@ -2005,11 +2444,248 @@
         window.open(url, '_blank');
     }
 
-    // Activar tab inicial desde URL
+    // Activar tab inicial desde URL y controles Mixto / Etapas en compra de cerdos
+    const ETAPAS_COMPRA_BASE = [
+        { etapa: 'Lactancia', rango: '0 - 21 d', edadDias: 10 },
+        { etapa: 'Precebo', rango: '22 - 60 d', edadDias: 35 },
+        { etapa: 'Crecimiento', rango: '61 - 105 d', edadDias: 80 },
+        { etapa: 'Engorde', rango: '106 - 165 d', edadDias: 130 },
+        { etapa: 'Reemplazo', rango: '> 165 d', edadDias: 190 }
+    ];
+    let cdEtapasState = [];
+
+    function initCdEtapasState() {
+        const opts = Array.from(document.querySelectorAll('#cd-jaula-id option')).filter(o => o.value);
+        const jaulaDefault = document.getElementById('cd-jaula-id')?.value || (opts[0]?.value || '');
+        cdEtapasState = ETAPAS_COMPRA_BASE.map(b => {
+            const match = opts.find(o => (o.dataset.etapa || '').toLowerCase().includes(b.etapa.toLowerCase().slice(0, 5)));
+            return {
+                etapa: b.etapa,
+                rango: b.rango,
+                edadDias: b.edadDias,
+                hembras: 0,
+                machos: 0,
+                jaulaId: match ? match.value : jaulaDefault
+            };
+        });
+    }
+
+    function actualizarEstadoMixtoCompra() {
+        const est = document.getElementById('cd-mixto-estado');
+        const hEl = document.getElementById('cd-hembras');
+        const mEl = document.getElementById('cd-machos');
+        if (!est || !hEl || !mEl) return;
+        const tot = Math.max(0, parseInt(document.getElementById('cd-cant-cerdos')?.value || '0', 10) || 0);
+        const hRaw = hEl.value.trim();
+        const mRaw = mEl.value.trim();
+        const h = Math.max(0, parseInt(hRaw || '0', 10) || 0);
+        const m = Math.max(0, parseInt(mRaw || '0', 10) || 0);
+        if (hRaw === '' || mRaw === '') {
+            est.className = 'sm:col-span-3 text-[11px] font-bold text-amber-900';
+            est.textContent = 'Especifica cuántas Hembras y cuántos Machos se compraron';
+        } else if ((h + m) <= 0) {
+            est.className = 'sm:col-span-3 text-[11px] font-bold text-red-700';
+            est.textContent = 'Ingresa al menos 1 cerdo entre Hembras y Machos';
+        } else if (tot > 0 && (h + m) !== tot) {
+            est.className = 'sm:col-span-3 text-[11px] font-bold text-amber-900';
+            est.textContent = `Suma: ${h + m} vs Cantidad de Cerdos: ${tot}`;
+        } else {
+            est.className = 'sm:col-span-3 text-[11px] font-bold text-emerald-800';
+            est.textContent = `Confirmado: ${h} Hembras + ${m} Machos = ${h + m}`;
+        }
+    }
+
+    function onCambiarSexoCompra(enfocarSiMixto = false) {
+        const sexo = document.getElementById('cd-sexo')?.value || 'Mixto';
+        const wrap = document.getElementById('cd-wrap-mixto');
+        const usarEtapas = document.getElementById('cd-chk-etapas')?.checked;
+        if (wrap) wrap.classList.toggle('hidden', sexo !== 'Mixto' || usarEtapas);
+
+        const total = parseInt(document.getElementById('cd-cant-cerdos')?.value || '0', 10) || 0;
+        const hEl = document.getElementById('cd-hembras');
+        const mEl = document.getElementById('cd-machos');
+        if (hEl && mEl) {
+            if (sexo === 'Hembra') {
+                hEl.value = total;
+                mEl.value = 0;
+            } else if (sexo === 'Macho') {
+                hEl.value = 0;
+                mEl.value = total;
+            } else {
+                hEl.value = '';
+                mEl.value = '';
+                if (enfocarSiMixto && !usarEtapas) setTimeout(() => hEl.focus(), 30);
+            }
+        }
+        actualizarEstadoMixtoCompra();
+    }
+
+    function onCambiarTotalCompraCerdos() {
+        const total = parseInt(document.getElementById('cd-cant-cerdos')?.value || '0', 10) || 0;
+        const sexo = document.getElementById('cd-sexo')?.value || 'Mixto';
+        const hEl = document.getElementById('cd-hembras');
+        const mEl = document.getElementById('cd-machos');
+        if (hEl && mEl) {
+            if (sexo === 'Hembra') { hEl.value = total; mEl.value = 0; }
+            else if (sexo === 'Macho') { hEl.value = 0; mEl.value = total; }
+        }
+        actualizarEstadoMixtoCompra();
+        recalcularTotalCompraDirecta();
+    }
+
+    function onCambiarHMCompra() {
+        const h = Math.max(0, parseInt(document.getElementById('cd-hembras')?.value || '0', 10) || 0);
+        const m = Math.max(0, parseInt(document.getElementById('cd-machos')?.value || '0', 10) || 0);
+        const totEl = document.getElementById('cd-cant-cerdos');
+        if (totEl && (h + m) > 0) totEl.value = h + m;
+        actualizarEstadoMixtoCompra();
+        recalcularTotalCompraDirecta();
+    }
+
+    function actualizarEdadEtapaCompra() {
+        const fStr = document.getElementById('cd-fecha-nac')?.value;
+        const badge = document.getElementById('cd-edad-etapa-badge');
+        if (!fStr || !badge) return;
+        const fNac = new Date(fStr + 'T00:00:00');
+        const hoy = new Date();
+        hoy.setHours(0, 0, 0, 0);
+        const dias = Math.max(0, Math.round((hoy - fNac) / 86400000));
+        let et = 'Lactancia';
+        if (dias > 165) et = 'Reemplazo / Gestación';
+        else if (dias > 105) et = 'Engorde';
+        else if (dias > 60) et = 'Crecimiento';
+        else if (dias > 21) et = 'Precebo';
+        badge.textContent = `${dias} días · ${et}`;
+    }
+
+    function toggleEtapasCompraUI() {
+        const activo = document.getElementById('cd-chk-etapas')?.checked;
+        document.getElementById('cd-etapas-wrap')?.classList.toggle('hidden', !activo);
+        document.getElementById('cd-etapas-total-badge')?.classList.toggle('hidden', !activo);
+        const sexo = document.getElementById('cd-sexo')?.value || 'Mixto';
+        document.getElementById('cd-wrap-mixto')?.classList.toggle('hidden', sexo !== 'Mixto' || activo);
+        if (activo) {
+            if (cdEtapasState.length === 0) initCdEtapasState();
+            const sumExist = cdEtapasState.reduce((acc, x) => acc + x.hembras + x.machos, 0);
+            if (sumExist === 0) {
+                const h = Math.max(0, parseInt(document.getElementById('cd-hembras')?.value || '0', 10) || 0);
+                const m = Math.max(0, parseInt(document.getElementById('cd-machos')?.value || '0', 10) || 0);
+                cdEtapasState[1].hembras = h;
+                cdEtapasState[1].machos = m;
+            }
+            renderEtapasCompraUI();
+        }
+    }
+
+    function renderEtapasCompraUI() {
+        const tbody = document.getElementById('cd-etapas-list');
+        if (!tbody) return;
+        const optsHtmlBase = Array.from(document.querySelectorAll('#cd-jaula-id option'))
+            .filter(o => o.value)
+            .map(o => ({ val: o.value, txt: o.textContent }));
+
+        let total = 0;
+        let html = '';
+        cdEtapasState.forEach((row, idx) => {
+            total += (row.hembras + row.machos);
+            const selOpts = optsHtmlBase.map(o => `<option value="${o.val}" ${o.val === row.jaulaId ? 'selected' : ''}>${o.txt}</option>`).join('');
+            html += `
+                <tr>
+                    <td class="py-1.5 pr-2 font-bold text-on-surface">${row.etapa} <span class="text-[10px] font-normal text-on-surface-variant">(${row.rango})</span></td>
+                    <td class="py-1.5 px-2"><input type="number" min="0" max="1500" value="${row.edadDias}" oninput="onCambiarEtapaCompra(${idx}, 'edadDias', this.value)" class="w-20 h-8 px-2 rounded border border-outline-variant bg-white font-semibold" /></td>
+                    <td class="py-1.5 px-2"><input type="number" min="0" max="500" value="${row.hembras}" oninput="onCambiarEtapaCompra(${idx}, 'hembras', this.value)" class="w-20 h-8 px-2 rounded border border-pink-300 bg-white font-bold text-pink-700" /></td>
+                    <td class="py-1.5 px-2"><input type="number" min="0" max="500" value="${row.machos}" oninput="onCambiarEtapaCompra(${idx}, 'machos', this.value)" class="w-20 h-8 px-2 rounded border border-sky-300 bg-white font-bold text-sky-700" /></td>
+                    <td class="py-1.5 pl-2"><select onchange="onCambiarEtapaCompra(${idx}, 'jaulaId', this.value)" class="w-full h-8 px-2 rounded border border-outline-variant bg-white">${selOpts}</select></td>
+                </tr>`;
+        });
+        tbody.innerHTML = html;
+        const badge = document.getElementById('cd-etapas-total-badge');
+        if (badge) badge.textContent = `${total} cerdos distribuidos`;
+        if (total > 0) {
+            const cantEl = document.getElementById('cd-cant-cerdos');
+            if (cantEl) cantEl.value = total;
+            recalcularTotalCompraDirecta();
+        }
+    }
+
+    function onCambiarEtapaCompra(idx, campo, val) {
+        if (!cdEtapasState[idx]) return;
+        if (campo === 'jaulaId') cdEtapasState[idx].jaulaId = val;
+        else cdEtapasState[idx][campo] = Math.max(0, parseInt(val || '0', 10) || 0);
+        const total = cdEtapasState.reduce((acc, x) => acc + x.hembras + x.machos, 0);
+        const badge = document.getElementById('cd-etapas-total-badge');
+        if (badge) badge.textContent = `${total} cerdos distribuidos`;
+        if (total > 0) {
+            const cantEl = document.getElementById('cd-cant-cerdos');
+            if (cantEl) cantEl.value = total;
+            recalcularTotalCompraDirecta();
+        }
+    }
+
+    function prepararEnvioCompraDirecta() {
+        const tipo = document.getElementById('cd-tipo-compra')?.value || 'producto';
+        const hid = document.getElementById('cd-etapas-json');
+        if (tipo !== 'cerdos') {
+            if (hid) hid.value = '';
+            return true;
+        }
+        const usarEtapas = document.getElementById('cd-chk-etapas')?.checked;
+        if (usarEtapas) {
+            const activos = cdEtapasState.filter(x => (x.hembras + x.machos) > 0);
+            if (activos.length === 0) {
+                window.showToast('Ingresa al menos 1 hembra o macho en la distribución por etapas.', 'error');
+                return false;
+            }
+            if (activos.some(x => !x.jaulaId)) {
+                window.showToast('Selecciona la jaula destino para cada etapa con cerdos.', 'error');
+                return false;
+            }
+            const payload = activos.map(x => ({
+                etapa: x.etapa,
+                edadDias: x.edadDias,
+                pesoPromedioKg: 0,
+                jaulaCorralId: x.jaulaId,
+                cantidadHembras: x.hembras,
+                cantidadMachos: x.machos
+            }));
+            if (hid) hid.value = JSON.stringify(payload);
+        } else {
+            if (hid) hid.value = '';
+            const sexoC = document.getElementById('cd-sexo')?.value || 'Mixto';
+            if (sexoC === 'Mixto') {
+                const hEl = document.getElementById('cd-hembras');
+                const mEl = document.getElementById('cd-machos');
+                const hRaw = (hEl?.value || '').trim();
+                const mRaw = (mEl?.value || '').trim();
+                const h = Math.max(0, parseInt(hRaw || '0', 10) || 0);
+                const m = Math.max(0, parseInt(mRaw || '0', 10) || 0);
+                const tot = Math.max(0, parseInt(document.getElementById('cd-cant-cerdos')?.value || '0', 10) || 0);
+                if (hRaw === '' || mRaw === '' || (h + m) <= 0) {
+                    window.showToast('Al seleccionar Mixto debes especificar cuántas Hembras y cuántos Machos se compraron.', 'error');
+                    if (hRaw === '') hEl?.focus();
+                    else mEl?.focus();
+                    return false;
+                }
+                if (tot > 0 && (h + m) !== tot) {
+                    window.showToast(`La suma de Hembras (${h}) + Machos (${m}) debe coincidir con Cantidad de Cerdos (${tot}).`, 'error');
+                    hEl?.focus();
+                    return false;
+                }
+            }
+            if (!document.getElementById('cd-jaula-id')?.value) {
+                window.showToast('Selecciona una Jaula / Corral destino o activa la distribución por etapas.', 'error');
+                return false;
+            }
+        }
+        return true;
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         const urlParams = new URLSearchParams(window.location.search);
         const defTab = VER_COSTOS_COMPRAS ? 'compra-directa' : 'catalogo';
         const tab = urlParams.get('tab') || defTab;
         cambiarTab(tab);
+        onCambiarSexoCompra();
+        actualizarEdadEtapaCompra();
     });
 </script>

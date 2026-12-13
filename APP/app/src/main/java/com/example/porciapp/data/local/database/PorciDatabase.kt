@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
         CatClinicoEntity::class,
         PreferenciaUiEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class PorciDatabase : RoomDatabase() {
@@ -100,6 +100,16 @@ abstract class PorciDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE tareas ADD COLUMN fechaFinMs INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE tareas ADD COLUMN rutinaId TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE tareas ADD COLUMN asignadoARol TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE consumo_alimento ADD COLUMN componentesMezclaJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE operaciones_gastos_campo ADD COLUMN duracionMinutos INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE operaciones_gastos_campo ADD COLUMN huboDesperdicioAlimento INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE operaciones_gastos_campo ADD COLUMN cantidadDesperdicioKg REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE operaciones_gastos_campo ADD COLUMN compuestosLimpieza TEXT NOT NULL DEFAULT ''")
             }
         }
 
@@ -181,7 +191,7 @@ abstract class PorciDatabase : RoomDatabase() {
                 )
                     // OJO: la cola Outbox vive aqui. Desde la version 3 todo cambio de esquema debe traer
                     // su Migration; la destruccion solo se tolera para las versiones 1 y 2 (desarrollo).
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigrationFrom(true, 1, 2)
                     .addCallback(DatabaseCallback(scope))
                     .build()

@@ -48,7 +48,9 @@ public class LotesModel : PageModel
         [FromForm] string? numeroFactura = null,
         [FromForm] bool registrarGastoFinanzas = true,
         [FromForm] Guid? jaulaDestinoId = null,
-        [FromForm] string? prefijoCrotal = null)
+        [FromForm] string? prefijoCrotal = null,
+        [FromForm] int? cantidadHembras = null,
+        [FromForm] int? cantidadMachos = null)
     {
         if (cantidad <= 0 || pesoEntrada <= 0)
         {
@@ -72,7 +74,8 @@ public class LotesModel : PageModel
             {
                 var resJ = await _dataService.MeterLoteCompletoEnJaulaAsync(
                     null, codigo, jaulaDestinoId.Value, null, prefijoCrotal, "Mixto",
-                    origenIngreso, proveedorCompra, costoUnitario, monedaCosto, numeroFactura, registrarGasto: false);
+                    origenIngreso, proveedorCompra, costoUnitario, monedaCosto, numeroFactura, registrarGasto: false,
+                    cantidadHembras: cantidadHembras, cantidadMachos: cantidadMachos);
                 MensajeExito = resJ.Ok
                     ? $"¡Lote {codigo} aperturado y alojado en jaula! {resJ.Message}"
                     : $"Lote {codigo} aperturado, pero aviso al asignar jaula: {resJ.Message}";
@@ -92,19 +95,24 @@ public class LotesModel : PageModel
     [RequierePolitica(Policies.LotesGestionar)]
     public async Task<IActionResult> OnPostMeterLoteEnJaulaAsync(
         [FromForm] Guid loteId,
-        [FromForm] Guid jaulaId,
-        [FromForm] string? prefijoCrotal,
+        [FromForm] Guid? jaulaId = null,
+        [FromForm] string? prefijoCrotal = null,
         [FromForm] string sexo = "Mixto",
         [FromForm] string origenIngreso = "nacimiento_granja",
         [FromForm] string? proveedorCompra = null,
         [FromForm] decimal costoUnitario = 0m,
         [FromForm] string monedaCosto = "NIO",
         [FromForm] string? numeroFactura = null,
-        [FromForm] bool registrarGastoFinanzas = true)
+        [FromForm] bool registrarGastoFinanzas = true,
+        [FromForm] int? cantidadHembras = null,
+        [FromForm] int? cantidadMachos = null,
+        [FromForm] string tipoMacho = "Macho",
+        [FromForm] string? distribucionEtapasJson = null)
     {
         var res = await _dataService.MeterLoteCompletoEnJaulaAsync(
             loteId, null, jaulaId, null, prefijoCrotal, sexo,
-            origenIngreso, proveedorCompra, costoUnitario, monedaCosto, numeroFactura, registrarGastoFinanzas);
+            origenIngreso, proveedorCompra, costoUnitario, monedaCosto, numeroFactura, registrarGastoFinanzas,
+            cantidadHembras, cantidadMachos, tipoMacho, null, distribucionEtapasJson);
         if (res.Ok) MensajeExito = res.Message;
         else MensajeError = res.Message;
         return RedirectToPage();

@@ -48,6 +48,7 @@ import com.example.porciapp.ui.components.TactileButton
 import com.example.porciapp.ui.components.TactileCard
 import com.example.porciapp.ui.components.toDecimalOrNull
 import com.example.porciapp.ui.theme.*
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -289,6 +290,29 @@ fun FieldOperationsScreen(
     }
     var selectedInsumoSku by remember { mutableStateOf("") }
     var detalleLabor by remember { mutableStateOf("") }
+
+    // Control de Limpieza, Desperdicio de Comida y Compuestos/Líquidos
+    val esLaborLimpiezaPorNombre = remember(selectedLaborObj) {
+        val t = "${selectedLaborObj?.nombre.orEmpty()} ${selectedLaborObj?.categoria.orEmpty()}".lowercase()
+        listOf("limp", "lavad", "aseo", "desinf", "bioseg", "pediluv").any { t.contains(it) }
+    }
+    var incluirDetalleLimpiezaManual by remember { mutableStateOf(false) }
+    val mostrarDetalleLimpieza = esLaborLimpiezaPorNombre || incluirDetalleLimpiezaManual
+    var duracionMinutosTxt by remember { mutableStateOf("") }
+    var cronometroCorriendo by remember { mutableStateOf(false) }
+    var cronometroSegundos by remember { mutableIntStateOf(0) }
+    var huboDesperdicioAlimento by remember { mutableStateOf(false) }
+    var cantidadDesperdicioTxt by remember { mutableStateOf("") }
+    var compuestosSeleccionados by remember { mutableStateOf(setOf<String>()) }
+    var compuestosLimpiezaTxt by remember { mutableStateOf("") }
+
+    LaunchedEffect(cronometroCorriendo) {
+        while (cronometroCorriendo) {
+            delay(1000L)
+            cronometroSegundos += 1
+        }
+    }
+
     val duracionesJornal = remember {
         listOf(
             0.25 to "2h (0.25 j)",
@@ -576,6 +600,205 @@ fun FieldOperationsScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
+                            if (!esLaborLimpiezaPorNombre) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(FieldSurfaceContainerHigh)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Incluir tiempo, desperdicio y químicos",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = FieldOnSurface
+                                    )
+                                    Switch(
+                                        checked = incluirDetalleLimpiezaManual,
+                                        onCheckedChange = { incluirDetalleLimpiezaManual = it }
+                                    )
+                                }
+                            }
+
+                            if (mostrarDetalleLimpieza) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFE0F2FE).copy(alpha = 0.45f))
+                                        .border(BorderStroke(1.dp, Color(0xFF0284C7).copy(alpha = 0.4f)), RoundedCornerShape(10.dp))
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.CleaningServices, contentDescription = null, tint = Color(0xFF0369A1), modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "CONTROL DE LIMPIEZA & BIOSEGURIDAD",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFF0369A1)
+                                        )
+                                    }
+
+                                    // 1. Tiempo que tomó la limpieza + cronómetro
+                                    Text(
+                                        text = "Tiempo empleado en limpieza (minutos):",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = FieldOnSurface
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(15, 30, 45, 60, 90, 120).forEach { mins ->
+                                            FilterChip(
+                                                selected = duracionMinutosTxt == mins.toString(),
+                                                onClick = { duracionMinutosTxt = mins.toString() },
+                                                label = { Text("$mins min", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = duracionMinutosTxt,
+                                            onValueChange = { duracionMinutosTxt = it.filter { ch -> ch.isDigit() } },
+                                            label = { Text("Minutos") },
+                                            placeholder = { Text("Ej. 45") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        val minsCrono = cronometroSegundos / 60
+                                        val segCrono = cronometroSegundos % 60
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (cronometroCorriendo) {
+                                                        cronometroCorriendo = false
+                                                        if (cronometroSegundos > 0) {
+                                                            duracionMinutosTxt = ((cronometroSegundos + 59) / 60).coerceAtLeast(1).toString()
+                                                        }
+                                                    } else {
+                                                        cronometroCorriendo = true
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Icon(
+                                                    if (cronometroCorriendo) Icons.Default.Stop else Icons.Default.Timer,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (cronometroCorriendo)
+                                                        String.format(Locale.US, "%02d:%02d", minsCrono, segCrono)
+                                                    else if (cronometroSegundos > 0)
+                                                        String.format(Locale.US, "Seguir %02d:%02d", minsCrono, segCrono)
+                                                    else "Cronómetro",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // 2. Comida desperdiciada encontrada
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(FieldSurfaceContainerLowest)
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "¿Había comida desperdiciada?",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = FieldOnSurface
+                                        )
+                                        Switch(
+                                            checked = huboDesperdicioAlimento,
+                                            onCheckedChange = {
+                                                huboDesperdicioAlimento = it
+                                                if (!it) cantidadDesperdicioTxt = ""
+                                            }
+                                        )
+                                    }
+
+                                    if (huboDesperdicioAlimento) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf("0.5", "1", "2", "5", "10").forEach { kgOpt ->
+                                                FilterChip(
+                                                    selected = cantidadDesperdicioTxt == kgOpt,
+                                                    onClick = { cantidadDesperdicioTxt = kgOpt },
+                                                    label = { Text("$kgOpt Kg", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                                )
+                                            }
+                                        }
+                                        OutlinedTextField(
+                                            value = cantidadDesperdicioTxt,
+                                            onValueChange = { cantidadDesperdicioTxt = it },
+                                            label = { Text("Cantidad de alimento desperdiciado (Kg) *") },
+                                            placeholder = { Text("Ej. 2.5") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    // 3. Compuestos o líquidos aplicados
+                                    Text(
+                                        text = "Compuestos / Líquidos aplicados en limpieza:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = FieldOnSurface
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf("Detergente", "Cloro", "Desinfectante / Virkon", "Amonio Cuaternario", "Yodo", "Cal Viva", "Jabón Líquido").forEach { comp ->
+                                            val sel = comp in compuestosSeleccionados
+                                            FilterChip(
+                                                selected = sel,
+                                                onClick = {
+                                                    compuestosSeleccionados = if (sel) compuestosSeleccionados - comp else compuestosSeleccionados + comp
+                                                },
+                                                label = { Text(comp, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                                            )
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = compuestosLimpiezaTxt,
+                                        onValueChange = { compuestosLimpiezaTxt = it },
+                                        label = { Text("Otros compuestos / dosis aplicada (ej. Cloro 200 ml)") },
+                                        placeholder = { Text("Detergente 250 ml, Desinfectante 150 ml...") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+
                             if (puedeVerCostos) {
                                 val montoNum = montoCordobasLabor.toDecimalOrNull() ?: 0.0
                                 OutlinedTextField(
@@ -628,9 +851,19 @@ fun FieldOperationsScreen(
                                     } else {
                                         baseNombre
                                     }
+                                    val durMinFinal = duracionMinutosTxt.toIntOrNull()
+                                        ?: if (cronometroSegundos > 0) ((cronometroSegundos + 59) / 60).coerceAtLeast(1) else 0
+                                    val despKgFinal = if (huboDesperdicioAlimento) (cantidadDesperdicioTxt.toDecimalOrNull() ?: 0.0) else 0.0
+                                    val compuestosList = (compuestosSeleccionados.toList() +
+                                        compuestosLimpiezaTxt.split(",").map { it.trim() }.filter { it.isNotBlank() }).distinct()
+                                    val compuestosFinal = compuestosList.joinToString(", ")
+
                                     val notasFinales = listOfNotNull(
                                         turnoSelectedItem?.let { "Turno: ${it.title}" },
                                         insumoSelectedItem?.let { "Insumo: ${it.title} (${it.id})" },
+                                        if (durMinFinal > 0) "Tiempo limpieza: $durMinFinal min" else null,
+                                        if (huboDesperdicioAlimento || despKgFinal > 0.0) "Comida desperdiciada: ${String.format(Locale.US, "%.2f", despKgFinal)} Kg" else null,
+                                        if (compuestosFinal.isNotBlank()) "Compuestos: $compuestosFinal" else null,
                                         notasLabor.trim().takeIf { it.isNotBlank() }
                                     ).joinToString(" • ")
 
@@ -645,13 +878,25 @@ fun FieldOperationsScreen(
                                         horasOJornal = jornalSeleccionado,
                                         fechaDisplay = sdfDisplay.format(Date()),
                                         observaciones = notasFinales,
-                                        sincronizado = false
+                                        sincronizado = false,
+                                        duracionMinutos = durMinFinal,
+                                        huboDesperdicioAlimento = huboDesperdicioAlimento || despKgFinal > 0.0,
+                                        cantidadDesperdicioKg = despKgFinal,
+                                        compuestosLimpieza = compuestosFinal
                                     )
                                     onSaveRecord(entity)
                                     detalleLabor = ""
                                     montoCordobasLabor = ""
                                     notasLabor = ""
                                     selectedInsumoSku = ""
+                                    duracionMinutosTxt = ""
+                                    cronometroCorriendo = false
+                                    cronometroSegundos = 0
+                                    huboDesperdicioAlimento = false
+                                    cantidadDesperdicioTxt = ""
+                                    compuestosSeleccionados = emptySet()
+                                    compuestosLimpiezaTxt = ""
+                                    incluirDetalleLimpiezaManual = false
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -1218,6 +1463,54 @@ fun FieldOperationsScreen(
                                             )
                                         }
                                     }
+                                    if (reg.duracionMinutos > 0 || reg.huboDesperdicioAlimento || reg.cantidadDesperdicioKg > 0.0 || reg.compuestosLimpieza.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState())
+                                                .padding(top = 3.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            if (reg.duracionMinutos > 0) {
+                                                Text(
+                                                    text = "${reg.duracionMinutos} min",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF0369A1),
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(Color(0xFFE0F2FE))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                            if (reg.huboDesperdicioAlimento || reg.cantidadDesperdicioKg > 0.0) {
+                                                Text(
+                                                    text = "Desperdicio: ${String.format(Locale.US, "%.1f", reg.cantidadDesperdicioKg)} Kg",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFB45309),
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(Color(0xFFFEF3C7))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                            if (reg.compuestosLimpieza.isNotBlank()) {
+                                                Text(
+                                                    text = reg.compuestosLimpieza,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color(0xFF0F766E),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(Color(0xFFCCFBF1))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -1594,6 +1887,10 @@ fun FieldOperationsScreen(
         var editComprobante by remember(target.id) { mutableStateOf(target.numeroComprobante) }
         var editObs by remember(target.id) { mutableStateOf(target.observaciones) }
         var editNat by remember(target.id) { mutableStateOf(target.naturalezaGasto) }
+        var editDurMin by remember(target.id) { mutableStateOf(if (target.duracionMinutos > 0) target.duracionMinutos.toString() else "") }
+        var editDesp by remember(target.id) { mutableStateOf(target.huboDesperdicioAlimento || target.cantidadDesperdicioKg > 0.0) }
+        var editDespKg by remember(target.id) { mutableStateOf(if (target.cantidadDesperdicioKg > 0.0) String.format(Locale.US, "%.2f", target.cantidadDesperdicioKg) else "") }
+        var editCompuestos by remember(target.id) { mutableStateOf(target.compuestosLimpieza) }
 
         AlertDialog(
             onDismissRequest = { editingRecord = null },
@@ -1663,6 +1960,45 @@ fun FieldOperationsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = editDurMin,
+                            onValueChange = { editDurMin = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("Tiempo limpieza (min)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = editDespKg,
+                            onValueChange = {
+                                editDespKg = it
+                                if ((it.toDecimalOrNull() ?: 0.0) > 0.0) editDesp = true
+                            },
+                            label = { Text("Desperdicio (Kg)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("¿Hubo comida desperdiciada?", style = MaterialTheme.typography.labelSmall)
+                        Switch(checked = editDesp, onCheckedChange = {
+                            editDesp = it
+                            if (!it) editDespKg = ""
+                        })
+                    }
+                    OutlinedTextField(
+                        value = editCompuestos,
+                        onValueChange = { editCompuestos = it },
+                        label = { Text("Compuestos / líquidos aplicados") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     OutlinedTextField(
                         value = editObs,
                         onValueChange = { editObs = it },
@@ -1678,6 +2014,8 @@ fun FieldOperationsScreen(
                     onClick = {
                         val mNio = editMontoNio.toDecimalOrNull() ?: 0.0
                         val mUsd = if (mNio > 0.0) mNio / tipoCambio else 0.0
+                        val durMinEd = editDurMin.toIntOrNull() ?: 0
+                        val despKgEd = if (editDesp) (editDespKg.toDecimalOrNull() ?: 0.0) else 0.0
                         onEditRecord(
                             target.copy(
                                 concepto = editConcepto.trim(),
@@ -1690,6 +2028,10 @@ fun FieldOperationsScreen(
                                 naturalezaGasto = editNat,
                                 numeroComprobante = editComprobante.trim(),
                                 observaciones = editObs.trim(),
+                                duracionMinutos = durMinEd,
+                                huboDesperdicioAlimento = editDesp || despKgEd > 0.0,
+                                cantidadDesperdicioKg = despKgEd,
+                                compuestosLimpieza = editCompuestos.trim(),
                                 sincronizado = false
                             )
                         )

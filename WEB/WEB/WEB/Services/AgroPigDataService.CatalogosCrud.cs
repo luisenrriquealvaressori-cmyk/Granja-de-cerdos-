@@ -940,6 +940,37 @@ public partial class AgroPigDataService
             "No se puede eliminar este centro de costo porque tiene presupuestos o transacciones financieras vinculadas.", false);
 
     // ---- 8. CRUD lineas_geneticas ----
+    public async Task<List<LineaGeneticaCrudItem>> GetLineasGeneticasCrudAsync()
+    {
+        await EnsureBaseEntitiesAsync();
+        var list = new List<LineaGeneticaCrudItem>();
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT id, nombre, casa_genetica,
+                   COALESCE(potencial_gmd_g_dia, 950),
+                   COALESCE(fcr_teorico_objetivo, 2.40),
+                   COALESCE(prolificidad_objetivo_nac_vivos, 14.0),
+                   COALESCE(descripcion, '')
+            FROM lineas_geneticas
+            ORDER BY nombre;", conn);
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            list.Add(new LineaGeneticaCrudItem
+            {
+                Id = r.GetGuid(0),
+                Nombre = r.GetString(1),
+                CasaGenetica = r.GetString(2),
+                PotencialGmdGDia = r.GetInt32(3),
+                FcrTeoricoObjetivo = r.GetDecimal(4),
+                ProlificidadObjetivoNacVivos = r.GetDecimal(5),
+                Descripcion = r.GetString(6)
+            });
+        }
+        return list;
+    }
+
     public async Task<(bool Ok, string Message)> GuardarLineaGeneticaAsync(LineaGeneticaInput input)
     {
         var nombre = (input.Nombre ?? "").Trim();
@@ -955,6 +986,14 @@ public partial class AgroPigDataService
         {
             if (input.Id.HasValue && input.Id.Value != Guid.Empty)
             {
+                string? nombreAnterior = null;
+                await using (var cmdPrev = new NpgsqlCommand("SELECT nombre FROM lineas_geneticas WHERE id = @id LIMIT 1;", conn))
+                {
+                    cmdPrev.Parameters.AddWithValue("id", input.Id.Value);
+                    var prevObj = await cmdPrev.ExecuteScalarAsync();
+                    if (prevObj is string s) nombreAnterior = s;
+                }
+
                 string sqlUp = @"
                     UPDATE lineas_geneticas
                     SET nombre = @nom,
@@ -974,6 +1013,19 @@ public partial class AgroPigDataService
                 cmd.Parameters.AddWithValue("desc", DbOrNull(input.Descripcion));
                 var ok = await cmd.ExecuteNonQueryAsync() > 0;
                 if (!ok) return (false, "Línea genética no encontrada.");
+
+                if (!string.IsNullOrWhiteSpace(nombreAnterior)
+                    && !string.Equals(nombreAnterior.Trim(), nombre, StringComparison.OrdinalIgnoreCase))
+                {
+                    await using var cmdProp = new NpgsqlCommand(@"
+                        UPDATE cerdos_individuales
+                        SET linea_genetica = @nuevo
+                        WHERE lower(COALESCE(linea_genetica, '')) = lower(@anterior);", conn);
+                    cmdProp.Parameters.AddWithValue("nuevo", nombre);
+                    cmdProp.Parameters.AddWithValue("anterior", nombreAnterior.Trim());
+                    await cmdProp.ExecuteNonQueryAsync();
+                }
+
                 InvalidarCachesOperativos();
                 return (true, $"Línea genética '{nombre}' actualizada.");
             }
@@ -1420,7 +1472,7 @@ public partial class AgroPigDataService
                    COALESCE(g.estado_sanitizacion, 'Aprobada Post-Vacío Sanitario'),
                    g.activo,
                    COALESCE((SELECT COUNT(*) FROM lotes_produccion l WHERE l.galpon_id = g.id AND l.estado = 'activo'), 0),
-                   COALESCE((SELECT COUNT(*) FROM cerdos_individuales c WHERE c.galpon_id = g.id AND c.activo = TRUE), 0)
+                   COALESCE((SELECT COUNT(*) FROM cerdos_individuales c LEFT JOIN jaulas_corrales j ON j.id = c.jaula_corral_id WHERE COALESCE(c.galpon_id, j.galpon_id) = g.id AND c.activo = TRUE), 0)
             FROM galpones_naves g
             ORDER BY g.activo DESC, g.codigo;", conn))
         await using (var rG = await cmdG.ExecuteReaderAsync())
@@ -1583,6 +1635,215 @@ public partial class AgroPigDataService
         }
         if (vm.EtapasOpciones.Count == 0)
             vm.EtapasOpciones.AddRange(new[] { "Maternidad", "Precebo", "Crecimiento", "Engorde", "Gestación", "Reemplazo" });
+
+        // 6. Cerdos activos alojados y cálculo zootécnico por jaula (peso, densidad, alimento recomendado vs real)
+        var jaulasById = vm.TodasJaulas.ToDictionary(j => j.Id);
+        var protocolosDb = await GetProtocolosSanitariosCacheadosAsync();
+        var loteCabezasPorJaula = new Dictionary<Guid, Dictionary<Guid, int>>();
+        var totalActivosPorLote = new Dictionary<Guid, int>();
+
+        try
+        {
+            await using var cmdCerdos = new NpgsqlCommand(@"
+                SELECT c.id, c.crotal, COALESCE(c.sexo, 'M'), c.fecha_nacimiento,
+                       COALESCE(c.peso_actual_kg, 0), COALESCE(c.etapa_actual, ''),
+                       COALESCE(c.linea_genetica, ''), c.jaula_corral_id,
+                       c.lote_id, COALESCE(l.codigo_lote, ''),
+                       COALESCE(c.origen_ingreso, 'nacimiento_granja')
+                FROM cerdos_individuales c
+                LEFT JOIN lotes_produccion l ON l.id = c.lote_id
+                WHERE c.activo = TRUE AND c.jaula_corral_id IS NOT NULL
+                ORDER BY c.crotal;", conn);
+            await using var rC = await cmdCerdos.ExecuteReaderAsync();
+            while (await rC.ReadAsync())
+            {
+                var cerdoId = rC.GetGuid(0);
+                var crotal = rC.GetString(1);
+                var sexo = rC.GetString(2);
+                var fechaNac = rC.GetDateTime(3);
+                var pesoKg = rC.GetDecimal(4);
+                var etapaAct = rC.GetString(5);
+                var linea = rC.GetString(6);
+                var jaulaId = rC.GetGuid(7);
+                Guid? loteId = rC.IsDBNull(8) ? null : rC.GetGuid(8);
+                var loteCod = rC.GetString(9);
+                var origen = rC.GetString(10);
+
+                if (loteId.HasValue)
+                    totalActivosPorLote[loteId.Value] = totalActivosPorLote.GetValueOrDefault(loteId.Value) + 1;
+
+                if (!jaulasById.TryGetValue(jaulaId, out var jaula))
+                    continue;
+
+                var plan = CalcularPlanZootecnico(fechaNac, pesoKg, protocolosDb);
+                var etapaEfectiva = string.IsNullOrWhiteSpace(etapaAct) ? plan.EtapaClasificada : etapaAct;
+
+                jaula.Cerdos.Add(new CerdoEnJaulaStatsItem
+                {
+                    Id = cerdoId,
+                    Crotal = crotal,
+                    Sexo = sexo,
+                    EdadDias = plan.DiasVida,
+                    PesoActualKg = pesoKg,
+                    EtapaActual = etapaEfectiva,
+                    LineaGenetica = linea,
+                    LoteId = loteId,
+                    LoteCodigo = loteCod,
+                    OrigenIngreso = origen,
+                    AlimentoFormula = plan.AlimentoTipo,
+                    ConsumoDiarioRecKg = plan.ConsumoDiarioKg,
+                    TomasAlDia = plan.TomasAlDia,
+                    CantidadPorTomaKg = plan.CantidadPorTomaKg,
+                    HorariosSugeridos = plan.HorariosSugeridos
+                });
+
+                if (loteId.HasValue)
+                {
+                    if (!loteCabezasPorJaula.TryGetValue(jaulaId, out var dictLotes))
+                    {
+                        dictLotes = new Dictionary<Guid, int>();
+                        loteCabezasPorJaula[jaulaId] = dictLotes;
+                    }
+                    dictLotes[loteId.Value] = dictLotes.GetValueOrDefault(loteId.Value) + 1;
+                }
+            }
+        }
+        catch { /* Resiliente */ }
+
+        // 7. Lotes activos, consumo real de alimento (últimos 7 días y hoy) e insumos para registro rápido
+        try
+        {
+            await using var cmdL = new NpgsqlCommand(@"
+                SELECT id, codigo_lote, etapa_zootecnica, cantidad_actual_cabezas
+                FROM lotes_produccion
+                WHERE estado = 'activo'
+                ORDER BY fecha_inicio DESC;", conn);
+            await using var rL = await cmdL.ExecuteReaderAsync();
+            while (await rL.ReadAsync())
+            {
+                var lid = rL.GetGuid(0);
+                var cab = rL.GetInt32(3);
+                vm.LotesActivos.Add(new CompraLoteOptionItem(lid, rL.GetString(1), rL.GetString(2), cab));
+                totalActivosPorLote[lid] = Math.Max(totalActivosPorLote.GetValueOrDefault(lid), cab);
+            }
+        }
+        catch { /* Resiliente */ }
+
+        var consumoPorLote = new Dictionary<Guid, (decimal HoyKg, decimal Ult7dKg, DateTime? UltimoReg)>();
+        try
+        {
+            await using var cmdK = new NpgsqlCommand(@"
+                SELECT k.lote_id,
+                       COALESCE(SUM(CASE WHEN k.fecha_hora::date = CURRENT_DATE THEN ABS(k.cantidad) ELSE 0 END), 0) AS hoy_kg,
+                       COALESCE(SUM(ABS(k.cantidad)), 0) AS ult7d_kg,
+                       MAX(k.fecha_hora) AS ultimo_reg
+                FROM movimientos_kardex k
+                JOIN insumos_catalogo i ON i.id = k.insumo_id
+                JOIN categorias_insumos ci ON ci.id = i.categoria_id
+                WHERE k.lote_id IS NOT NULL
+                  AND k.tipo_movimiento LIKE 'salida%'
+                  AND ci.codigo IN ('ALIM', 'MP', 'PRE')
+                  AND k.fecha_hora >= CURRENT_DATE - INTERVAL '6 days'
+                GROUP BY k.lote_id;", conn);
+            await using var rK = await cmdK.ExecuteReaderAsync();
+            while (await rK.ReadAsync())
+            {
+                consumoPorLote[rK.GetGuid(0)] = (
+                    rK.GetDecimal(1),
+                    rK.GetDecimal(2),
+                    rK.IsDBNull(3) ? null : rK.GetDateTime(3)
+                );
+            }
+        }
+        catch { /* Resiliente */ }
+
+        foreach (var j in vm.TodasJaulas)
+        {
+            if (j.Cerdos.Count > 0)
+            {
+                j.OcupacionReal = j.Cerdos.Count;
+                j.PesoTotalKg = Math.Round(j.Cerdos.Sum(c => c.PesoActualKg), 1);
+                j.PesoPromedioKg = Math.Round(j.Cerdos.Average(c => c.PesoActualKg), 1);
+                j.EdadPromedioDias = (int)Math.Round(j.Cerdos.Average(c => (double)c.EdadDias));
+                j.AlimentoDiarioRecKg = Math.Round(j.Cerdos.Sum(c => c.ConsumoDiarioRecKg), 2);
+                j.AlimentoSemanalRecKg = Math.Round(j.AlimentoDiarioRecKg * 7m, 1);
+                j.AlimentoMensualRecKg = Math.Round(j.AlimentoDiarioRecKg * 30m, 1);
+
+                var cerdoDom = j.Cerdos
+                    .GroupBy(c => c.AlimentoFormula)
+                    .OrderByDescending(g => g.Count())
+                    .First()
+                    .First();
+                j.FormulaAlimentoRec = cerdoDom.AlimentoFormula;
+                j.TomasAlDiaRec = Math.Max(1, (int)Math.Round(j.Cerdos.Average(c => (double)c.TomasAlDia)));
+                j.CantidadPorTomaRecKg = Math.Round(j.AlimentoDiarioRecKg / j.TomasAlDiaRec, 2);
+                j.HorariosSugeridosRec = cerdoDom.HorariosSugeridos;
+                j.LotesPresentes = j.Cerdos
+                    .Select(c => c.LoteCodigo)
+                    .Where(s => !string.IsNullOrWhiteSpace(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+
+            if (loteCabezasPorJaula.TryGetValue(j.Id, out var lotesEnJaula) && lotesEnJaula.Count > 0)
+            {
+                j.LotePrincipalId = lotesEnJaula.OrderByDescending(kv => kv.Value).First().Key;
+                decimal sumHoy = 0m, sum7d = 0m;
+                DateTime? maxFecha = null;
+                foreach (var kv in lotesEnJaula)
+                {
+                    if (!consumoPorLote.TryGetValue(kv.Key, out var cons)) continue;
+                    var denom = Math.Max(1, totalActivosPorLote.GetValueOrDefault(kv.Key, kv.Value));
+                    var frac = Math.Min(1m, (decimal)kv.Value / denom);
+                    sumHoy += cons.HoyKg * frac;
+                    sum7d += cons.Ult7dKg * frac;
+                    if (cons.UltimoReg.HasValue && (!maxFecha.HasValue || cons.UltimoReg.Value > maxFecha.Value))
+                        maxFecha = cons.UltimoReg.Value;
+                }
+                j.AlimentoConsumidoHoyKg = Math.Round(sumHoy, 2);
+                j.AlimentoConsumido7DiasKg = Math.Round(sum7d, 1);
+                j.UltimoRegistroAlimento = maxFecha;
+            }
+        }
+
+        try
+        {
+            await using var cmdAlim = new NpgsqlCommand(@"
+                SELECT i.id, i.codigo_sku, i.nombre, c.codigo, c.nombre, i.unidad_medida, i.stock_actual,
+                       i.costo_unitario_promedio_usd, i.silo_deposito_id
+                FROM insumos_catalogo i
+                JOIN categorias_insumos c ON c.id = i.categoria_id
+                WHERE i.activo = TRUE AND c.codigo IN ('ALIM', 'MP', 'PRE')
+                ORDER BY i.nombre;", conn);
+            await using var rAlim = await cmdAlim.ExecuteReaderAsync();
+            while (await rAlim.ReadAsync())
+            {
+                vm.AlimentosDisponibles.Add(new CompraInsumoOptionItem(
+                    rAlim.GetGuid(0), rAlim.GetString(1), rAlim.GetString(2),
+                    rAlim.GetString(3), rAlim.GetString(4), rAlim.GetString(5),
+                    rAlim.GetDecimal(6), esAdmin ? rAlim.GetDecimal(7) : 0m,
+                    rAlim.IsDBNull(8) ? null : rAlim.GetGuid(8)));
+            }
+        }
+        catch { /* Resiliente */ }
+
+        try
+        {
+            await using var cmdLg = new NpgsqlCommand("SELECT nombre FROM lineas_geneticas ORDER BY nombre;", conn);
+            await using var rLg = await cmdLg.ExecuteReaderAsync();
+            while (await rLg.ReadAsync())
+                vm.LineasGeneticas.Add(rLg.GetString(0));
+        }
+        catch { /* Resiliente */ }
+
+        try
+        {
+            await using var cmdProv = new NpgsqlCommand("SELECT nombre_comercial FROM proveedores WHERE activo = TRUE ORDER BY nombre_comercial;", conn);
+            await using var rProv = await cmdProv.ExecuteReaderAsync();
+            while (await rProv.ReadAsync())
+                vm.ProveedoresNombres.Add(rProv.GetString(0));
+        }
+        catch { /* Resiliente */ }
 
         return vm;
     }
@@ -2515,10 +2776,71 @@ public partial class AgroPigDataService
         InvalidarCachesOperativos();
     }
 
+    private static List<DistribucionJaulaIngresoItem> ParseDistribucionJaulas(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new();
+        try
+        {
+            var opts = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var items = System.Text.Json.JsonSerializer.Deserialize<List<DistribucionJaulaIngresoItem>>(json, opts);
+            if (items == null) return new();
+            return items
+                .Where(x => x.JaulaCorralId != Guid.Empty && (x.CantidadHembras > 0 || x.CantidadMachos > 0))
+                .GroupBy(x => x.JaulaCorralId)
+                .Select(g => new DistribucionJaulaIngresoItem
+                {
+                    JaulaCorralId = g.Key,
+                    CantidadHembras = Math.Max(0, g.Sum(i => i.CantidadHembras)),
+                    CantidadMachos = Math.Max(0, g.Sum(i => i.CantidadMachos))
+                })
+                .ToList();
+        }
+        catch
+        {
+            return new();
+        }
+    }
+
+    public static List<DistribucionEtapaEdadItem> ParseDistribucionEtapas(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new();
+        try
+        {
+            var opts = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var items = System.Text.Json.JsonSerializer.Deserialize<List<DistribucionEtapaEdadItem>>(json, opts);
+            if (items == null) return new();
+            return items
+                .Where(x => x.CantidadHembras > 0 || x.CantidadMachos > 0)
+                .Select(x => new DistribucionEtapaEdadItem
+                {
+                    Etapa = (x.Etapa ?? "").Trim(),
+                    EdadDias = Math.Clamp(x.EdadDias, 0, 1500),
+                    PesoPromedioKg = x.PesoPromedioKg > 0 ? x.PesoPromedioKg : 0m,
+                    JaulaCorralId = x.JaulaCorralId.HasValue && x.JaulaCorralId.Value != Guid.Empty ? x.JaulaCorralId : null,
+                    CantidadHembras = Math.Max(0, x.CantidadHembras),
+                    CantidadMachos = Math.Max(0, x.CantidadMachos)
+                })
+                .ToList();
+        }
+        catch
+        {
+            return new();
+        }
+    }
+
     public async Task<(bool Ok, string Message, int Creados, string RangoCrotales)> RegistrarVariosCerdosEnJaulaAsync(RegistroLoteCerdosJaulaInput input)
     {
-        if (input.Cantidad < 1 || input.Cantidad > 200)
-            return (false, "La cantidad debe estar entre 1 y 200 cerdos por operación.", 0, "");
+        var distribucion = ParseDistribucionJaulas(input.DistribucionJaulasJson);
+        var distEtapas = ParseDistribucionEtapas(input.DistribucionEtapasJson);
+        int sumHM = Math.Max(0, input.CantidadHembras ?? 0) + Math.Max(0, input.CantidadMachos ?? 0);
+        int cantCheck = distEtapas.Count > 0
+            ? distEtapas.Sum(d => d.CantidadHembras + d.CantidadMachos)
+            : (distribucion.Count > 0
+                ? distribucion.Sum(d => d.CantidadHembras + d.CantidadMachos)
+                : (sumHM > 0 ? sumHM : input.Cantidad));
+
+        if (cantCheck < 1 || cantCheck > 500)
+            return (false, "La cantidad total debe estar entre 1 y 500 cerdos por operación.", 0, "");
         if (input.PesoPromedioKg <= 0)
             return (false, "El peso promedio debe ser mayor a cero.", 0, "");
         if (input.FechaNacimiento > DateTime.Today)
@@ -2528,32 +2850,162 @@ public partial class AgroPigDataService
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
-        // 1. Resolver jaula y galpón
-        Guid? jaulaId = input.JaulaCorralId;
-        Guid? galponId = null;
-        Guid granjaId = DefaultGranjaId;
-        string jaulaCodigo = "";
+        var protocolosDb = await GetProtocolosSanitariosCacheadosAsync();
+        var tipoMachoClean = string.Equals(input.TipoMacho, "Castrado", StringComparison.OrdinalIgnoreCase)
+            ? "Castrado"
+            : "Macho";
 
-        string sqlJ = jaulaId.HasValue && jaulaId != Guid.Empty
-            ? "SELECT id, galpon_id, granja_id, codigo FROM jaulas_corrales WHERE id = @jid LIMIT 1;"
-            : "SELECT id, galpon_id, granja_id, codigo FROM jaulas_corrales WHERE upper(codigo) = upper(@jcod) OR upper(nombre) = upper(@jcod) LIMIT 1;";
-        await using (var cmdJ = new NpgsqlCommand(sqlJ, conn))
+        var asignaciones = new List<(Guid JaulaId, Guid? GalponId, Guid GranjaId, string Codigo, List<string> Sexos, int H, int M, DateTime FechaNac, decimal PesoKg, string EtapaTag, int EdadDias)>();
+
+        if (distEtapas.Count > 0)
         {
-            if (jaulaId.HasValue && jaulaId != Guid.Empty)
-                cmdJ.Parameters.AddWithValue("jid", jaulaId.Value);
+            Guid? fallbackJaulaId = input.JaulaCorralId.HasValue && input.JaulaCorralId != Guid.Empty
+                ? input.JaulaCorralId
+                : (distribucion.FirstOrDefault()?.JaulaCorralId);
+
+            if (!fallbackJaulaId.HasValue && !string.IsNullOrWhiteSpace(input.JaulaCodigo))
+            {
+                await using var cmdFj = new NpgsqlCommand(
+                    "SELECT id FROM jaulas_corrales WHERE upper(codigo) = upper(@jc) OR upper(nombre) = upper(@jc) LIMIT 1;", conn);
+                cmdFj.Parameters.AddWithValue("jc", input.JaulaCodigo.Trim());
+                var rFj = await cmdFj.ExecuteScalarAsync();
+                if (rFj is Guid gj) fallbackJaulaId = gj;
+            }
+
+            var jIdsNeeded = distEtapas
+                .Select(d => d.JaulaCorralId ?? fallbackJaulaId ?? Guid.Empty)
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToArray();
+
+            if (jIdsNeeded.Length == 0)
+                return (false, "Selecciona una jaula o corral destino para las etapas.", 0, "");
+
+            var infoJaulas = new Dictionary<Guid, (Guid? GalponId, Guid GranjaId, string Codigo)>();
+            await using (var cmdJ = new NpgsqlCommand(
+                "SELECT id, galpon_id, granja_id, codigo FROM jaulas_corrales WHERE id = ANY(@jids);", conn))
+            {
+                cmdJ.Parameters.AddWithValue("jids", jIdsNeeded);
+                await using var rJ = await cmdJ.ExecuteReaderAsync();
+                while (await rJ.ReadAsync())
+                {
+                    infoJaulas[rJ.GetGuid(0)] = (
+                        rJ.IsDBNull(1) ? null : rJ.GetGuid(1),
+                        rJ.GetGuid(2),
+                        rJ.GetString(3)
+                    );
+                }
+            }
+
+            foreach (var et in distEtapas)
+            {
+                var jTarget = et.JaulaCorralId ?? fallbackJaulaId ?? Guid.Empty;
+                if (!infoJaulas.TryGetValue(jTarget, out var jInfo))
+                    return (false, "Una de las jaulas asignadas por etapa no existe.", 0, "");
+
+                var fNacEt = DateTime.Today.AddDays(-et.EdadDias);
+                var pesoEt = et.PesoPromedioKg > 0 ? et.PesoPromedioKg : input.PesoPromedioKg;
+                var calcEt = CalcularPlanZootecnico(fNacEt, pesoEt, protocolosDb);
+                var sexosEt = new List<string>(et.CantidadHembras + et.CantidadMachos);
+                for (int h = 0; h < et.CantidadHembras; h++) sexosEt.Add("Hembra");
+                for (int m = 0; m < et.CantidadMachos; m++) sexosEt.Add(tipoMachoClean);
+                var etapaTxt = string.IsNullOrWhiteSpace(et.Etapa) ? calcEt.EtapaClasificada : et.Etapa;
+                asignaciones.Add((jTarget, jInfo.GalponId, jInfo.GranjaId, jInfo.Codigo, sexosEt, et.CantidadHembras, et.CantidadMachos, fNacEt, pesoEt, etapaTxt, et.EdadDias));
+            }
+        }
+        else if (distribucion.Count > 0)
+        {
+            var calcBase = CalcularPlanZootecnico(input.FechaNacimiento, input.PesoPromedioKg, protocolosDb);
+            int edadBase = Math.Max(0, (DateTime.Today - input.FechaNacimiento.Date).Days);
+            var jIds = distribucion.Select(d => d.JaulaCorralId).Distinct().ToArray();
+            var infoJaulas = new Dictionary<Guid, (Guid? GalponId, Guid GranjaId, string Codigo)>();
+            await using (var cmdJ = new NpgsqlCommand(
+                "SELECT id, galpon_id, granja_id, codigo FROM jaulas_corrales WHERE id = ANY(@jids);", conn))
+            {
+                cmdJ.Parameters.AddWithValue("jids", jIds);
+                await using var rJ = await cmdJ.ExecuteReaderAsync();
+                while (await rJ.ReadAsync())
+                {
+                    infoJaulas[rJ.GetGuid(0)] = (
+                        rJ.IsDBNull(1) ? null : rJ.GetGuid(1),
+                        rJ.GetGuid(2),
+                        rJ.GetString(3)
+                    );
+                }
+            }
+
+            foreach (var d in distribucion)
+            {
+                if (!infoJaulas.TryGetValue(d.JaulaCorralId, out var jInfo))
+                    return (false, "Una de las jaulas seleccionadas no existe.", 0, "");
+                var sexos = new List<string>(d.CantidadHembras + d.CantidadMachos);
+                for (int h = 0; h < d.CantidadHembras; h++) sexos.Add("Hembra");
+                for (int m = 0; m < d.CantidadMachos; m++) sexos.Add(tipoMachoClean);
+                asignaciones.Add((d.JaulaCorralId, jInfo.GalponId, jInfo.GranjaId, jInfo.Codigo, sexos, d.CantidadHembras, d.CantidadMachos, input.FechaNacimiento.Date, input.PesoPromedioKg, calcBase.EtapaClasificada, edadBase));
+            }
+        }
+        else
+        {
+            var calcBase = CalcularPlanZootecnico(input.FechaNacimiento, input.PesoPromedioKg, protocolosDb);
+            int edadBase = Math.Max(0, (DateTime.Today - input.FechaNacimiento.Date).Days);
+            Guid? jaulaId = input.JaulaCorralId;
+            Guid? galponId = null;
+            Guid granjaIdSingle = DefaultGranjaId;
+            string jaulaCodigoSingle = "";
+
+            string sqlJ = jaulaId.HasValue && jaulaId != Guid.Empty
+                ? "SELECT id, galpon_id, granja_id, codigo FROM jaulas_corrales WHERE id = @jid LIMIT 1;"
+                : "SELECT id, galpon_id, granja_id, codigo FROM jaulas_corrales WHERE upper(codigo) = upper(@jcod) OR upper(nombre) = upper(@jcod) LIMIT 1;";
+            await using (var cmdJ = new NpgsqlCommand(sqlJ, conn))
+            {
+                if (jaulaId.HasValue && jaulaId != Guid.Empty)
+                    cmdJ.Parameters.AddWithValue("jid", jaulaId.Value);
+                else
+                    cmdJ.Parameters.AddWithValue("jcod", (input.JaulaCodigo ?? "").Trim());
+                await using var rJ = await cmdJ.ExecuteReaderAsync();
+                if (!await rJ.ReadAsync())
+                    return (false, "No se encontró la jaula o corral destino seleccionado.", 0, "");
+                jaulaId = rJ.GetGuid(0);
+                if (!rJ.IsDBNull(1)) galponId = rJ.GetGuid(1);
+                granjaIdSingle = rJ.GetGuid(2);
+                jaulaCodigoSingle = rJ.GetString(3);
+            }
+
+            var sexos = new List<string>(cantCheck);
+            int hCount = 0, mCount = 0;
+            if (sumHM > 0)
+            {
+                hCount = Math.Max(0, input.CantidadHembras ?? 0);
+                mCount = Math.Max(0, input.CantidadMachos ?? 0);
+                for (int h = 0; h < hCount; h++) sexos.Add("Hembra");
+                for (int m = 0; m < mCount; m++) sexos.Add(tipoMachoClean);
+            }
             else
-                cmdJ.Parameters.AddWithValue("jcod", (input.JaulaCodigo ?? "").Trim());
-            await using var rJ = await cmdJ.ExecuteReaderAsync();
-            if (!await rJ.ReadAsync())
-                return (false, "No se encontró la jaula o corral destino seleccionado.", 0, "");
-            jaulaId = rJ.GetGuid(0);
-            if (!rJ.IsDBNull(1)) galponId = rJ.GetGuid(1);
-            granjaId = rJ.GetGuid(2);
-            jaulaCodigo = rJ.GetString(3);
+            {
+                var sexoMode = (input.Sexo ?? "Mixto").Trim();
+                if (string.Equals(sexoMode, "Mixto", StringComparison.OrdinalIgnoreCase))
+                    return (false, "Al seleccionar Sexo = Mixto debes especificar explícitamente cuántas Hembras y cuántos Machos hay.", 0, "");
+
+                var sexoFinal = string.Equals(sexoMode, "Hembra", StringComparison.OrdinalIgnoreCase)
+                    ? "Hembra"
+                    : tipoMachoClean;
+                for (int i = 0; i < cantCheck; i++)
+                {
+                    sexos.Add(sexoFinal);
+                    if (string.Equals(sexoFinal, "Hembra", StringComparison.OrdinalIgnoreCase)) hCount++;
+                    else mCount++;
+                }
+            }
+            asignaciones.Add((jaulaId.Value, galponId, granjaIdSingle, jaulaCodigoSingle, sexos, hCount, mCount, input.FechaNacimiento.Date, input.PesoPromedioKg, calcBase.EtapaClasificada, edadBase));
         }
 
-        var protocolosDb = await GetProtocolosSanitariosCacheadosAsync();
-        var calc = CalcularPlanZootecnico(input.FechaNacimiento, input.PesoPromedioKg, protocolosDb);
+        int totalCabezas = asignaciones.Sum(a => a.Sexos.Count);
+        int totalHembras = asignaciones.Sum(a => a.H);
+        int totalMachos = asignaciones.Sum(a => a.M);
+        var primerGalponId = asignaciones.Select(a => a.GalponId).FirstOrDefault(g => g.HasValue);
+        var granjaId = asignaciones[0].GranjaId;
+
+        var calc = CalcularPlanZootecnico(asignaciones[0].FechaNac, asignaciones[0].PesoKg, protocolosDb);
         var prefijo = string.IsNullOrWhiteSpace(input.PrefijoCrotal) ? "CR-" : input.PrefijoCrotal.Trim().ToUpperInvariant();
         var esCompra = string.Equals(input.OrigenIngreso, "compra_externa", StringComparison.OrdinalIgnoreCase);
         var origenClean = esCompra ? "compra_externa" : "nacimiento_granja";
@@ -2562,7 +3014,7 @@ public partial class AgroPigDataService
                 ? Math.Round(input.CostoUnitario, 2)
                 : Math.Round(input.CostoUnitario / 36.80m, 2))
             : 0m;
-        decimal costoTotalUsd = Math.Round(costoUnitUsd * input.Cantidad, 2);
+        decimal costoTotalUsd = Math.Round(costoUnitUsd * totalCabezas, 2);
         var provClean = esCompra && !string.IsNullOrWhiteSpace(input.ProveedorCompra) ? input.ProveedorCompra.Trim() : null;
         var factClean = esCompra && !string.IsNullOrWhiteSpace(input.NumeroFacturaCompra) ? input.NumeroFacturaCompra.Trim() : null;
 
@@ -2581,7 +3033,7 @@ public partial class AgroPigDataService
                 if (resL is Guid gL) loteId = gL;
             }
 
-            if (!loteId.HasValue && input.CrearLoteNuevo && galponId.HasValue)
+            if (!loteId.HasValue && input.CrearLoteNuevo && primerGalponId.HasValue)
             {
                 var (etapaLabel, faseSlug) = NormalizeEtapaLote(calc.EtapaClasificada);
                 loteCodigo ??= $"LOT-{DateTime.Today:yyMMdd}-{Random.Shared.Next(100, 999)}";
@@ -2616,17 +3068,17 @@ public partial class AgroPigDataService
                     );", conn, tx);
                 cmdNewL.Parameters.AddWithValue("id", newLoteId);
                 cmdNewL.Parameters.AddWithValue("granja", granjaId);
-                cmdNewL.Parameters.AddWithValue("galpon", galponId.Value);
+                cmdNewL.Parameters.AddWithValue("galpon", primerGalponId.Value);
                 cmdNewL.Parameters.AddWithValue("cod", loteCodigo);
                 cmdNewL.Parameters.AddWithValue("etapa", etapaLabel);
                 cmdNewL.Parameters.AddWithValue("fase", faseSlug);
                 cmdNewL.Parameters.AddWithValue("fIni", input.FechaNacimiento.Date);
                 cmdNewL.Parameters.AddWithValue("fFin", input.FechaNacimiento.Date.AddDays(116));
-                cmdNewL.Parameters.AddWithValue("cant", input.Cantidad);
+                cmdNewL.Parameters.AddWithValue("cant", totalCabezas);
                 cmdNewL.Parameters.AddWithValue("peso", input.PesoPromedioKg);
                 cmdNewL.Parameters.AddWithValue("linea", lineaId.HasValue ? (object)lineaId.Value : DBNull.Value);
                 cmdNewL.Parameters.AddWithValue("proc", esCompra ? $"Compra externa ({provClean ?? "Proveedor"})" : "Nacimiento en granja");
-                cmdNewL.Parameters.AddWithValue("ppto", Math.Round(input.Cantidad * 108.30m, 2));
+                cmdNewL.Parameters.AddWithValue("ppto", Math.Round(totalCabezas * 108.30m, 2));
                 cmdNewL.Parameters.AddWithValue("origen", origenClean);
                 cmdNewL.Parameters.AddWithValue("prov", (object?)provClean ?? DBNull.Value);
                 cmdNewL.Parameters.AddWithValue("costoTotal", costoTotalUsd);
@@ -2645,66 +3097,76 @@ public partial class AgroPigDataService
             }
 
             int seq = Math.Max(1, input.NumeroInicial);
-            var generados = new List<string>(input.Cantidad);
-            var sexoMode = (input.Sexo ?? "Mixto").Trim();
+            var generados = new List<string>(totalCabezas);
             var lineaNom = string.IsNullOrWhiteSpace(input.LineaGenetica) ? "Topigs Norsvin 70" : input.LineaGenetica.Trim();
             var obsClean = string.IsNullOrWhiteSpace(input.Observaciones)
                 ? (esCompra ? $"Ingreso por compra externa ({provClean ?? "Proveedor"})" : "Nacimiento registrado en granja")
                 : input.Observaciones.Trim();
 
-            for (int i = 0; i < input.Cantidad; i++)
+            foreach (var asig in asignaciones)
             {
-                string crotalCand;
-                do
+                foreach (var sexoEf in asig.Sexos)
                 {
-                    crotalCand = $"{prefijo}{seq:000}";
-                    seq++;
-                } while (existentes.Contains(crotalCand));
+                    string crotalCand;
+                    do
+                    {
+                        crotalCand = $"{prefijo}{seq:000}";
+                        seq++;
+                    } while (existentes.Contains(crotalCand));
 
-                existentes.Add(crotalCand);
-                generados.Add(crotalCand);
+                    existentes.Add(crotalCand);
+                    generados.Add(crotalCand);
 
-                string sexoEf = string.Equals(sexoMode, "Mixto", StringComparison.OrdinalIgnoreCase)
-                    ? (i % 2 == 0 ? "Hembra" : "Macho")
-                    : sexoMode;
-
-                await using var cmdIns = new NpgsqlCommand(@"
-                    INSERT INTO cerdos_individuales (
-                        granja_id, crotal, rfid, sexo, fecha_nacimiento, peso_actual_kg, etapa_actual,
-                        jaula_corral_id, galpon_id, lote_id, linea_genetica, estatus_sanitario, observaciones,
-                        origen_ingreso, proveedor_compra, costo_compra_usd, numero_factura_compra,
-                        activo, created_at, updated_at
-                    ) VALUES (
-                        @granja, @crotal, @rfid, @sexo, @fNac, @peso, @etapa,
-                        @jaula, @galpon, @lote, @linea, 'Saludable', @obs,
-                        @origen, @prov, @costoUnit, @fact,
-                        TRUE, NOW(), NOW()
-                    );", conn, tx);
-                cmdIns.Parameters.AddWithValue("granja", granjaId);
-                cmdIns.Parameters.AddWithValue("crotal", crotalCand);
-                cmdIns.Parameters.AddWithValue("rfid", $"RFID-{crotalCand}");
-                cmdIns.Parameters.AddWithValue("sexo", sexoEf);
-                cmdIns.Parameters.AddWithValue("fNac", input.FechaNacimiento.Date);
-                cmdIns.Parameters.AddWithValue("peso", input.PesoPromedioKg);
-                cmdIns.Parameters.AddWithValue("etapa", calc.EtapaClasificada);
-                cmdIns.Parameters.AddWithValue("jaula", jaulaId.Value);
-                cmdIns.Parameters.AddWithValue("galpon", galponId.HasValue ? (object)galponId.Value : DBNull.Value);
-                cmdIns.Parameters.AddWithValue("lote", loteId.HasValue ? (object)loteId.Value : DBNull.Value);
-                cmdIns.Parameters.AddWithValue("linea", lineaNom);
-                cmdIns.Parameters.AddWithValue("obs", obsClean);
-                cmdIns.Parameters.AddWithValue("origen", origenClean);
-                cmdIns.Parameters.AddWithValue("prov", (object?)provClean ?? DBNull.Value);
-                cmdIns.Parameters.AddWithValue("costoUnit", costoUnitUsd);
-                cmdIns.Parameters.AddWithValue("fact", (object?)factClean ?? DBNull.Value);
-                await cmdIns.ExecuteNonQueryAsync();
+                    await using var cmdIns = new NpgsqlCommand(@"
+                        INSERT INTO cerdos_individuales (
+                            granja_id, crotal, rfid, sexo, fecha_nacimiento, peso_actual_kg, etapa_actual,
+                            jaula_corral_id, galpon_id, lote_id, linea_genetica, estatus_sanitario, observaciones,
+                            origen_ingreso, proveedor_compra, costo_compra_usd, numero_factura_compra,
+                            madre_crotal, padre_codigo, madre_raza, padre_raza, numero_camada, peso_nacimiento_kg, fecha_destete,
+                            activo, created_at, updated_at
+                        ) VALUES (
+                            @granja, @crotal, @rfid, @sexo, @fNac, @peso, @etapa,
+                            @jaula, @galpon, @lote, @linea, 'Saludable', @obs,
+                            @origen, @prov, @costoUnit, @fact,
+                            @madreCrotal, @padreCodigo, @madreRaza, @padreRaza, @numCamada, @pesoNac, @fechaDest,
+                            TRUE, NOW(), NOW()
+                        );", conn, tx);
+                    cmdIns.Parameters.AddWithValue("granja", granjaId);
+                    cmdIns.Parameters.AddWithValue("crotal", crotalCand);
+                    cmdIns.Parameters.AddWithValue("rfid", $"RFID-{crotalCand}");
+                    cmdIns.Parameters.AddWithValue("sexo", sexoEf);
+                    cmdIns.Parameters.AddWithValue("fNac", asig.FechaNac);
+                    cmdIns.Parameters.AddWithValue("peso", asig.PesoKg);
+                    cmdIns.Parameters.AddWithValue("etapa", asig.EtapaTag);
+                    cmdIns.Parameters.AddWithValue("jaula", asig.JaulaId);
+                    cmdIns.Parameters.AddWithValue("galpon", asig.GalponId.HasValue ? (object)asig.GalponId.Value : DBNull.Value);
+                    cmdIns.Parameters.AddWithValue("lote", loteId.HasValue ? (object)loteId.Value : DBNull.Value);
+                    cmdIns.Parameters.AddWithValue("linea", lineaNom);
+                    cmdIns.Parameters.AddWithValue("obs", obsClean);
+                    cmdIns.Parameters.AddWithValue("origen", origenClean);
+                    cmdIns.Parameters.AddWithValue("prov", (object?)provClean ?? DBNull.Value);
+                    cmdIns.Parameters.AddWithValue("costoUnit", costoUnitUsd);
+                    cmdIns.Parameters.AddWithValue("fact", (object?)factClean ?? DBNull.Value);
+                    cmdIns.Parameters.AddWithValue("madreCrotal", string.IsNullOrWhiteSpace(input.MadreCrotal) ? (object)DBNull.Value : input.MadreCrotal.Trim().ToUpperInvariant());
+                    cmdIns.Parameters.AddWithValue("padreCodigo", string.IsNullOrWhiteSpace(input.PadreCodigo) ? (object)DBNull.Value : input.PadreCodigo.Trim().ToUpperInvariant());
+                    cmdIns.Parameters.AddWithValue("madreRaza", string.IsNullOrWhiteSpace(input.MadreRaza) ? (object)DBNull.Value : input.MadreRaza.Trim());
+                    cmdIns.Parameters.AddWithValue("padreRaza", string.IsNullOrWhiteSpace(input.PadreRaza) ? (object)DBNull.Value : input.PadreRaza.Trim());
+                    cmdIns.Parameters.AddWithValue("numCamada", string.IsNullOrWhiteSpace(input.NumeroCamada) ? (object)DBNull.Value : input.NumeroCamada.Trim().ToUpperInvariant());
+                    cmdIns.Parameters.Add(new NpgsqlParameter("pesoNac", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = input.PesoNacimientoKg.HasValue && input.PesoNacimientoKg > 0 ? (object)input.PesoNacimientoKg.Value : DBNull.Value });
+                    cmdIns.Parameters.Add(new NpgsqlParameter("fechaDest", NpgsqlTypes.NpgsqlDbType.Date) { Value = input.FechaDestete.HasValue ? (object)input.FechaDestete.Value.Date : DBNull.Value });
+                    await cmdIns.ExecuteNonQueryAsync();
+                }
             }
 
+            var jaulasTxt = distEtapas.Count > 0
+                ? string.Join(", ", asignaciones.Select(a => $"{a.EtapaTag} ({a.EdadDias}d · {a.Codigo}: {a.H}H/{a.M}M)"))
+                : string.Join(", ", asignaciones.Select(a => $"{a.Codigo} ({a.H}H/{a.M}M)"));
             if (esCompra && input.RegistrarGastoFinanzas && costoTotalUsd > 0)
             {
                 await RegistrarGastoCompraAnimalesAsync(
-                    conn, tx, granjaId, loteId, input.Cantidad, costoTotalUsd,
+                    conn, tx, granjaId, loteId, totalCabezas, costoTotalUsd,
                     provClean ?? "Proveedor Externo", factClean,
-                    $"Compra de {input.Cantidad} cerdos ({generados.First()} a {generados.Last()}) en jaula {jaulaCodigo}");
+                    $"Compra de {totalCabezas} cerdos ({generados.First()} a {generados.Last()}) en {jaulasTxt}");
             }
 
             await using (var cmdOcup = new NpgsqlCommand(@"
@@ -2720,13 +3182,13 @@ public partial class AgroPigDataService
             InvalidarCachesOperativos();
             var rango = generados.Count == 1 ? generados[0] : $"{generados.First()} → {generados.Last()}";
             var origenTxt = esCompra ? $" (Compra externa: ${costoTotalUsd:N2} USD)" : " (Nacimiento en granja)";
-            return (true, $"{generados.Count} cerdos registrados en {jaulaCodigo} [{rango}]{origenTxt}.", generados.Count, rango);
+            return (true, $"{generados.Count} cerdo(s) ({totalHembras}H / {totalMachos}M) registrados en {jaulasTxt} [{rango}]{origenTxt}.", generados.Count, rango);
         }
         catch (Exception ex)
         {
             await tx.RollbackAsync();
-            _logger.LogError(ex, "Error en registro masivo de cerdos en jaula {Jaula}", jaulaCodigo);
-            return (false, "No se pudo completar el ingreso masivo de cerdos en la jaula.", 0, "");
+            _logger.LogError(ex, "Error en registro masivo de cerdos en jaulas");
+            return (false, "No se pudo completar el ingreso masivo de cerdos en las jaulas.", 0, "");
         }
     }
 
@@ -2742,7 +3204,12 @@ public partial class AgroPigDataService
         decimal costoUnitario,
         string monedaCosto,
         string? numeroFactura,
-        bool registrarGasto)
+        bool registrarGasto,
+        int? cantidadHembras = null,
+        int? cantidadMachos = null,
+        string tipoMacho = "Macho",
+        string? distribucionJaulasJson = null,
+        string? distribucionEtapasJson = null)
     {
         await EnsureBaseEntitiesAsync();
         await using var conn = CreateConnection();
@@ -2782,17 +3249,30 @@ public partial class AgroPigDataService
             lineaNom = rL.GetString(5);
         }
 
-        // 2. Buscar jaula destino
-        Guid resolvedJaulaId;
+        var distribucion = ParseDistribucionJaulas(distribucionJaulasJson);
+        var distEtapas = ParseDistribucionEtapas(distribucionEtapasJson);
+
+        // 2. Buscar jaula destino (si no viene distribución múltiple o para fallback)
+        Guid resolvedJaulaId = Guid.Empty;
         Guid? resolvedGalponId = null;
-        string resolvedJaulaCod;
-        string sqlJ = jaulaId.HasValue && jaulaId != Guid.Empty
-            ? "SELECT id, galpon_id, codigo FROM jaulas_corrales WHERE id = @jid LIMIT 1;"
-            : "SELECT id, galpon_id, codigo FROM jaulas_corrales WHERE upper(codigo) = upper(@jcod) OR upper(nombre) = upper(@jcod) LIMIT 1;";
-        await using (var cmdJ = new NpgsqlCommand(sqlJ, conn))
+        string resolvedJaulaCod = "";
+
+        if (jaulaId.HasValue && jaulaId != Guid.Empty)
         {
-            if (jaulaId.HasValue && jaulaId != Guid.Empty) cmdJ.Parameters.AddWithValue("jid", jaulaId.Value);
-            else cmdJ.Parameters.AddWithValue("jcod", (jaulaCodigo ?? "").Trim());
+            await using var cmdJ = new NpgsqlCommand("SELECT id, galpon_id, codigo FROM jaulas_corrales WHERE id = @jid LIMIT 1;", conn);
+            cmdJ.Parameters.AddWithValue("jid", jaulaId.Value);
+            await using var rJ = await cmdJ.ExecuteReaderAsync();
+            if (await rJ.ReadAsync())
+            {
+                resolvedJaulaId = rJ.GetGuid(0);
+                if (!rJ.IsDBNull(1)) resolvedGalponId = rJ.GetGuid(1);
+                resolvedJaulaCod = rJ.GetString(2);
+            }
+        }
+        else if (distribucion.Count == 0 && distEtapas.Count == 0)
+        {
+            await using var cmdJ = new NpgsqlCommand("SELECT id, galpon_id, codigo FROM jaulas_corrales WHERE upper(codigo) = upper(@jcod) OR upper(nombre) = upper(@jcod) LIMIT 1;", conn);
+            cmdJ.Parameters.AddWithValue("jcod", (jaulaCodigo ?? "").Trim());
             await using var rJ = await cmdJ.ExecuteReaderAsync();
             if (!await rJ.ReadAsync())
                 return (false, "No se encontró la jaula/corral destino.");
@@ -2802,16 +3282,223 @@ public partial class AgroPigDataService
         }
 
         // 3. Verificar si ya existen cerdos individuales del lote para trasladarlos vs poblarlos
-        long existentes = 0;
+        var existentesCerdos = new List<(Guid Id, string Sexo)>();
         await using (var cmdCount = new NpgsqlCommand(
-            "SELECT COUNT(*) FROM cerdos_individuales WHERE lote_id = @lid AND activo = TRUE;", conn))
+            "SELECT id, COALESCE(sexo, 'Hembra') FROM cerdos_individuales WHERE lote_id = @lid AND activo = TRUE ORDER BY crotal;", conn))
         {
             cmdCount.Parameters.AddWithValue("lid", resolvedLoteId);
-            existentes = Convert.ToInt64(await cmdCount.ExecuteScalarAsync() ?? 0);
+            await using var rEx = await cmdCount.ExecuteReaderAsync();
+            while (await rEx.ReadAsync())
+                existentesCerdos.Add((rEx.GetGuid(0), rEx.GetString(1)));
         }
 
-        if (existentes > 0)
+        if (existentesCerdos.Count > 0)
         {
+            if (distEtapas.Count > 0)
+            {
+                var fallbackId = resolvedJaulaId != Guid.Empty ? resolvedJaulaId : (distribucion.FirstOrDefault()?.JaulaCorralId ?? Guid.Empty);
+                var jIds = distEtapas
+                    .Select(d => d.JaulaCorralId ?? fallbackId)
+                    .Where(id => id != Guid.Empty)
+                    .Distinct()
+                    .ToArray();
+                if (jIds.Length == 0)
+                    return (false, "Selecciona una jaula destino para distribuir las etapas.");
+
+                var jaulaInfo = new Dictionary<Guid, (Guid? GalponId, string Codigo)>();
+                await using (var cmdJ = new NpgsqlCommand("SELECT id, galpon_id, codigo FROM jaulas_corrales WHERE id = ANY(@jids);", conn))
+                {
+                    cmdJ.Parameters.AddWithValue("jids", jIds);
+                    await using var rJ = await cmdJ.ExecuteReaderAsync();
+                    while (await rJ.ReadAsync())
+                        jaulaInfo[rJ.GetGuid(0)] = (rJ.IsDBNull(1) ? null : rJ.GetGuid(1), rJ.GetString(2));
+                }
+
+                var protocolosDb = await GetProtocolosSanitariosCacheadosAsync();
+                var colaH = new Queue<Guid>(existentesCerdos.Where(c => c.Sexo.Equals("Hembra", StringComparison.OrdinalIgnoreCase)).Select(c => c.Id));
+                var colaM = new Queue<Guid>(existentesCerdos.Where(c => !c.Sexo.Equals("Hembra", StringComparison.OrdinalIgnoreCase)).Select(c => c.Id));
+
+                await using var tx = await conn.BeginTransactionAsync();
+                try
+                {
+                    var resumen = new List<string>();
+                    int totalMovidos = 0;
+
+                    foreach (var et in distEtapas)
+                    {
+                        var jTarget = et.JaulaCorralId ?? fallbackId;
+                        if (!jaulaInfo.TryGetValue(jTarget, out var jData))
+                            return (false, "Una de las jaulas por etapa no existe.");
+
+                        var idsBucket = new List<Guid>();
+                        int hMov = 0, mMov = 0;
+                        int reqTotal = et.CantidadHembras + et.CantidadMachos;
+                        for (int h = 0; h < et.CantidadHembras && colaH.Count > 0; h++) { idsBucket.Add(colaH.Dequeue()); hMov++; }
+                        for (int m = 0; m < et.CantidadMachos && colaM.Count > 0; m++) { idsBucket.Add(colaM.Dequeue()); mMov++; }
+                        while (idsBucket.Count < reqTotal && (colaH.Count > 0 || colaM.Count > 0))
+                        {
+                            if (colaH.Count > 0) { idsBucket.Add(colaH.Dequeue()); hMov++; }
+                            else { idsBucket.Add(colaM.Dequeue()); mMov++; }
+                        }
+                        if (idsBucket.Count == 0) continue;
+
+                        if (!resolvedGalponId.HasValue && jData.GalponId.HasValue) resolvedGalponId = jData.GalponId;
+                        var fNacEt = DateTime.Today.AddDays(-et.EdadDias);
+                        var pesoEt = et.PesoPromedioKg > 0 ? et.PesoPromedioKg : pesoProm;
+                        var calcEt = CalcularPlanZootecnico(fNacEt, pesoEt, protocolosDb);
+                        var etapaFinal = string.IsNullOrWhiteSpace(et.Etapa) ? calcEt.EtapaClasificada : et.Etapa;
+
+                        await using var cmdMv = new NpgsqlCommand(@"
+                            UPDATE cerdos_individuales
+                            SET jaula_corral_id = @jid,
+                                galpon_id = COALESCE(@gid, galpon_id),
+                                etapa_actual = @etapa,
+                                fecha_nacimiento = @fNac,
+                                peso_actual_kg = CASE WHEN @peso > 0 THEN @peso ELSE peso_actual_kg END,
+                                updated_at = NOW()
+                            WHERE id = ANY(@ids);", conn, tx);
+                        cmdMv.Parameters.AddWithValue("jid", jTarget);
+                        cmdMv.Parameters.AddWithValue("gid", jData.GalponId.HasValue ? (object)jData.GalponId.Value : DBNull.Value);
+                        cmdMv.Parameters.AddWithValue("etapa", etapaFinal);
+                        cmdMv.Parameters.AddWithValue("fNac", fNacEt);
+                        cmdMv.Parameters.AddWithValue("peso", et.PesoPromedioKg > 0 ? et.PesoPromedioKg : 0m);
+                        cmdMv.Parameters.AddWithValue("ids", idsBucket.ToArray());
+                        await cmdMv.ExecuteNonQueryAsync();
+
+                        totalMovidos += idsBucket.Count;
+                        resumen.Add($"{etapaFinal} {et.EdadDias}d → {jData.Codigo} ({hMov}H/{mMov}M)");
+                    }
+
+                    if (resolvedGalponId.HasValue)
+                    {
+                        await using var cmdUpL = new NpgsqlCommand("UPDATE lotes_produccion SET galpon_id = @gid, updated_at = NOW() WHERE id = @lid;", conn, tx);
+                        cmdUpL.Parameters.AddWithValue("gid", resolvedGalponId.Value);
+                        cmdUpL.Parameters.AddWithValue("lid", resolvedLoteId);
+                        await cmdUpL.ExecuteNonQueryAsync();
+                    }
+
+                    await using (var cmdOcup = new NpgsqlCommand(@"
+                        UPDATE jaulas_corrales j
+                        SET ocupacion_actual = (
+                            SELECT COUNT(*) FROM cerdos_individuales c WHERE c.jaula_corral_id = j.id AND c.activo = TRUE
+                        );", conn, tx))
+                    {
+                        await cmdOcup.ExecuteNonQueryAsync();
+                    }
+
+                    await tx.CommitAsync();
+                    InvalidarCachesOperativos();
+                    return (true, $"Lote {resolvedCodigo}: {totalMovidos} cerdo(s) distribuidos por etapa/edad: {string.Join(", ", resumen)}.");
+                }
+                catch
+                {
+                    await tx.RollbackAsync();
+                    return (false, $"No se pudo distribuir el lote {resolvedCodigo} por etapas.");
+                }
+            }
+
+            if (distribucion.Count > 0)
+            {
+                var jIds = distribucion.Select(d => d.JaulaCorralId).Distinct().ToArray();
+                var jaulaInfo = new Dictionary<Guid, (Guid? GalponId, string Codigo)>();
+                await using (var cmdJ = new NpgsqlCommand(
+                    "SELECT id, galpon_id, codigo FROM jaulas_corrales WHERE id = ANY(@jids);", conn))
+                {
+                    cmdJ.Parameters.AddWithValue("jids", jIds);
+                    await using var rJ = await cmdJ.ExecuteReaderAsync();
+                    while (await rJ.ReadAsync())
+                        jaulaInfo[rJ.GetGuid(0)] = (rJ.IsDBNull(1) ? null : rJ.GetGuid(1), rJ.GetString(2));
+                }
+
+                foreach (var d in distribucion)
+                {
+                    if (!jaulaInfo.ContainsKey(d.JaulaCorralId))
+                        return (false, "Una de las jaulas destino no existe.");
+                }
+
+                var colaH = new Queue<Guid>(existentesCerdos
+                    .Where(c => c.Sexo.Equals("Hembra", StringComparison.OrdinalIgnoreCase))
+                    .Select(c => c.Id));
+                var colaM = new Queue<Guid>(existentesCerdos
+                    .Where(c => !c.Sexo.Equals("Hembra", StringComparison.OrdinalIgnoreCase))
+                    .Select(c => c.Id));
+
+                await using var tx = await conn.BeginTransactionAsync();
+                try
+                {
+                    var resumen = new List<string>();
+                    int totalMovidos = 0;
+
+                    foreach (var d in distribucion)
+                    {
+                        var idsBucket = new List<Guid>();
+                        int hMov = 0, mMov = 0;
+                        int reqTotal = d.CantidadHembras + d.CantidadMachos;
+
+                        for (int h = 0; h < d.CantidadHembras && colaH.Count > 0; h++)
+                        {
+                            idsBucket.Add(colaH.Dequeue());
+                            hMov++;
+                        }
+                        for (int m = 0; m < d.CantidadMachos && colaM.Count > 0; m++)
+                        {
+                            idsBucket.Add(colaM.Dequeue());
+                            mMov++;
+                        }
+                        while (idsBucket.Count < reqTotal && (colaH.Count > 0 || colaM.Count > 0))
+                        {
+                            if (colaH.Count > 0) { idsBucket.Add(colaH.Dequeue()); hMov++; }
+                            else { idsBucket.Add(colaM.Dequeue()); mMov++; }
+                        }
+
+                        if (idsBucket.Count == 0) continue;
+                        var jData = jaulaInfo[d.JaulaCorralId];
+                        if (!resolvedGalponId.HasValue && jData.GalponId.HasValue)
+                            resolvedGalponId = jData.GalponId;
+
+                        await using var cmdMv = new NpgsqlCommand(@"
+                            UPDATE cerdos_individuales
+                            SET jaula_corral_id = @jid,
+                                galpon_id = COALESCE(@gid, galpon_id),
+                                updated_at = NOW()
+                            WHERE id = ANY(@ids);", conn, tx);
+                        cmdMv.Parameters.AddWithValue("jid", d.JaulaCorralId);
+                        cmdMv.Parameters.AddWithValue("gid", jData.GalponId.HasValue ? (object)jData.GalponId.Value : DBNull.Value);
+                        cmdMv.Parameters.AddWithValue("ids", idsBucket.ToArray());
+                        await cmdMv.ExecuteNonQueryAsync();
+                        totalMovidos += idsBucket.Count;
+                        resumen.Add($"{jData.Codigo} ({hMov}H/{mMov}M)");
+                    }
+
+                    if (resolvedGalponId.HasValue)
+                    {
+                        await using var cmdUpLoteG = new NpgsqlCommand(
+                            "UPDATE lotes_produccion SET galpon_id = @gid, updated_at = NOW() WHERE id = @lid;", conn, tx);
+                        cmdUpLoteG.Parameters.AddWithValue("gid", resolvedGalponId.Value);
+                        cmdUpLoteG.Parameters.AddWithValue("lid", resolvedLoteId);
+                        await cmdUpLoteG.ExecuteNonQueryAsync();
+                    }
+
+                    await using (var cmdOcup = new NpgsqlCommand(@"
+                        UPDATE jaulas_corrales j
+                        SET ocupacion_actual = (
+                            SELECT COUNT(*) FROM cerdos_individuales c WHERE c.jaula_corral_id = j.id AND c.activo = TRUE
+                        );", conn, tx))
+                    {
+                        await cmdOcup.ExecuteNonQueryAsync();
+                    }
+
+                    await tx.CommitAsync();
+                    InvalidarCachesOperativos();
+                    return (true, $"Lote {resolvedCodigo}: {totalMovidos} cerdo(s) distribuidos en {string.Join(", ", resumen)}.");
+                }
+                catch
+                {
+                    await tx.RollbackAsync();
+                    return (false, $"No se pudo distribuir el lote {resolvedCodigo} en las jaulas seleccionadas.");
+                }
+            }
+
             await using (var cmdMove = new NpgsqlCommand(@"
                 UPDATE cerdos_individuales
                 SET jaula_corral_id = @jid,
@@ -2844,19 +3531,27 @@ public partial class AgroPigDataService
             }
 
             InvalidarCachesOperativos();
-            return (true, $"Lote {resolvedCodigo} ({existentes} cerdos) trasladado por completo a jaula {resolvedJaulaCod}.");
+            return (true, $"Lote {resolvedCodigo} ({existentesCerdos.Count} cerdos) trasladado por completo a jaula {resolvedJaulaCod}.");
         }
 
-        // Si el lote aún no tenía cerdos individuales, generar sus N cabezas dentro de esa jaula
-        var cantCrear = Math.Clamp(cabezas, 1, 200);
+        // Si el lote aún no tenía cerdos individuales, generar sus N cabezas distribuidas según sexo, etapa y jaulas
+        int sumEtapas = distEtapas.Sum(d => d.CantidadHembras + d.CantidadMachos);
+        int sumDist = distribucion.Sum(d => d.CantidadHembras + d.CantidadMachos);
+        int sumHM = Math.Max(0, cantidadHembras ?? 0) + Math.Max(0, cantidadMachos ?? 0);
+        var cantCrear = sumEtapas > 0 ? sumEtapas : (sumDist > 0 ? sumDist : (sumHM > 0 ? sumHM : Math.Clamp(cabezas, 1, 500)));
         var pref = string.IsNullOrWhiteSpace(prefijoCrotal) ? $"{resolvedCodigo}-" : prefijoCrotal.Trim().ToUpperInvariant();
         var (ok, msg, _, _) = await RegistrarVariosCerdosEnJaulaAsync(new RegistroLoteCerdosJaulaInput
         {
-            JaulaCorralId = resolvedJaulaId,
+            JaulaCorralId = resolvedJaulaId != Guid.Empty ? resolvedJaulaId : (distribucion.FirstOrDefault()?.JaulaCorralId ?? distEtapas.FirstOrDefault()?.JaulaCorralId),
             LoteId = resolvedLoteId,
             LoteCodigo = resolvedCodigo,
             CrearLoteNuevo = false,
             Cantidad = cantCrear,
+            CantidadHembras = cantidadHembras,
+            CantidadMachos = cantidadMachos,
+            TipoMacho = tipoMacho,
+            DistribucionJaulasJson = distribucionJaulasJson,
+            DistribucionEtapasJson = distribucionEtapasJson,
             PrefijoCrotal = pref,
             NumeroInicial = 1,
             Sexo = string.IsNullOrWhiteSpace(sexo) ? "Mixto" : sexo,
@@ -2869,8 +3564,19 @@ public partial class AgroPigDataService
             MonedaCosto = monedaCosto,
             NumeroFacturaCompra = numeroFactura,
             RegistrarGastoFinanzas = registrarGasto,
-            Observaciones = $"Poblado completo de lote {resolvedCodigo} en jaula {resolvedJaulaCod}"
+            Observaciones = distribucion.Count > 0
+                ? $"Poblado distribuido de lote {resolvedCodigo} en {distribucion.Count} jaula(s)"
+                : $"Poblado completo de lote {resolvedCodigo} en jaula {resolvedJaulaCod}"
         });
+
+        if (ok && !resolvedGalponId.HasValue && distribucion.Count > 0)
+        {
+            await using var cmdGFirst = new NpgsqlCommand(
+                "SELECT galpon_id FROM jaulas_corrales WHERE id = @jid LIMIT 1;", conn);
+            cmdGFirst.Parameters.AddWithValue("jid", distribucion[0].JaulaCorralId);
+            var rGf = await cmdGFirst.ExecuteScalarAsync();
+            if (rGf is Guid gf) resolvedGalponId = gf;
+        }
 
         if (ok && resolvedGalponId.HasValue)
         {
@@ -2885,9 +3591,128 @@ public partial class AgroPigDataService
         return (ok, msg);
     }
 
+    public async Task<(List<(string Codigo, string Raza)> Madres, List<(string Codigo, string Nombre, string Raza)> Padres)> GetReproductoresPedigriOpcionesAsync()
+    {
+        await EnsureBaseEntitiesAsync();
+        var madres = new List<(string Codigo, string Raza)>();
+        var padres = new List<(string Codigo, string Nombre, string Raza)>();
+        try
+        {
+            await using var conn = CreateConnection();
+            await conn.OpenAsync();
+
+            await using (var cmdM = new NpgsqlCommand(@"
+                SELECT c.caravana, COALESCE(lg.nombre, 'Híbrida')
+                FROM cerdas_reproductoras c
+                LEFT JOIN lineas_geneticas lg ON lg.id = c.linea_genetica_id
+                WHERE c.activa = TRUE
+                ORDER BY c.caravana;", conn))
+            await using (var rM = await cmdM.ExecuteReaderAsync())
+            {
+                while (await rM.ReadAsync())
+                    madres.Add((rM.GetString(0), rM.GetString(1)));
+            }
+
+            await using (var cmdP = new NpgsqlCommand(@"
+                SELECT v.codigo, v.nombre, COALESCE(lg.nombre, 'Terminal')
+                FROM verracos_semen v
+                LEFT JOIN lineas_geneticas lg ON lg.id = v.linea_genetica_id
+                WHERE v.activo = TRUE
+                ORDER BY v.codigo;", conn))
+            await using (var rP = await cmdP.ExecuteReaderAsync())
+            {
+                while (await rP.ReadAsync())
+                    padres.Add((rP.GetString(0), rP.GetString(1), rP.GetString(2)));
+            }
+        }
+        catch { /* Resiliente */ }
+        return (madres, padres);
+    }
+
     // =========================================================================
     // H. PLANTILLAS Y APLICACIÓN DE GASTOS FIJOS / ESTÁTICOS VS VARIABLES
     // =========================================================================
+    public static List<DateTime> CalcularFechasPagoCalendario(
+        DateTime fechaReferencia,
+        string frecuencia,
+        int diaPago,
+        int? diaSemana = null)
+    {
+        var year = fechaReferencia.Year;
+        var month = fechaReferencia.Month;
+        var daysInMonth = DateTime.DaysInMonth(year, month);
+        var freq = (frecuencia ?? "mensual").Trim().ToLowerInvariant();
+        var fechas = new List<DateTime>();
+
+        if (freq == "semanal")
+        {
+            var targetDow = diaSemana is >= 0 and <= 6
+                ? (DayOfWeek)diaSemana.Value
+                : fechaReferencia.DayOfWeek;
+            for (int d = 1; d <= daysInMonth; d++)
+            {
+                var dt = new DateTime(year, month, d);
+                if (dt.DayOfWeek == targetDow)
+                    fechas.Add(dt);
+            }
+            if (fechas.Count == 0) fechas.Add(fechaReferencia.Date);
+            return fechas;
+        }
+
+        if (freq == "quincenal")
+        {
+            var d = Math.Clamp(diaPago, 1, daysInMonth);
+            int d1, d2;
+            if (d == 15 || d >= 28)
+            {
+                d1 = 15;
+                d2 = daysInMonth;
+            }
+            else if (d <= 14)
+            {
+                d1 = d;
+                d2 = Math.Min(d + 15, daysInMonth);
+            }
+            else
+            {
+                d1 = Math.Max(1, d - 15);
+                d2 = d;
+            }
+            fechas.Add(new DateTime(year, month, d1));
+            if (d2 != d1)
+                fechas.Add(new DateTime(year, month, d2));
+            return fechas.OrderBy(x => x).ToList();
+        }
+
+        // mensual, bimestral, anual -> día real ajustado al mes en curso del calendario
+        var diaReal = Math.Clamp(diaPago > 0 ? diaPago : fechaReferencia.Day, 1, daysInMonth);
+        fechas.Add(new DateTime(year, month, diaReal));
+        return fechas;
+    }
+
+    public static List<decimal> DistribuirMontoEnCuotas(decimal montoTotal, int cantidadCuotas)
+    {
+        var totalRedondeado = Math.Round(montoTotal, 2, MidpointRounding.AwayFromZero);
+        if (cantidadCuotas <= 1) return new List<decimal> { totalRedondeado };
+
+        var baseCuota = Math.Round(totalRedondeado / cantidadCuotas, 2, MidpointRounding.AwayFromZero);
+        var cuotas = new List<decimal>(cantidadCuotas);
+        decimal acumulado = 0m;
+        for (int i = 0; i < cantidadCuotas; i++)
+        {
+            if (i < cantidadCuotas - 1)
+            {
+                cuotas.Add(baseCuota);
+                acumulado += baseCuota;
+            }
+            else
+            {
+                cuotas.Add(Math.Round(totalRedondeado - acumulado, 2, MidpointRounding.AwayFromZero));
+            }
+        }
+        return cuotas;
+    }
+
     public async Task<List<GastoFijoPlantillaItem>> GetPlantillasGastosFijosAsync(NpgsqlConnection? existingConn = null)
     {
         var list = new List<GastoFijoPlantillaItem>();
@@ -2903,7 +3728,8 @@ public partial class AgroPigDataService
                        gf.frecuencia, gf.dia_pago, gf.monto_base_usd,
                        gf.moneda_original, gf.monto_original,
                        COALESCE(gf.proveedor, ''), COALESCE(gf.observaciones, ''),
-                       gf.activo, COALESCE(gf.ultimo_mes_aplicado, '')
+                       gf.activo, COALESCE(gf.ultimo_mes_aplicado, ''),
+                       COALESCE(gf.distribuir_en_fechas, TRUE), gf.dia_semana
                 FROM gastos_fijos_plantillas gf
                 JOIN centros_costo cc ON cc.id = gf.centro_costo_id
                 LEFT JOIN lotes_produccion l ON l.id = gf.lote_id
@@ -2930,7 +3756,9 @@ public partial class AgroPigDataService
                     Proveedor = r.GetString(14),
                     Observaciones = r.GetString(15),
                     Activo = r.GetBoolean(16),
-                    UltimoMesAplicado = r.GetString(17)
+                    UltimoMesAplicado = r.GetString(17),
+                    DistribuirEnFechas = r.GetBoolean(18),
+                    DiaSemana = r.IsDBNull(19) ? null : r.GetInt32(19)
                 });
             }
         }
@@ -2942,7 +3770,7 @@ public partial class AgroPigDataService
         return list;
     }
 
-    public async Task<(bool Ok, string Message)> GuardarPlantillaGastoFijoAsync(GastoFijoPlantillaInput input)
+    public async Task<(bool Ok, string Message)> GuardarPlantillaGastoFijoAsync(GastoFijoPlantillaInput input, bool cargarMesActual = true)
     {
         if (string.IsNullOrWhiteSpace(input.Nombre))
             return (false, "El nombre del gasto fijo o estático es obligatorio.");
@@ -2982,6 +3810,8 @@ public partial class AgroPigDataService
                     tipo_movimiento = @tipo,
                     frecuencia = @freq,
                     dia_pago = @dia,
+                    distribuir_en_fechas = @dist,
+                    dia_semana = @dsem,
                     monto_base_usd = @usd,
                     moneda_original = @mon,
                     monto_original = @orig,
@@ -2997,6 +3827,8 @@ public partial class AgroPigDataService
             cmdUp.Parameters.AddWithValue("tipo", string.IsNullOrWhiteSpace(input.TipoMovimiento) ? "servicio_basico" : input.TipoMovimiento.Trim());
             cmdUp.Parameters.AddWithValue("freq", freqClean);
             cmdUp.Parameters.AddWithValue("dia", dia);
+            cmdUp.Parameters.AddWithValue("dist", input.DistribuirEnFechas);
+            cmdUp.Parameters.Add(new NpgsqlParameter("dsem", NpgsqlTypes.NpgsqlDbType.Integer) { Value = input.DiaSemana is >= 0 and <= 6 ? (object)input.DiaSemana.Value : DBNull.Value });
             cmdUp.Parameters.AddWithValue("usd", montoUsd);
             cmdUp.Parameters.AddWithValue("mon", monClean);
             cmdUp.Parameters.AddWithValue("orig", Math.Round(input.MontoOriginal, 2));
@@ -3011,11 +3843,11 @@ public partial class AgroPigDataService
             await using var cmdIn = new NpgsqlCommand(@"
                 INSERT INTO gastos_fijos_plantillas (
                     granja_id, centro_costo_id, lote_id, nombre, categoria_contable, tipo_movimiento,
-                    frecuencia, dia_pago, monto_base_usd, moneda_original, monto_original,
+                    frecuencia, dia_pago, distribuir_en_fechas, dia_semana, monto_base_usd, moneda_original, monto_original,
                     proveedor, observaciones, activo
                 ) VALUES (
                     @granja, @cc, @lote, @nom, @cat, @tipo,
-                    @freq, @dia, @usd, @mon, @orig,
+                    @freq, @dia, @dist, @dsem, @usd, @mon, @orig,
                     @prov, @obs, @act
                 );", conn);
             cmdIn.Parameters.AddWithValue("granja", granjaId);
@@ -3026,6 +3858,8 @@ public partial class AgroPigDataService
             cmdIn.Parameters.AddWithValue("tipo", string.IsNullOrWhiteSpace(input.TipoMovimiento) ? "servicio_basico" : input.TipoMovimiento.Trim());
             cmdIn.Parameters.AddWithValue("freq", freqClean);
             cmdIn.Parameters.AddWithValue("dia", dia);
+            cmdIn.Parameters.AddWithValue("dist", input.DistribuirEnFechas);
+            cmdIn.Parameters.Add(new NpgsqlParameter("dsem", NpgsqlTypes.NpgsqlDbType.Integer) { Value = input.DiaSemana is >= 0 and <= 6 ? (object)input.DiaSemana.Value : DBNull.Value });
             cmdIn.Parameters.AddWithValue("usd", montoUsd);
             cmdIn.Parameters.AddWithValue("mon", monClean);
             cmdIn.Parameters.AddWithValue("orig", Math.Round(input.MontoOriginal, 2));
@@ -3033,6 +3867,13 @@ public partial class AgroPigDataService
             cmdIn.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(input.Observaciones) ? (object)DBNull.Value : input.Observaciones.Trim());
             cmdIn.Parameters.AddWithValue("act", input.Activo);
             await cmdIn.ExecuteNonQueryAsync();
+        }
+
+        // Mantener sincronizado el presupuesto pendiente del mes en curso para pagos aún no procesados
+        if (cargarMesActual)
+        {
+            var mesActual = DateTime.Today.ToString("yyyy-MM");
+            await CargarPresupuestoFijosMesAsync(mesActual, actualizarPendientesDePlantilla: true);
         }
 
         InvalidarCachesOperativos();
@@ -3061,6 +3902,19 @@ public partial class AgroPigDataService
         await EnsureBaseEntitiesAsync();
         await using var conn = CreateConnection();
         await conn.OpenAsync();
+
+        await using (var cmdDelAgenda = new NpgsqlCommand(@"
+            DELETE FROM tareas_actividades_granja
+            WHERE estado <> 'completada'
+              AND id IN (
+                  SELECT tarea_agenda_id FROM gastos_fijos_cuotas_mensuales
+                  WHERE plantilla_id = @id AND tarea_agenda_id IS NOT NULL
+              );", conn))
+        {
+            cmdDelAgenda.Parameters.AddWithValue("id", id);
+            await cmdDelAgenda.ExecuteNonQueryAsync();
+        }
+
         await using var cmd = new NpgsqlCommand("DELETE FROM gastos_fijos_plantillas WHERE id = @id;", conn);
         cmd.Parameters.AddWithValue("id", id);
         var ok = await cmd.ExecuteNonQueryAsync() > 0;
@@ -3084,9 +3938,15 @@ public partial class AgroPigDataService
         string tipoMov;
         decimal montoUsd;
         string proveedor;
+        string frecuencia;
+        int diaPago;
+        bool distribuirEnFechas;
+        int? diaSemana;
 
         await using (var cmd = new NpgsqlCommand(@"
-            SELECT centro_costo_id, lote_id, nombre, categoria_contable, tipo_movimiento, monto_base_usd, COALESCE(proveedor, 'Granja Principal')
+            SELECT centro_costo_id, lote_id, nombre, categoria_contable, tipo_movimiento, monto_base_usd,
+                   COALESCE(proveedor, 'Granja Principal'), frecuencia, dia_pago,
+                   COALESCE(distribuir_en_fechas, TRUE), dia_semana
             FROM gastos_fijos_plantillas
             WHERE id = @id LIMIT 1;", conn))
         {
@@ -3100,14 +3960,52 @@ public partial class AgroPigDataService
             tipoMov = r.GetString(4);
             montoUsd = r.GetDecimal(5);
             proveedor = r.GetString(6);
+            frecuencia = r.GetString(7);
+            diaPago = r.GetInt32(8);
+            distribuirEnFechas = r.GetBoolean(9);
+            diaSemana = r.IsDBNull(10) ? null : r.GetInt32(10);
         }
 
-        var ok = await RegistrarGastoOperativoAsync(
-            loteId, ccId, tipoMov, montoUsd,
-            $"[Fijo {fecha:yyyy-MM}] {nombre}", proveedor, fecha,
-            naturalezaGasto: "fijo", categoriaContable: categoria, esPlanificado: true,
-            numeroFactura: null, plantillaFijaId: plantillaId);
-        if (!ok) return (false, "No se pudo asentar el gasto fijo.");
+        var fechasPago = CalcularFechasPagoCalendario(fecha, frecuencia, diaPago, diaSemana);
+        if (fechasPago.Count > 1 && distribuirEnFechas)
+        {
+            var cuotas = DistribuirMontoEnCuotas(montoUsd, fechasPago.Count);
+            int asentados = 0;
+            for (int i = 0; i < fechasPago.Count; i++)
+            {
+                var okCuota = await RegistrarGastoOperativoAsync(
+                    loteId, ccId, tipoMov, cuotas[i],
+                    $"[Fijo {fecha:yyyy-MM} · Cuota {i + 1}/{fechasPago.Count}] {nombre}", proveedor, fechasPago[i],
+                    naturalezaGasto: "fijo", categoriaContable: categoria, esPlanificado: true,
+                    numeroFactura: null, plantillaFijaId: plantillaId);
+                if (okCuota) asentados++;
+            }
+            if (asentados == 0) return (false, "No se pudo asentar ninguna cuota del gasto fijo.");
+        }
+        else if (fechasPago.Count > 1)
+        {
+            int asentados = 0;
+            for (int i = 0; i < fechasPago.Count; i++)
+            {
+                var okPago = await RegistrarGastoOperativoAsync(
+                    loteId, ccId, tipoMov, montoUsd,
+                    $"[Fijo {fecha:yyyy-MM} · Pago {i + 1}/{fechasPago.Count}] {nombre}", proveedor, fechasPago[i],
+                    naturalezaGasto: "fijo", categoriaContable: categoria, esPlanificado: true,
+                    numeroFactura: null, plantillaFijaId: plantillaId);
+                if (okPago) asentados++;
+            }
+            if (asentados == 0) return (false, "No se pudo asentar el gasto fijo.");
+        }
+        else
+        {
+            var fechaEf = fechasPago.Count == 1 ? fechasPago[0] : fecha;
+            var ok = await RegistrarGastoOperativoAsync(
+                loteId, ccId, tipoMov, montoUsd,
+                $"[Fijo {fecha:yyyy-MM}] {nombre}", proveedor, fechaEf,
+                naturalezaGasto: "fijo", categoriaContable: categoria, esPlanificado: true,
+                numeroFactura: null, plantillaFijaId: plantillaId);
+            if (!ok) return (false, "No se pudo asentar el gasto fijo.");
+        }
 
         await using (var cmdUp = new NpgsqlCommand(
             "UPDATE gastos_fijos_plantillas SET ultimo_mes_aplicado = @mes WHERE id = @id;", conn))
@@ -3118,7 +4016,10 @@ public partial class AgroPigDataService
         }
 
         InvalidarCachesOperativos();
-        return (true, $"Gasto fijo '{nombre}' (${montoUsd:N2} USD) asentado en Contabilidad.");
+        var fechasTxt = string.Join(", ", fechasPago.Select(f => f.ToString("dd/MM")));
+        return (true, fechasPago.Count > 1
+            ? $"Gasto fijo '{nombre}' asentado en {fechasPago.Count} fechas del calendario ({fechasTxt})."
+            : $"Gasto fijo '{nombre}' (${montoUsd:N2} USD) asentado para el {fechasTxt}.");
     }
 
     public async Task<(bool Ok, string Message)> AplicarTodosGastosFijosDelMesAsync(DateTime fecha)
@@ -3150,6 +4051,609 @@ public partial class AgroPigDataService
         }
 
         return (true, $"Se asentaron {aplicados} gasto(s) fijo(s) estático(s) correspondientes a {mesKey}.");
+    }
+
+    public static string NormalizarPeriodoMes(string? periodoMes)
+    {
+        if (!string.IsNullOrWhiteSpace(periodoMes)
+            && DateTime.TryParseExact(periodoMes.Trim() + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var dt))
+        {
+            return dt.ToString("yyyy-MM");
+        }
+        return DateTime.Today.ToString("yyyy-MM");
+    }
+
+    public async Task<(bool Ok, string Message, int Generadas)> CargarPresupuestoFijosMesAsync(
+        string? periodoMes,
+        bool soloSiMesVacio = false,
+        bool actualizarPendientesDePlantilla = false,
+        bool sincronizarAgenda = true)
+    {
+        await EnsureBaseEntitiesAsync();
+        var mesNorm = NormalizarPeriodoMes(periodoMes);
+        var fechaMesRef = DateTime.ParseExact(mesNorm + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        if (soloSiMesVacio)
+        {
+            await using var cmdCnt = new NpgsqlCommand("SELECT COUNT(*) FROM gastos_fijos_cuotas_mensuales WHERE periodo_mes = @mes;", conn);
+            cmdCnt.Parameters.AddWithValue("mes", mesNorm);
+            var existing = Convert.ToInt32(await cmdCnt.ExecuteScalarAsync() ?? 0);
+            if (existing > 0)
+            {
+                if (sincronizarAgenda)
+                    await SincronizarCuotasFijasEnAgendaMesAsync(conn, mesNorm, asegurarPresupuestoSiVacio: false);
+                return (true, $"Presupuesto de {mesNorm} ya cargado.", 0);
+            }
+        }
+
+        Guid granjaId = DefaultGranjaId;
+        await using (var cmdG = new NpgsqlCommand("SELECT id FROM granjas ORDER BY id LIMIT 1;", conn))
+        {
+            var rG = await cmdG.ExecuteScalarAsync();
+            if (rG is Guid gId) granjaId = gId;
+        }
+
+        var plantillas = (await GetPlantillasGastosFijosAsync(conn)).Where(p => p.Activo).ToList();
+        if (plantillas.Count == 0)
+            return (false, "No hay plantillas de gastos fijos activas para cargar al presupuesto mensual.", 0);
+
+        int nuevas = 0;
+        foreach (var p in plantillas)
+        {
+            var fechas = CalcularFechasPagoCalendario(fechaMesRef, p.Frecuencia, p.DiaPago, p.DiaSemana);
+            if (fechas.Count == 0) continue;
+
+            var cuotasUsd = (fechas.Count > 1 && p.DistribuirEnFechas)
+                ? DistribuirMontoEnCuotas(p.MontoBaseUsd, fechas.Count)
+                : Enumerable.Repeat(Math.Round(p.MontoBaseUsd, 2), fechas.Count).ToList();
+            var cuotasOrig = (fechas.Count > 1 && p.DistribuirEnFechas)
+                ? DistribuirMontoEnCuotas(p.MontoOriginal, fechas.Count)
+                : Enumerable.Repeat(Math.Round(p.MontoOriginal, 2), fechas.Count).ToList();
+
+            if (actualizarPendientesDePlantilla)
+            {
+                await using (var cmdDelAgenda = new NpgsqlCommand(@"
+                    DELETE FROM tareas_actividades_granja
+                    WHERE estado <> 'completada'
+                      AND id IN (
+                          SELECT tarea_agenda_id FROM gastos_fijos_cuotas_mensuales
+                          WHERE plantilla_id = @pid AND periodo_mes = @mes AND estado = 'pendiente'
+                            AND numero_cuota > @tot AND tarea_agenda_id IS NOT NULL
+                      );", conn))
+                {
+                    cmdDelAgenda.Parameters.AddWithValue("pid", p.Id);
+                    cmdDelAgenda.Parameters.AddWithValue("mes", mesNorm);
+                    cmdDelAgenda.Parameters.AddWithValue("tot", fechas.Count);
+                    await cmdDelAgenda.ExecuteNonQueryAsync();
+                }
+
+                await using var cmdDelPend = new NpgsqlCommand(@"
+                    DELETE FROM gastos_fijos_cuotas_mensuales
+                    WHERE plantilla_id = @pid AND periodo_mes = @mes AND estado = 'pendiente' AND numero_cuota > @tot;", conn);
+                cmdDelPend.Parameters.AddWithValue("pid", p.Id);
+                cmdDelPend.Parameters.AddWithValue("mes", mesNorm);
+                cmdDelPend.Parameters.AddWithValue("tot", fechas.Count);
+                await cmdDelPend.ExecuteNonQueryAsync();
+            }
+
+            for (int i = 0; i < fechas.Count; i++)
+            {
+                var sqlUpsert = actualizarPendientesDePlantilla
+                    ? @"
+                        INSERT INTO gastos_fijos_cuotas_mensuales (
+                            granja_id, plantilla_id, periodo_mes, numero_cuota, total_cuotas,
+                            fecha_programada, monto_presupuestado_usd, monto_presupuestado_orig, moneda_original, estado
+                        ) VALUES (
+                            @granja, @pid, @mes, @num, @tot,
+                            @fprog, @usd, @orig, @mon, 'pendiente'
+                        )
+                        ON CONFLICT (plantilla_id, periodo_mes, numero_cuota) DO UPDATE
+                        SET total_cuotas = EXCLUDED.total_cuotas,
+                            fecha_programada = EXCLUDED.fecha_programada,
+                            monto_presupuestado_usd = EXCLUDED.monto_presupuestado_usd,
+                            monto_presupuestado_orig = EXCLUDED.monto_presupuestado_orig,
+                            moneda_original = EXCLUDED.moneda_original
+                        WHERE gastos_fijos_cuotas_mensuales.estado = 'pendiente';"
+                    : @"
+                        INSERT INTO gastos_fijos_cuotas_mensuales (
+                            granja_id, plantilla_id, periodo_mes, numero_cuota, total_cuotas,
+                            fecha_programada, monto_presupuestado_usd, monto_presupuestado_orig, moneda_original, estado
+                        ) VALUES (
+                            @granja, @pid, @mes, @num, @tot,
+                            @fprog, @usd, @orig, @mon, 'pendiente'
+                        )
+                        ON CONFLICT (plantilla_id, periodo_mes, numero_cuota) DO NOTHING;";
+
+                await using var cmdIn = new NpgsqlCommand(sqlUpsert, conn);
+                cmdIn.Parameters.AddWithValue("granja", granjaId);
+                cmdIn.Parameters.AddWithValue("pid", p.Id);
+                cmdIn.Parameters.AddWithValue("mes", mesNorm);
+                cmdIn.Parameters.AddWithValue("num", i + 1);
+                cmdIn.Parameters.AddWithValue("tot", fechas.Count);
+                cmdIn.Parameters.AddWithValue("fprog", fechas[i].Date);
+                cmdIn.Parameters.AddWithValue("usd", cuotasUsd[i]);
+                cmdIn.Parameters.AddWithValue("orig", cuotasOrig[i]);
+                cmdIn.Parameters.AddWithValue("mon", p.MonedaOriginal);
+                var aff = await cmdIn.ExecuteNonQueryAsync();
+                if (aff > 0) nuevas++;
+            }
+        }
+
+        if (sincronizarAgenda)
+            await SincronizarCuotasFijasEnAgendaMesAsync(conn, mesNorm, asegurarPresupuestoSiVacio: false);
+
+        InvalidarCachesOperativos();
+        return (true, nuevas > 0
+            ? $"Presupuesto de {mesNorm} actualizado: {nuevas} pago(s) programado(s) y sincronizados en Agenda."
+            : $"El presupuesto de {mesNorm} ya se encontraba al día.", nuevas);
+    }
+
+    public async Task<Guid?> RegistrarPagoFijoEnAgendaAsync(
+        string titulo,
+        string descripcion,
+        DateTime fechaProgramada,
+        string estado = "pendiente",
+        string? loteCodigo = null,
+        string? observaciones = null,
+        NpgsqlConnection? existingConn = null)
+    {
+        if (string.IsNullOrWhiteSpace(titulo)) return null;
+        await EnsureBaseEntitiesAsync();
+        bool dispose = existingConn == null;
+        var conn = existingConn ?? CreateConnection();
+        try
+        {
+            if (dispose) await conn.OpenAsync();
+            Guid granjaId = DefaultGranjaId;
+            await using (var cmdG = new NpgsqlCommand("SELECT id FROM granjas ORDER BY id LIMIT 1;", conn))
+            {
+                var rG = await cmdG.ExecuteScalarAsync();
+                if (rG is Guid gId) granjaId = gId;
+            }
+
+            var estadoNorm = string.Equals(estado, "completada", StringComparison.OrdinalIgnoreCase) ? "completada" : "pendiente";
+            var prio = estadoNorm != "completada" && fechaProgramada.Date <= DateTime.Today ? "alta" : "media";
+            var tituloFit = titulo.Trim().Length > 148 ? titulo.Trim()[..148] : titulo.Trim();
+
+            await using var cmd = new NpgsqlCommand(@"
+                INSERT INTO tareas_actividades_granja (
+                    granja_id, titulo, descripcion, tipo_actividad, prioridad, estado,
+                    fecha_programada, hora_programada, lote_codigo,
+                    asignado_a_nombre, asignado_a_rol, completado_por, fecha_completado, observaciones
+                ) VALUES (
+                    @granja, @tit, @desc, 'Finanzas', @prio, @est,
+                    @fprog, '08:00', @lote,
+                    'Administrador', 'Administrador', @cpor, @fcomp, @obs
+                )
+                RETURNING id;", conn);
+            cmd.Parameters.AddWithValue("granja", granjaId);
+            cmd.Parameters.AddWithValue("tit", tituloFit);
+            cmd.Parameters.AddWithValue("desc", descripcion ?? "");
+            cmd.Parameters.AddWithValue("prio", prio);
+            cmd.Parameters.AddWithValue("est", estadoNorm);
+            cmd.Parameters.AddWithValue("fprog", fechaProgramada.Date);
+            cmd.Parameters.AddWithValue("lote", string.IsNullOrWhiteSpace(loteCodigo) || loteCodigo == "Granja General" ? (object)DBNull.Value : loteCodigo.Trim());
+            cmd.Parameters.AddWithValue("cpor", estadoNorm == "completada" ? (object)"Administrador" : DBNull.Value);
+            cmd.Parameters.Add(new NpgsqlParameter("fcomp", NpgsqlTypes.NpgsqlDbType.TimestampTz)
+            {
+                Value = estadoNorm == "completada" ? (object)DateTime.UtcNow : DBNull.Value
+            });
+            cmd.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(observaciones) ? (object)DBNull.Value : observaciones.Trim());
+            var res = await cmd.ExecuteScalarAsync();
+            InvalidarCachesOperativos();
+            return res is Guid gid ? gid : null;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (dispose) await conn.DisposeAsync();
+        }
+    }
+
+    public async Task SincronizarCuotasFijasEnAgendaMesAsync(
+        NpgsqlConnection conn,
+        string? periodoMes,
+        bool asegurarPresupuestoSiVacio = false)
+    {
+        var mesNorm = NormalizarPeriodoMes(periodoMes);
+        try
+        {
+            if (asegurarPresupuestoSiVacio)
+            {
+                await using var cmdCnt = new NpgsqlCommand("SELECT COUNT(*) FROM gastos_fijos_cuotas_mensuales WHERE periodo_mes = @mes;", conn);
+                cmdCnt.Parameters.AddWithValue("mes", mesNorm);
+                var existing = Convert.ToInt32(await cmdCnt.ExecuteScalarAsync() ?? 0);
+                if (existing == 0)
+                {
+                    await using var cmdPl = new NpgsqlCommand("SELECT COUNT(*) FROM gastos_fijos_plantillas WHERE activo = TRUE;", conn);
+                    var actPl = Convert.ToInt32(await cmdPl.ExecuteScalarAsync() ?? 0);
+                    if (actPl > 0)
+                    {
+                        await CargarPresupuestoFijosMesAsync(mesNorm, soloSiMesVacio: true, sincronizarAgenda: false);
+                    }
+                }
+            }
+
+            var cuotas = new List<(Guid CuotaId, Guid GranjaId, string Nombre, string Cat, string Prov, string Freq, string LoteCod, string Periodo, int Num, int Tot, DateTime FechaProg, decimal PresUsd, decimal PresOrig, string MonOrig, string Estado, decimal PagOrig, string Factura, Guid? TareaAgendaId)>();
+            await using (var cmdQ = new NpgsqlCommand(@"
+                SELECT c.id, c.granja_id, gf.nombre, gf.categoria_contable, COALESCE(gf.proveedor, 'Granja Principal'),
+                       gf.frecuencia, COALESCE(l.codigo_lote, ''), c.periodo_mes, c.numero_cuota, c.total_cuotas,
+                       c.fecha_programada, c.monto_presupuestado_usd, c.monto_presupuestado_orig, c.moneda_original,
+                       c.estado, c.monto_pagado_orig, COALESCE(c.numero_factura, ''), c.tarea_agenda_id
+                FROM gastos_fijos_cuotas_mensuales c
+                JOIN gastos_fijos_plantillas gf ON gf.id = c.plantilla_id
+                LEFT JOIN lotes_produccion l ON l.id = gf.lote_id
+                WHERE c.periodo_mes = @mes
+                ORDER BY c.fecha_programada ASC, gf.nombre ASC, c.numero_cuota ASC;", conn))
+            {
+                cmdQ.Parameters.AddWithValue("mes", mesNorm);
+                await using var r = await cmdQ.ExecuteReaderAsync();
+                while (await r.ReadAsync())
+                {
+                    cuotas.Add((
+                        r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetString(4),
+                        r.GetString(5), r.GetString(6), r.GetString(7), r.GetInt32(8), r.GetInt32(9),
+                        r.GetDateTime(10), r.GetDecimal(11), r.GetDecimal(12), r.GetString(13),
+                        r.GetString(14), r.GetDecimal(15), r.GetString(16), r.IsDBNull(17) ? null : r.GetGuid(17)
+                    ));
+                }
+            }
+
+            foreach (var c in cuotas)
+            {
+                var sym = c.MonOrig == "USD" ? "$ " : "C$ ";
+                var freqEtq = (c.Freq ?? "mensual").ToLowerInvariant() switch
+                {
+                    "semanal" => "Semanal",
+                    "quincenal" => "Quincenal",
+                    "mensual" => "Mensual",
+                    "bimestral" => "Bimestral",
+                    "anual" => "Anual",
+                    _ => "Fijo"
+                };
+
+                var titulo = c.Tot > 1
+                    ? $"Pago {freqEtq} ({c.Num}/{c.Tot}): {c.Nombre} — {sym}{c.PresOrig:N2}"
+                    : $"Pago {freqEtq}: {c.Nombre} — {sym}{c.PresOrig:N2}";
+                if (titulo.Length > 148) titulo = titulo[..148];
+
+                var pagado = string.Equals(c.Estado, "pagado", StringComparison.OrdinalIgnoreCase);
+                var descripcion = pagado
+                    ? $"[Pago Fijo {c.Periodo} · PAGADO] Cuota {c.Num}/{c.Tot} · Pagado: {sym}{c.PagOrig:N2} vs Presupuestado: {sym}{c.PresOrig:N2} · Cat: {c.Cat} · Proveedor: {c.Prov}" + (string.IsNullOrWhiteSpace(c.Factura) ? "" : $" · Factura: {c.Factura}")
+                    : $"[Presupuesto Fijo {c.Periodo}] Cuota {c.Num}/{c.Tot} · Monto dividido: {sym}{c.PresOrig:N2} (${c.PresUsd:N2} USD) · Cat: {c.Cat} · Proveedor: {c.Prov} · Frecuencia: {freqEtq}.";
+
+                var estadoTarea = pagado ? "completada" : "pendiente";
+                var prio = !pagado && c.FechaProg.Date <= DateTime.Today ? "alta" : "media";
+                var obsMarker = $"CUOTA_FIJA:{c.CuotaId}|{c.Periodo}";
+                object loteParam = string.IsNullOrWhiteSpace(c.LoteCod) ? DBNull.Value : c.LoteCod;
+
+                bool updated = false;
+                if (c.TareaAgendaId.HasValue)
+                {
+                    await using var cmdUp = new NpgsqlCommand(@"
+                        UPDATE tareas_actividades_granja
+                        SET titulo = @tit,
+                            descripcion = @desc,
+                            prioridad = @prio,
+                            estado = @est,
+                            fecha_programada = @fprog,
+                            lote_codigo = @lote,
+                            observaciones = @obs,
+                            completado_por = CASE WHEN @est = 'completada' THEN COALESCE(completado_por, 'Administrador') ELSE NULL END,
+                            fecha_completado = CASE WHEN @est = 'completada' THEN COALESCE(fecha_completado, NOW()) ELSE NULL END
+                        WHERE id = @tid;", conn);
+                    cmdUp.Parameters.AddWithValue("tid", c.TareaAgendaId.Value);
+                    cmdUp.Parameters.AddWithValue("tit", titulo);
+                    cmdUp.Parameters.AddWithValue("desc", descripcion);
+                    cmdUp.Parameters.AddWithValue("prio", prio);
+                    cmdUp.Parameters.AddWithValue("est", estadoTarea);
+                    cmdUp.Parameters.AddWithValue("fprog", c.FechaProg.Date);
+                    cmdUp.Parameters.AddWithValue("lote", loteParam);
+                    cmdUp.Parameters.AddWithValue("obs", obsMarker);
+                    updated = await cmdUp.ExecuteNonQueryAsync() > 0;
+                }
+
+                if (!updated)
+                {
+                    await using var cmdIns = new NpgsqlCommand(@"
+                        INSERT INTO tareas_actividades_granja (
+                            granja_id, titulo, descripcion, tipo_actividad, prioridad, estado,
+                            fecha_programada, hora_programada, lote_codigo,
+                            asignado_a_nombre, asignado_a_rol, completado_por, fecha_completado, observaciones
+                        ) VALUES (
+                            @granja, @tit, @desc, 'Finanzas', @prio, @est,
+                            @fprog, '08:00', @lote,
+                            'Administrador', 'Administrador',
+                            CASE WHEN @est = 'completada' THEN 'Administrador' ELSE NULL END,
+                            CASE WHEN @est = 'completada' THEN NOW() ELSE NULL END,
+                            @obs
+                        )
+                        RETURNING id;", conn);
+                    cmdIns.Parameters.AddWithValue("granja", c.GranjaId);
+                    cmdIns.Parameters.AddWithValue("tit", titulo);
+                    cmdIns.Parameters.AddWithValue("desc", descripcion);
+                    cmdIns.Parameters.AddWithValue("prio", prio);
+                    cmdIns.Parameters.AddWithValue("est", estadoTarea);
+                    cmdIns.Parameters.AddWithValue("fprog", c.FechaProg.Date);
+                    cmdIns.Parameters.AddWithValue("lote", loteParam);
+                    cmdIns.Parameters.AddWithValue("obs", obsMarker);
+                    var resId = await cmdIns.ExecuteScalarAsync();
+                    if (resId is Guid newTid)
+                    {
+                        await using var cmdLink = new NpgsqlCommand(
+                            "UPDATE gastos_fijos_cuotas_mensuales SET tarea_agenda_id = @tid WHERE id = @cid;", conn);
+                        cmdLink.Parameters.AddWithValue("tid", newTid);
+                        cmdLink.Parameters.AddWithValue("cid", c.CuotaId);
+                        await cmdLink.ExecuteNonQueryAsync();
+                    }
+                }
+            }
+        }
+        catch { /* Resiliente */ }
+    }
+
+    public async Task<List<GastoFijoCuotaMensualItem>> GetCuotasGastosFijosMesAsync(string? periodoMes, NpgsqlConnection? existingConn = null)
+    {
+        var list = new List<GastoFijoCuotaMensualItem>();
+        var mesNorm = NormalizarPeriodoMes(periodoMes);
+        bool dispose = existingConn == null;
+        var conn = existingConn ?? CreateConnection();
+        try
+        {
+            if (dispose) await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(@"
+                SELECT c.id, c.plantilla_id, gf.nombre, gf.categoria_contable, gf.tipo_movimiento,
+                       gf.centro_costo_id, cc.codigo, cc.nombre,
+                       gf.lote_id, COALESCE(l.codigo_lote, 'Granja General'),
+                       COALESCE(gf.proveedor, 'Granja Principal'), gf.frecuencia,
+                       c.periodo_mes, c.numero_cuota, c.total_cuotas, c.fecha_programada,
+                       c.monto_presupuestado_usd, c.monto_presupuestado_orig, c.moneda_original,
+                       c.estado, c.fecha_pago_real, c.monto_pagado_usd, c.monto_pagado_orig,
+                       COALESCE(c.numero_factura, ''), COALESCE(c.observaciones_pago, ''), c.transaccion_id
+                FROM gastos_fijos_cuotas_mensuales c
+                JOIN gastos_fijos_plantillas gf ON gf.id = c.plantilla_id
+                JOIN centros_costo cc ON cc.id = gf.centro_costo_id
+                LEFT JOIN lotes_produccion l ON l.id = gf.lote_id
+                WHERE c.periodo_mes = @mes
+                ORDER BY c.fecha_programada ASC, gf.nombre ASC, c.numero_cuota ASC;", conn);
+            cmd.Parameters.AddWithValue("mes", mesNorm);
+            await using var r = await cmd.ExecuteReaderAsync();
+            while (await r.ReadAsync())
+            {
+                list.Add(new GastoFijoCuotaMensualItem
+                {
+                    Id = r.GetGuid(0),
+                    PlantillaId = r.GetGuid(1),
+                    PlantillaNombre = r.GetString(2),
+                    CategoriaContable = r.GetString(3),
+                    TipoMovimiento = r.GetString(4),
+                    CentroCostoId = r.GetGuid(5),
+                    CentroCostoCodigo = r.GetString(6),
+                    CentroCostoNombre = r.GetString(7),
+                    LoteId = r.IsDBNull(8) ? null : r.GetGuid(8),
+                    LoteCodigo = r.GetString(9),
+                    Proveedor = r.GetString(10),
+                    Frecuencia = r.GetString(11),
+                    PeriodoMes = r.GetString(12),
+                    NumeroCuota = r.GetInt32(13),
+                    TotalCuotas = r.GetInt32(14),
+                    FechaProgramada = r.GetDateTime(15),
+                    MontoPresupuestadoUsd = r.GetDecimal(16),
+                    MontoPresupuestadoOrig = r.GetDecimal(17),
+                    MonedaOriginal = r.GetString(18),
+                    Estado = r.GetString(19),
+                    FechaPagoReal = r.IsDBNull(20) ? null : r.GetDateTime(20),
+                    MontoPagadoUsd = r.GetDecimal(21),
+                    MontoPagadoOrig = r.GetDecimal(22),
+                    NumeroFactura = r.GetString(23),
+                    ObservacionesPago = r.GetString(24),
+                    TransaccionId = r.IsDBNull(25) ? null : r.GetGuid(25)
+                });
+            }
+        }
+        catch { /* Resiliente */ }
+        finally
+        {
+            if (dispose) await conn.DisposeAsync();
+        }
+        return list;
+    }
+
+    public async Task<(bool Ok, string Message)> ProcesarPagoCuotaFijaAsync(
+        Guid cuotaId,
+        decimal montoReal,
+        string? moneda,
+        DateTime fechaPagoReal,
+        string? numeroFactura = null,
+        string? observaciones = null)
+    {
+        if (cuotaId == Guid.Empty) return (false, "Cuota de gasto fijo no válida.");
+        if (montoReal <= 0) return (false, "El monto real pagado debe ser mayor que cero.");
+
+        await EnsureBaseEntitiesAsync();
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        Guid plantillaId, ccId;
+        Guid? loteId;
+        string nombre, categoria, tipoMov, proveedor, periodoMes, monedaQuota, estado;
+        int numCuota, totCuotas;
+        decimal presUsd, presOrig;
+
+        await using (var cmd = new NpgsqlCommand(@"
+            SELECT c.plantilla_id, gf.centro_costo_id, gf.lote_id, gf.nombre, gf.categoria_contable,
+                   gf.tipo_movimiento, COALESCE(gf.proveedor, 'Granja Principal'), c.periodo_mes,
+                   c.numero_cuota, c.total_cuotas, c.monto_presupuestado_usd, c.monto_presupuestado_orig,
+                   c.moneda_original, c.estado
+            FROM gastos_fijos_cuotas_mensuales c
+            JOIN gastos_fijos_plantillas gf ON gf.id = c.plantilla_id
+            WHERE c.id = @id LIMIT 1;", conn))
+        {
+            cmd.Parameters.AddWithValue("id", cuotaId);
+            await using var r = await cmd.ExecuteReaderAsync();
+            if (!await r.ReadAsync()) return (false, "Pago programado no encontrado.");
+            plantillaId = r.GetGuid(0);
+            ccId = r.GetGuid(1);
+            loteId = r.IsDBNull(2) ? null : r.GetGuid(2);
+            nombre = r.GetString(3);
+            categoria = r.GetString(4);
+            tipoMov = r.GetString(5);
+            proveedor = r.GetString(6);
+            periodoMes = r.GetString(7);
+            numCuota = r.GetInt32(8);
+            totCuotas = r.GetInt32(9);
+            presUsd = r.GetDecimal(10);
+            presOrig = r.GetDecimal(11);
+            monedaQuota = r.GetString(12);
+            estado = r.GetString(13);
+        }
+
+        if (string.Equals(estado, "pagado", StringComparison.OrdinalIgnoreCase))
+            return (false, "Este pago ya fue procesado anteriormente.");
+
+        const decimal tc = 36.80m;
+        var monInput = string.Equals(moneda, "USD", StringComparison.OrdinalIgnoreCase) ? "USD" : "NIO";
+        var montoPagadoUsd = monInput == "USD" ? Math.Round(montoReal, 2) : Math.Round(montoReal / tc, 2);
+        var montoPagadoEnMonedaQuota = string.Equals(monInput, monedaQuota, StringComparison.OrdinalIgnoreCase)
+            ? Math.Round(montoReal, 2)
+            : (string.Equals(monedaQuota, "USD", StringComparison.OrdinalIgnoreCase)
+                ? montoPagadoUsd
+                : Math.Round(montoPagadoUsd * tc, 2));
+
+        var cuotaEtiqueta = totCuotas > 1 ? $" · Cuota {numCuota}/{totCuotas}" : "";
+        var difUsd = Math.Round(montoPagadoUsd - presUsd, 2);
+        var difTag = difUsd < 0 ? $" [Ahorro ${Math.Abs(difUsd):N2}]" : (difUsd > 0 ? $" [Sobrecosto +${difUsd:N2}]" : " [Exacto]");
+        var obsTxt = string.IsNullOrWhiteSpace(observaciones) ? "" : $" · {observaciones.Trim()}";
+        var conceptoTx = $"[Fijo {periodoMes}{cuotaEtiqueta}] {nombre}{difTag}{obsTxt}";
+
+        var txId = await RegistrarGastoOperativoConIdAsync(
+            loteId, ccId, tipoMov, montoPagadoUsd, conceptoTx, proveedor, fechaPagoReal,
+            naturalezaGasto: "fijo", categoriaContable: categoria, esPlanificado: true,
+            numeroFactura: numeroFactura, plantillaFijaId: plantillaId);
+        if (!txId.HasValue)
+            return (false, "No se pudo registrar el movimiento contable del pago.");
+
+        await using (var cmdUp = new NpgsqlCommand(@"
+            UPDATE gastos_fijos_cuotas_mensuales
+            SET estado = 'pagado',
+                fecha_pago_real = @fpago,
+                monto_pagado_usd = @usd,
+                monto_pagado_orig = @orig,
+                numero_factura = @fac,
+                observaciones_pago = @obs,
+                transaccion_id = @txid
+            WHERE id = @id;", conn))
+        {
+            cmdUp.Parameters.AddWithValue("id", cuotaId);
+            cmdUp.Parameters.AddWithValue("fpago", fechaPagoReal.Date);
+            cmdUp.Parameters.AddWithValue("usd", montoPagadoUsd);
+            cmdUp.Parameters.AddWithValue("orig", montoPagadoEnMonedaQuota);
+            cmdUp.Parameters.AddWithValue("fac", string.IsNullOrWhiteSpace(numeroFactura) ? (object)DBNull.Value : numeroFactura.Trim());
+            cmdUp.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(observaciones) ? (object)DBNull.Value : observaciones.Trim());
+            cmdUp.Parameters.AddWithValue("txid", txId.Value);
+            await cmdUp.ExecuteNonQueryAsync();
+        }
+
+        await using (var cmdPl = new NpgsqlCommand(
+            "UPDATE gastos_fijos_plantillas SET ultimo_mes_aplicado = @mes WHERE id = @pid;", conn))
+        {
+            cmdPl.Parameters.AddWithValue("mes", periodoMes);
+            cmdPl.Parameters.AddWithValue("pid", plantillaId);
+            await cmdPl.ExecuteNonQueryAsync();
+        }
+
+        await SincronizarCuotasFijasEnAgendaMesAsync(conn, periodoMes, asegurarPresupuestoSiVacio: false);
+
+        InvalidarCachesOperativos();
+        var difOrig = Math.Round(montoPagadoEnMonedaQuota - presOrig, 2);
+        var symQ = monedaQuota == "USD" ? "$ " : "C$ ";
+        var compMsg = difOrig < 0
+            ? $"Ahorro de {symQ}{Math.Abs(difOrig):N2} frente a lo presupuestado ({symQ}{presOrig:N2})."
+            : (difOrig > 0
+                ? $"Se gastó {symQ}{difOrig:N2} MÁS de lo presupuestado ({symQ}{presOrig:N2})."
+                : "Exactamente igual al presupuesto estimado.");
+        return (true, $"Pago '{nombre}' ({numCuota}/{totCuotas}) procesado por {symQ}{montoPagadoEnMonedaQuota:N2}. {compMsg}");
+    }
+
+    public async Task<(bool Ok, string Message)> RevertirPagoCuotaFijaAsync(Guid cuotaId)
+    {
+        if (cuotaId == Guid.Empty) return (false, "Identificador de cuota inválido.");
+        await EnsureBaseEntitiesAsync();
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+
+        Guid? txId = null;
+        string nombre = "";
+        string periodoMes = "";
+        await using (var cmd = new NpgsqlCommand(@"
+            SELECT c.transaccion_id, gf.nombre, c.periodo_mes
+            FROM gastos_fijos_cuotas_mensuales c
+            JOIN gastos_fijos_plantillas gf ON gf.id = c.plantilla_id
+            WHERE c.id = @id LIMIT 1;", conn))
+        {
+            cmd.Parameters.AddWithValue("id", cuotaId);
+            await using var r = await cmd.ExecuteReaderAsync();
+            if (!await r.ReadAsync()) return (false, "Cuota no encontrada.");
+            txId = r.IsDBNull(0) ? null : r.GetGuid(0);
+            nombre = r.GetString(1);
+            periodoMes = r.GetString(2);
+        }
+
+        if (txId.HasValue)
+            await EliminarGastoOperativoAsync(txId.Value);
+
+        await using (var cmdUp = new NpgsqlCommand(@"
+            UPDATE gastos_fijos_cuotas_mensuales
+            SET estado = 'pendiente',
+                fecha_pago_real = NULL,
+                monto_pagado_usd = 0,
+                monto_pagado_orig = 0,
+                numero_factura = NULL,
+                observaciones_pago = NULL,
+                transaccion_id = NULL
+            WHERE id = @id;", conn))
+        {
+            cmdUp.Parameters.AddWithValue("id", cuotaId);
+            await cmdUp.ExecuteNonQueryAsync();
+        }
+
+        if (!string.IsNullOrWhiteSpace(periodoMes))
+            await SincronizarCuotasFijasEnAgendaMesAsync(conn, periodoMes, asegurarPresupuestoSiVacio: false);
+
+        InvalidarCachesOperativos();
+        return (true, $"Pago de '{nombre}' revertido a estado Pendiente (y anulado del Libro Diario).");
+    }
+
+    public async Task<(bool Ok, string Message)> ProcesarTodasCuotasPendientesMesAsync(string? periodoMes)
+    {
+        var mesNorm = NormalizarPeriodoMes(periodoMes);
+        await CargarPresupuestoFijosMesAsync(mesNorm, soloSiMesVacio: true);
+        var pendientes = (await GetCuotasGastosFijosMesAsync(mesNorm))
+            .Where(c => c.Estado == "pendiente")
+            .ToList();
+
+        if (pendientes.Count == 0)
+            return (true, $"No hay pagos pendientes por procesar en {mesNorm}.");
+
+        int okCount = 0;
+        foreach (var c in pendientes)
+        {
+            var res = await ProcesarPagoCuotaFijaAsync(
+                c.Id,
+                c.MontoPresupuestadoOrig,
+                c.MonedaOriginal,
+                c.FechaProgramada,
+                observaciones: "Procesado en lote según presupuesto");
+            if (res.Ok) okCount++;
+        }
+
+        return (true, $"Se procesaron {okCount} pago(s) pendientes del mes {mesNorm} según presupuesto.");
     }
 }
 
@@ -3440,6 +4944,10 @@ public class InstalacionesPageViewModel
     public List<SiloInfraCrudItem> Silos { get; set; } = new();
     public List<SensorTelemetriaCrudItem> Sensores { get; set; } = new();
     public List<string> EtapasOpciones { get; set; } = new();
+    public List<CompraLoteOptionItem> LotesActivos { get; set; } = new();
+    public List<CompraInsumoOptionItem> AlimentosDisponibles { get; set; } = new();
+    public List<string> LineasGeneticas { get; set; } = new();
+    public List<string> ProveedoresNombres { get; set; } = new();
 }
 
 public class GalponInfraCrudItem
@@ -3483,6 +4991,44 @@ public class JaulaInfraCrudItem
     public int NumeroJaula { get; set; } = 1;
 
     public decimal PorcentajeOcupacion => CapacidadMaxima > 0 ? Math.Round((decimal)OcupacionReal * 100m / CapacidadMaxima, 1) : 0m;
+    public decimal DensidadM2PorCerdo => OcupacionReal > 0 ? Math.Round(AreaM2 / OcupacionReal, 2) : 0m;
+    public decimal PesoPromedioKg { get; set; }
+    public decimal PesoTotalKg { get; set; }
+    public int EdadPromedioDias { get; set; }
+    public string FormulaAlimentoRec { get; set; } = "";
+    public decimal AlimentoDiarioRecKg { get; set; }
+    public decimal AlimentoSemanalRecKg { get; set; }
+    public decimal AlimentoMensualRecKg { get; set; }
+    public int TomasAlDiaRec { get; set; }
+    public decimal CantidadPorTomaRecKg { get; set; }
+    public string HorariosSugeridosRec { get; set; } = "";
+    public decimal AlimentoConsumidoHoyKg { get; set; }
+    public decimal AlimentoConsumido7DiasKg { get; set; }
+    public decimal AlimentoPromedioDiarioReal7DiasKg => Math.Round(AlimentoConsumido7DiasKg / 7m, 2);
+    public decimal VariacionConsumoHoyPct => AlimentoDiarioRecKg > 0 ? Math.Round((AlimentoConsumidoHoyKg - AlimentoDiarioRecKg) * 100m / AlimentoDiarioRecKg, 1) : 0m;
+    public DateTime? UltimoRegistroAlimento { get; set; }
+    public Guid? LotePrincipalId { get; set; }
+    public List<string> LotesPresentes { get; set; } = new();
+    public List<CerdoEnJaulaStatsItem> Cerdos { get; set; } = new();
+}
+
+public class CerdoEnJaulaStatsItem
+{
+    public Guid Id { get; set; }
+    public string Crotal { get; set; } = "";
+    public string Sexo { get; set; } = "M";
+    public int EdadDias { get; set; }
+    public decimal PesoActualKg { get; set; }
+    public string EtapaActual { get; set; } = "";
+    public string LineaGenetica { get; set; } = "";
+    public Guid? LoteId { get; set; }
+    public string LoteCodigo { get; set; } = "";
+    public string OrigenIngreso { get; set; } = "nacimiento_granja";
+    public string AlimentoFormula { get; set; } = "";
+    public decimal ConsumoDiarioRecKg { get; set; }
+    public int TomasAlDia { get; set; }
+    public decimal CantidadPorTomaKg { get; set; }
+    public string HorariosSugeridos { get; set; } = "";
 }
 
 public class SiloInfraCrudItem
@@ -3617,6 +5163,23 @@ public class RutinaRecurrenteInputModel
     public bool Activa { get; set; } = true;
 }
 
+public class DistribucionJaulaIngresoItem
+{
+    public Guid JaulaCorralId { get; set; }
+    public int CantidadHembras { get; set; }
+    public int CantidadMachos { get; set; }
+}
+
+public class DistribucionEtapaEdadItem
+{
+    public string Etapa { get; set; } = "";
+    public int EdadDias { get; set; } = 30;
+    public decimal PesoPromedioKg { get; set; } = 0m;
+    public Guid? JaulaCorralId { get; set; }
+    public int CantidadHembras { get; set; }
+    public int CantidadMachos { get; set; }
+}
+
 public class RegistroLoteCerdosJaulaInput
 {
     public Guid? JaulaCorralId { get; set; }
@@ -3625,6 +5188,11 @@ public class RegistroLoteCerdosJaulaInput
     public string? LoteCodigo { get; set; }
     public bool CrearLoteNuevo { get; set; } = false;
     public int Cantidad { get; set; } = 10;
+    public int? CantidadHembras { get; set; }
+    public int? CantidadMachos { get; set; }
+    public string TipoMacho { get; set; } = "Macho";
+    public string? DistribucionJaulasJson { get; set; }
+    public string? DistribucionEtapasJson { get; set; }
     public string PrefijoCrotal { get; set; } = "CR-";
     public int NumeroInicial { get; set; } = 1;
     public string Sexo { get; set; } = "Mixto";
@@ -3638,6 +5206,13 @@ public class RegistroLoteCerdosJaulaInput
     public string? NumeroFacturaCompra { get; set; }
     public bool RegistrarGastoFinanzas { get; set; } = true;
     public string? Observaciones { get; set; }
+    public string? MadreCrotal { get; set; }
+    public string? PadreCodigo { get; set; }
+    public string? MadreRaza { get; set; }
+    public string? PadreRaza { get; set; }
+    public string? NumeroCamada { get; set; }
+    public decimal? PesoNacimientoKg { get; set; }
+    public DateTime? FechaDestete { get; set; }
 }
 
 public class SyncIngresoLoteJaulaDto
@@ -3713,6 +5288,8 @@ public class GastoFijoPlantillaItem
     public string TipoMovimiento { get; set; } = "servicio_basico";
     public string Frecuencia { get; set; } = "mensual";
     public int DiaPago { get; set; } = 1;
+    public bool DistribuirEnFechas { get; set; } = true;
+    public int? DiaSemana { get; set; }
     public decimal MontoBaseUsd { get; set; }
     public string MonedaOriginal { get; set; } = "NIO";
     public decimal MontoOriginal { get; set; }
@@ -3720,6 +5297,48 @@ public class GastoFijoPlantillaItem
     public string Observaciones { get; set; } = "";
     public bool Activo { get; set; } = true;
     public string UltimoMesAplicado { get; set; } = "";
+    public decimal PresupuestadoMesUsd { get; set; }
+    public decimal PagadoMesUsd { get; set; }
+    public decimal PendienteMesUsd { get; set; }
+    public decimal PresupuestadoPagadasMesUsd { get; set; }
+    public int CuotasMesTotal { get; set; }
+    public int CuotasMesPagadas { get; set; }
+    public decimal DiferenciaPagadasMesUsd => Math.Round(PagadoMesUsd - PresupuestadoPagadasMesUsd, 2);
+    public decimal ProyeccionCierreMesUsd => Math.Round((PagadoMesUsd + PendienteMesUsd) - PresupuestadoMesUsd, 2);
+}
+
+public class GastoFijoCuotaMensualItem
+{
+    public Guid Id { get; set; }
+    public Guid PlantillaId { get; set; }
+    public string PlantillaNombre { get; set; } = "";
+    public string CategoriaContable { get; set; } = "";
+    public string TipoMovimiento { get; set; } = "servicio_basico";
+    public Guid CentroCostoId { get; set; }
+    public string CentroCostoCodigo { get; set; } = "";
+    public string CentroCostoNombre { get; set; } = "";
+    public Guid? LoteId { get; set; }
+    public string LoteCodigo { get; set; } = "Granja General";
+    public string Proveedor { get; set; } = "Granja Principal";
+    public string Frecuencia { get; set; } = "mensual";
+    public string PeriodoMes { get; set; } = "";
+    public int NumeroCuota { get; set; } = 1;
+    public int TotalCuotas { get; set; } = 1;
+    public DateTime FechaProgramada { get; set; }
+    public decimal MontoPresupuestadoUsd { get; set; }
+    public decimal MontoPresupuestadoOrig { get; set; }
+    public string MonedaOriginal { get; set; } = "NIO";
+    public string Estado { get; set; } = "pendiente";
+    public DateTime? FechaPagoReal { get; set; }
+    public decimal MontoPagadoUsd { get; set; }
+    public decimal MontoPagadoOrig { get; set; }
+    public string NumeroFactura { get; set; } = "";
+    public string ObservacionesPago { get; set; } = "";
+    public Guid? TransaccionId { get; set; }
+
+    public decimal DiferenciaUsd => Estado == "pagado" ? Math.Round(MontoPagadoUsd - MontoPresupuestadoUsd, 2) : 0m;
+    public decimal DiferenciaOrig => Estado == "pagado" ? Math.Round(MontoPagadoOrig - MontoPresupuestadoOrig, 2) : 0m;
+    public bool EsVencida => Estado == "pendiente" && FechaProgramada.Date < DateTime.Today;
 }
 
 public class GastoFijoPlantillaInput
@@ -3732,6 +5351,8 @@ public class GastoFijoPlantillaInput
     public string TipoMovimiento { get; set; } = "servicio_basico";
     public string Frecuencia { get; set; } = "mensual";
     public int DiaPago { get; set; } = 1;
+    public bool DistribuirEnFechas { get; set; } = true;
+    public int? DiaSemana { get; set; }
     public string MonedaOriginal { get; set; } = "NIO";
     public decimal MontoOriginal { get; set; }
     public string? Proveedor { get; set; }

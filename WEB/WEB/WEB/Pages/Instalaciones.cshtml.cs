@@ -132,4 +132,70 @@ public class InstalacionesModel : PageModel
     [RequierePolitica(Policies.LotesGestionar)]
     public async Task<IActionResult> OnPostEliminarSensorAsync([FromForm] Guid id)
         => Redirigir(await _dataService.EliminarSensorTelemetriaAsync(id), "sensores", "sensores");
+
+    // 5. Operativa en Jaulas: Ingreso directo de 1 o varios cerdos, Traslado entre jaulas y Consumo rápido de alimento
+    [RequierePolitica(Policies.CerdosEditar)]
+    public async Task<IActionResult> OnPostRegistrarCerdosEnJaulaAsync(
+        [FromForm] RegistroLoteCerdosJaulaInput input,
+        [FromForm] string? returnTab = "mapa")
+    {
+        if (!_roleService.EsAdmin)
+        {
+            input.CostoUnitario = 0m;
+            input.RegistrarGastoFinanzas = false;
+        }
+        var (ok, message, _, _) = await _dataService.RegistrarVariosCerdosEnJaulaAsync(input);
+        return Redirigir((ok, message), returnTab, "mapa");
+    }
+
+    [RequierePolitica(Policies.CerdosEditar)]
+    public async Task<IActionResult> OnPostTrasladarCerdosAsync(
+        [FromForm] List<Guid>? cerdoIds,
+        [FromForm] Guid? jaulaOrigenId,
+        [FromForm] Guid jaulaDestinoId,
+        [FromForm] string? nuevaEtapa = "auto",
+        [FromForm] string? observaciones = null,
+        [FromForm] string? returnTab = "mapa")
+    {
+        var (ok, message, _) = await _dataService.TrasladarCerdosJaulaAsync(
+            cerdoIds, jaulaOrigenId, jaulaDestinoId, nuevaEtapa, observaciones);
+        return Redirigir((ok, message), returnTab, "mapa");
+    }
+
+    [RequierePolitica(Policies.AlimentacionRegistrar)]
+    public async Task<IActionResult> OnPostRegistrarAlimentoJaulaAsync(
+        [FromForm] Guid loteId,
+        [FromForm] Guid insumoId,
+        [FromForm] decimal cantidad,
+        [FromForm] string? unidadMedida = "kg",
+        [FromForm] DateTime? fecha = null,
+        [FromForm] string? observaciones = null,
+        [FromForm] string? jaulaCodigo = null,
+        [FromForm] string? returnTab = "mapa")
+    {
+        if (loteId == Guid.Empty)
+            return Redirigir((false, "Selecciona el lote asociado a la jaula para imputar el consumo."), returnTab, "mapa");
+        if (insumoId == Guid.Empty || cantidad <= 0m)
+            return Redirigir((false, "Selecciona un alimento y una cantidad mayor que cero."), returnTab, "mapa");
+
+        try
+        {
+            var obsFinal = string.IsNullOrWhiteSpace(jaulaCodigo)
+                ? (observaciones ?? "Consumo registrado desde Jaula")
+                : $"[Jaula {jaulaCodigo}] {(string.IsNullOrWhiteSpace(observaciones) ? "Consumo diario" : observaciones)}";
+            var ok = await _dataService.RegistrarConsumoAlimentoGastoAsync(
+                loteId, insumoId, cantidad, unidadMedida ?? "kg", fecha ?? DateTime.Today, obsFinal);
+            return Redirigir((ok, ok
+                ? $"Consumo de {cantidad:0.##} {unidadMedida ?? "kg"} registrado en Kardex y atribuido al lote."
+                : "No se pudo registrar el consumo de alimento."), returnTab, "mapa");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Redirigir((false, ex.Message), returnTab, "mapa");
+        }
+        catch (Exception ex)
+        {
+            return Redirigir((false, $"Error registrando alimento: {ex.Message}"), returnTab, "mapa");
+        }
+    }
 }

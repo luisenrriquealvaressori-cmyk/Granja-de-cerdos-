@@ -141,6 +141,10 @@
                 <option value="Manejo" selected="@(Model.Tipo == "Manejo")">Manejo &amp; Pesajes</option>
                 <option value="Bioseguridad" selected="@(Model.Tipo == "Bioseguridad")">Bioseguridad / Limpieza</option>
                 <option value="Mantenimiento" selected="@(Model.Tipo == "Mantenimiento")">Mantenimiento / Silos</option>
+                @if (RoleService.EsAdmin)
+                {
+                    <option value="Finanzas" selected="@(Model.Tipo == "Finanzas")">Pagos Fijos &amp; Finanzas</option>
+                }
             </select>
         </div>
 
@@ -186,6 +190,14 @@
             <a href="/Calendario?Fecha=@fechaActual.ToString("yyyy-MM-dd")"
                class="h-9 px-3 rounded-xl border @(string.IsNullOrWhiteSpace(Model.Rol) ? "bg-surface-container-high border-outline text-on-surface" : "border-outline-variant text-on-surface-variant") text-xs font-semibold inline-flex items-center">
                 Toda la Granja
+            </a>
+        }
+        @if (RoleService.EsAdmin)
+        {
+            <a href="/Calendario?Tipo=Finanzas&Fecha=@fechaActual.ToString("yyyy-MM-dd")&Mes=@data.MesSeleccionado&Anio=@data.AnioSeleccionado"
+               class="h-9 px-3 rounded-xl border @(Model.Tipo == "Finanzas" ? "bg-indigo-700 text-white border-indigo-700" : "border-indigo-300 text-indigo-800 hover:bg-indigo-50") text-xs font-bold inline-flex items-center gap-1">
+                <span class="material-symbols-outlined text-[15px]">payments</span>
+                <span>Pagos Programados</span>
             </a>
         }
         <a href="/Calendario" class="h-9 px-3 rounded-xl border border-outline-variant text-xs font-semibold text-on-surface-variant hover:text-on-surface inline-flex items-center">
@@ -331,7 +343,27 @@
                                     </div>
                                 }
 
-                                <div class="mt-2.5 flex items-center gap-2" id="tarea-acciones-@tarea.Id">
+                                @{
+                                    bool esPagoFijo = tarea.TipoActividad.Equals("Finanzas", StringComparison.OrdinalIgnoreCase);
+                                    string mesPagoFijo = tarea.FechaProgramada.ToString("yyyy-MM");
+                                    if (!string.IsNullOrWhiteSpace(tarea.Observaciones) && tarea.Observaciones.Contains('|'))
+                                    {
+                                        var partsObs = tarea.Observaciones.Split('|');
+                                        if (partsObs.Length >= 2 && partsObs[1].Trim().Length == 7)
+                                        {
+                                            mesPagoFijo = partsObs[1].Trim();
+                                        }
+                                    }
+                                }
+                                <div class="mt-2.5 flex items-center gap-2 flex-wrap" id="tarea-acciones-@tarea.Id">
+                                    @if (esPagoFijo && RoleService.EsAdmin)
+                                    {
+                                        <a href="/Presupuestos?Tab=fijos&MesFijos=@mesPagoFijo"
+                                           class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold transition">
+                                            <span class="material-symbols-outlined text-[13px]">payments</span>
+                                            <span>@(tarea.EstaCompletada ? "Ver en Presupuestos" : "Procesar Pago")</span>
+                                        </a>
+                                    }
                                     @if (!tarea.EstaCompletada)
                                     {
                                         <button type="button" onclick="cambiarEstadoTareaLive(this, '@tarea.Id', 'completada')"
@@ -429,6 +461,7 @@
                         var tareasEnDia = data.TareasMes.Where(t => t.FechaProgramada.Date == diaFecha.Date).ToList();
                         int numTareas = tareasEnDia.Count;
                         bool tieneUrgentes = tareasEnDia.Any(t => t.EsUrgente && !t.EstaCompletada);
+                        bool tieneFinanzas = RoleService.EsAdmin && tareasEnDia.Any(t => t.TipoActividad.Equals("Finanzas", StringComparison.OrdinalIgnoreCase));
 
                         <a href="/Calendario?Fecha=@diaFecha.ToString("yyyy-MM-dd")&Mes=@data.MesSeleccionado&Anio=@data.AnioSeleccionado"
                            class="h-10 rounded-xl flex flex-col items-center justify-center relative transition-all @(esDiaSeleccionado ? "bg-primary text-on-primary font-bold shadow-xs scale-105 z-10" : esDiaHoy ? "bg-primary-fixed/50 text-primary font-bold border border-primary/40" : "hover:bg-surface-container-low text-on-surface")">
@@ -437,6 +470,10 @@
                             {
                                 <div class="flex items-center gap-0.5 mt-0.5">
                                     <span class="w-1.5 h-1.5 rounded-full @(tieneUrgentes ? "bg-error" : esDiaSeleccionado ? "bg-on-primary" : "bg-primary")"></span>
+                                    @if (tieneFinanzas)
+                                    {
+                                        <span class="w-1.5 h-1.5 rounded-full @(esDiaSeleccionado ? "bg-indigo-200" : "bg-indigo-600")" title="Incluye pago fijo programado"></span>
+                                    }
                                     @if (numTareas > 1)
                                     {
                                         <span class="text-[8px] font-bold leading-none @(esDiaSeleccionado ? "text-on-primary" : "text-primary")">@numTareas</span>

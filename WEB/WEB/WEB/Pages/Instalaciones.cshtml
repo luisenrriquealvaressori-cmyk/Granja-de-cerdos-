@@ -2,10 +2,13 @@
 @model WEB.Pages.InstalacionesModel
 @inject WEB.Services.UserRoleService RoleService
 @using System.Globalization
+@using System.Text.Json
 @{
     var inv = CultureInfo.InvariantCulture;
     var esAdmin = RoleService.EsAdmin;
     var puedeInfra = RoleService.EsAdmin || RoleService.EsVeterinario;
+    var puedeCerdos = RoleService.EsAdmin || RoleService.EsVeterinario || RoleService.EsOperario;
+    var puedeAlimentar = RoleService.PuedeReportarGastoAlimentacion;
     var tab = (Model.Tab ?? "mapa").Trim().ToLowerInvariant();
     if (tab is not ("mapa" or "jaulas" or "silos" or "sensores"))
     {
@@ -20,6 +23,9 @@
     var capacidadNaves = Model.Data.Galpones.Where(g => g.Activo).Sum(g => g.CapacidadCabezas);
     var tonSilosActual = Math.Round(Model.Data.Silos.Sum(s => s.NivelActualKg) / 1000m, 2);
     var tonSilosCap = Math.Round(Model.Data.Silos.Sum(s => s.CapacidadMaximaKg) / 1000m, 2);
+    var jaulasJson = JsonSerializer.Serialize(
+        Model.Data.TodasJaulas,
+        new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
 }
 
 <div class="p-4 sm:p-6 space-y-6">
@@ -76,7 +82,20 @@
                     <span>Sincronizar Cap.</span>
                 </button>
             }
-            else
+            @if (puedeCerdos)
+            {
+                <button type="button" onclick="abrirIngresarCerdosJaula('', '@tab')"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 transition shadow-xs">
+                    <span class="material-symbols-outlined text-[16px]">add_circle</span>
+                    <span>+ Cerdos en Jaula</span>
+                </button>
+                <button type="button" onclick="abrirMoverCerdosJaula('', '@tab')"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-900 text-xs font-bold hover:bg-indigo-100 transition">
+                    <span class="material-symbols-outlined text-[16px]">swap_horiz</span>
+                    <span>Mover Cerdos</span>
+                </button>
+            }
+            @if (!puedeInfra && !puedeCerdos)
             {
                 <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container text-on-surface-variant text-xs font-semibold border border-outline-variant">
                     <span class="material-symbols-outlined text-[15px]">visibility</span>
@@ -292,43 +311,111 @@
                                     <div class="h-full bg-secondary rounded-full" style="width: @pctJ%"></div>
                                 </div>
 
-                                @if (puedeInfra)
+                                <!-- Mini-panel estadístico de jaula: Peso, Densidad y Alimento Rec vs Real -->
+                                @if (j.OcupacionReal > 0)
                                 {
-                                    <div class="flex items-center justify-end gap-1 pt-1 border-t border-outline-variant/50">
-                                        <button type="button" onclick="editarJaula(this, 'mapa')"
-                                                data-id="@j.Id"
-                                                data-galpon-id="@(j.GalponId?.ToString() ?? "")"
-                                                data-codigo="@j.Codigo"
-                                                data-nombre="@j.Nombre"
-                                                data-etapa="@j.EtapaZootecnica"
-                                                data-largo="@j.LargoMetros.ToString("0.00", inv)"
-                                                data-ancho="@j.AnchoMetros.ToString("0.00", inv)"
-                                                data-cap-l="@j.CapacidadLechones"
-                                                data-cap-a="@j.CapacidadAdultos"
-                                                data-cap-m="@j.CapacidadMaxima"
-                                                data-num="@j.NumeroJaula"
-                                                data-tipo="@j.TipoInstalacion"
-                                                data-obs="@j.Observaciones"
-                                                class="px-2 py-0.5 rounded-md border border-outline-variant text-[10px] font-bold text-primary hover:bg-primary-fixed/40">
-                                            Editar
-                                        </button>
-                                        <form method="post" asp-page-handler="ToggleJaula" class="inline">
-                                            <input type="hidden" name="id" value="@j.Id" />
-                                            <input type="hidden" name="returnTab" value="mapa" />
-                                            <button type="submit" class="px-2 py-0.5 rounded-md border border-outline-variant text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container">
-                                                @(j.Activo ? "Pausar" : "Activar")
-                                            </button>
-                                        </form>
-                                        <form method="post" asp-page-handler="EliminarJaula" class="inline"
-                                              onsubmit="return confirm('¿Eliminar permanentemente la jaula/corral @j.Codigo?');">
-                                            <input type="hidden" name="id" value="@j.Id" />
-                                            <input type="hidden" name="returnTab" value="mapa" />
-                                            <button type="submit" class="p-0.5 rounded text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
-                                                <span class="material-symbols-outlined text-[15px]">delete</span>
-                                            </button>
-                                        </form>
+                                    <div class="grid grid-cols-2 gap-1.5 px-2.5 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant/60 text-[10px]">
+                                        <div>
+                                            <span class="text-outline block">Peso Prom · Biomasa</span>
+                                            <strong class="font-mono text-on-surface">@j.PesoPromedioKg.ToString("0.0") kg · @j.PesoTotalKg.ToString("0.#") kg</strong>
+                                        </div>
+                                        <div>
+                                            <span class="text-outline block">Densidad · Edad</span>
+                                            <strong class="font-mono text-on-surface">@j.DensidadM2PorCerdo.ToString("0.00") m²/c · @(j.EdadPromedioDias)d</strong>
+                                        </div>
+                                        <div>
+                                            <span class="text-outline block">Alim. Recomendado</span>
+                                            <strong class="font-mono text-emerald-800">@j.AlimentoDiarioRecKg.ToString("0.##") kg/día</strong>
+                                            <span class="text-outline">(@(j.TomasAlDiaRec)t × @j.CantidadPorTomaRecKg.ToString("0.##")kg)</span>
+                                        </div>
+                                        <div>
+                                            <span class="text-outline block">Real (Hoy / 7 días)</span>
+                                            <strong class="font-mono @(j.AlimentoConsumido7DiasKg > 0 ? "text-primary" : "text-outline")">@j.AlimentoConsumidoHoyKg.ToString("0.##") / @j.AlimentoConsumido7DiasKg.ToString("0.#") kg</strong>
+                                        </div>
+                                    </div>
+                                    @if (j.LotesPresentes.Count > 0)
+                                    {
+                                        <div class="flex flex-wrap items-center gap-1 text-[10px]">
+                                            <span class="text-outline font-semibold">Lotes:</span>
+                                            @foreach (var lc in j.LotesPresentes)
+                                            {
+                                                <span class="px-1.5 py-0.2 rounded bg-primary-fixed/40 text-primary font-mono font-bold">@lc</span>
+                                            }
+                                        </div>
+                                    }
+                                }
+                                else
+                                {
+                                    <div class="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest/70 border border-dashed border-outline-variant/60 text-[10px] text-outline flex items-center justify-between">
+                                        <span>Jaula disponible · 0 kg biomasa</span>
+                                        <span class="font-mono">Cap: @j.CapacidadMaxima cab</span>
                                     </div>
                                 }
+
+                                <div class="flex flex-wrap items-center justify-between gap-1 pt-1.5 border-t border-outline-variant/50">
+                                    <div class="flex flex-wrap items-center gap-1">
+                                        <button type="button" onclick="abrirStatsJaula('@j.Id')"
+                                                class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md border border-teal-300 bg-teal-50 text-teal-900 text-[10px] font-bold hover:bg-teal-100"
+                                                title="Ver estadística de alimento, biomasa y listado de cerdos">
+                                            <span class="material-symbols-outlined text-[13px]">analytics</span>
+                                            <span>Stats</span>
+                                        </button>
+                                        @if (puedeCerdos)
+                                        {
+                                            <button type="button" onclick="abrirIngresarCerdosJaula('@j.Id', 'mapa')"
+                                                    class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md border border-emerald-300 bg-emerald-50 text-emerald-900 text-[10px] font-bold hover:bg-emerald-100"
+                                                    title="Registrar 1 o más cerdos directamente en esta jaula">
+                                                <span class="material-symbols-outlined text-[13px]">add</span>
+                                                <span>Cerdos</span>
+                                            </button>
+                                            <button type="button" onclick="abrirMoverCerdosJaula('@j.Id', 'mapa')"
+                                                    @(j.OcupacionReal == 0 ? "disabled" : "")
+                                                    class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md border text-[10px] font-bold @(j.OcupacionReal > 0 ? "border-indigo-300 bg-indigo-50 text-indigo-900 hover:bg-indigo-100" : "border-outline-variant text-outline opacity-50 cursor-not-allowed")"
+                                                    title="@(j.OcupacionReal > 0 ? "Mover cerdos de esta jaula a otra" : "Sin cerdos para trasladar")">
+                                                <span class="material-symbols-outlined text-[13px]">swap_horiz</span>
+                                                <span>Mover</span>
+                                            </button>
+                                        }
+                                    </div>
+
+                                    @if (puedeInfra)
+                                    {
+                                        <div class="flex items-center gap-1">
+                                            <button type="button" onclick="editarJaula(this, 'mapa')"
+                                                    data-id="@j.Id"
+                                                    data-galpon-id="@(j.GalponId?.ToString() ?? "")"
+                                                    data-codigo="@j.Codigo"
+                                                    data-nombre="@j.Nombre"
+                                                    data-etapa="@j.EtapaZootecnica"
+                                                    data-largo="@j.LargoMetros.ToString("0.00", inv)"
+                                                    data-ancho="@j.AnchoMetros.ToString("0.00", inv)"
+                                                    data-cap-l="@j.CapacidadLechones"
+                                                    data-cap-a="@j.CapacidadAdultos"
+                                                    data-cap-m="@j.CapacidadMaxima"
+                                                    data-num="@j.NumeroJaula"
+                                                    data-tipo="@j.TipoInstalacion"
+                                                    data-obs="@j.Observaciones"
+                                                    class="px-2 py-0.5 rounded-md border border-outline-variant text-[10px] font-bold text-primary hover:bg-primary-fixed/40">
+                                                Editar
+                                            </button>
+                                            <form method="post" asp-page-handler="ToggleJaula" class="inline">
+                                                <input type="hidden" name="id" value="@j.Id" />
+                                                <input type="hidden" name="returnTab" value="mapa" />
+                                                <button type="submit" class="px-2 py-0.5 rounded-md border border-outline-variant text-[10px] font-semibold text-on-surface-variant hover:bg-surface-container">
+                                                    @(j.Activo ? "Pausar" : "Activar")
+                                                </button>
+                                            </form>
+                                            <form method="post" asp-page-handler="EliminarJaula" class="inline"
+                                                  onsubmit="return confirm('¿Eliminar permanentemente la jaula/corral @j.Codigo?');">
+                                                <input type="hidden" name="id" value="@j.Id" />
+                                                <input type="hidden" name="returnTab" value="mapa" />
+                                                <button type="submit" class="p-0.5 rounded text-outline hover:text-error hover:bg-error-container/30" title="Eliminar">
+                                                    <span class="material-symbols-outlined text-[15px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    }
+                                </div>
                             </div>
                         }
                         @if (g.Jaulas.Count == 0)
@@ -446,11 +533,10 @@
                             <th class="py-2.5 px-3">Etapa</th>
                             <th class="py-2.5 px-3 text-center">Dimensiones</th>
                             <th class="py-2.5 px-3 text-center">Ocupación / Cap.</th>
+                            <th class="py-2.5 px-3 text-right">Biomasa / Peso</th>
+                            <th class="py-2.5 px-3 text-right">Alimento (Rec / Real)</th>
                             <th class="py-2.5 px-3 text-center">Estado</th>
-                            @if (puedeInfra)
-                            {
-                                <th class="py-2.5 px-4 text-right">Acciones</th>
-                            }
+                            <th class="py-2.5 px-4 text-right">Operación / Acciones</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-surface-container">
@@ -483,15 +569,53 @@
                                 <td class="py-2.5 px-3 text-center font-mono font-bold">
                                     @j.OcupacionReal / @j.CapacidadMaxima
                                 </td>
+                                <td class="py-2.5 px-3 text-right font-mono text-[11px]">
+                                    @if (j.OcupacionReal > 0)
+                                    {
+                                        <div class="font-bold text-on-surface">@j.PesoTotalKg.ToString("0.#") kg</div>
+                                        <div class="text-[10px] text-outline">@j.PesoPromedioKg.ToString("0.0") kg/cab · @j.DensidadM2PorCerdo.ToString("0.00") m²/c</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-outline">—</span>
+                                    }
+                                </td>
+                                <td class="py-2.5 px-3 text-right font-mono text-[11px]">
+                                    @if (j.OcupacionReal > 0)
+                                    {
+                                        <div class="font-bold text-emerald-800">Rec: @j.AlimentoDiarioRecKg.ToString("0.##") kg/d</div>
+                                        <div class="text-[10px] text-outline">Real 7d: @j.AlimentoConsumido7DiasKg.ToString("0.#") kg</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-outline">—</span>
+                                    }
+                                </td>
                                 <td class="py-2.5 px-3 text-center">
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(j.Activo ? "bg-emerald-100 text-emerald-800" : "bg-surface-container-high text-outline")">
                                         @(j.Activo ? "Activa" : "Inactiva")
                                     </span>
                                 </td>
-                                @if (puedeInfra)
-                                {
-                                    <td class="py-2.5 px-4 text-right whitespace-nowrap">
-                                        <div class="inline-flex items-center gap-1">
+                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                    <div class="inline-flex items-center gap-1">
+                                        <button type="button" onclick="abrirStatsJaula('@j.Id')"
+                                                class="px-2 py-1 rounded-lg border border-teal-300 bg-teal-50 text-teal-900 text-[11px] font-bold hover:bg-teal-100">
+                                            Stats
+                                        </button>
+                                        @if (puedeCerdos)
+                                        {
+                                            <button type="button" onclick="abrirIngresarCerdosJaula('@j.Id', 'jaulas')"
+                                                    class="px-2 py-1 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-900 text-[11px] font-bold hover:bg-emerald-100">
+                                                + Cerdos
+                                            </button>
+                                            <button type="button" onclick="abrirMoverCerdosJaula('@j.Id', 'jaulas')"
+                                                    @(j.OcupacionReal == 0 ? "disabled" : "")
+                                                    class="px-2 py-1 rounded-lg border text-[11px] font-bold @(j.OcupacionReal > 0 ? "border-indigo-300 bg-indigo-50 text-indigo-900 hover:bg-indigo-100" : "border-outline-variant text-outline opacity-50 cursor-not-allowed")">
+                                                Mover
+                                            </button>
+                                        }
+                                        @if (puedeInfra)
+                                        {
                                             <button type="button" onclick="editarJaula(this, 'jaulas')"
                                                     data-id="@j.Id"
                                                     data-galpon-id="@(j.GalponId?.ToString() ?? "")"
@@ -524,9 +648,9 @@
                                                     <span class="material-symbols-outlined text-[16px]">delete</span>
                                                 </button>
                                             </form>
-                                        </div>
-                                    </td>
-                                }
+                                        }
+                                    </div>
+                                </td>
                             </tr>
                         }
                     </tbody>
@@ -1125,6 +1249,428 @@
     </div>
 </div>
 
+<!-- MODAL: ESTADÍSTICAS DETALLADAS DE JAULA (BIOMASA, ALIMENTO REC VS REAL, CERDOS ALOJADOS) -->
+<div id="modal-stats-jaula" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
+    <div class="w-full max-w-4xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4 my-8 max-h-[90vh] overflow-y-auto">
+        <div class="flex items-start justify-between gap-3 pb-3 border-b border-outline-variant">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span id="st-codigo" class="px-2 py-0.5 rounded-lg bg-primary-fixed/50 text-primary font-mono text-xs font-extrabold">JAULA</span>
+                    <span id="st-etapa" class="px-2 py-0.5 rounded-lg bg-teal-50 text-teal-900 border border-teal-200 text-xs font-bold">Etapa</span>
+                    <span id="st-galpon" class="text-xs text-outline font-semibold">Galpón</span>
+                </div>
+                <h3 id="st-nombre" class="font-headline font-bold text-lg text-on-surface mt-1">Estadísticas de Jaula</h3>
+            </div>
+            <button type="button" onclick="cerrarModalInf('modal-stats-jaula')" class="text-outline hover:text-on-surface">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+
+        <!-- 4 KPIs de Jaula -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-outline block">Ocupación &amp; Densidad</span>
+                <div id="st-ocup" class="text-lg font-extrabold font-mono text-primary mt-0.5">0 / 0</div>
+                <div id="st-densidad" class="text-[11px] text-on-surface-variant mt-0.5">—</div>
+            </div>
+            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-outline block">Biomasa &amp; Edad Promedio</span>
+                <div id="st-peso-total" class="text-lg font-extrabold font-mono text-on-surface mt-0.5">0 kg</div>
+                <div id="st-peso-edad" class="text-[11px] text-on-surface-variant mt-0.5">—</div>
+            </div>
+            <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block">Alimento Recomendado</span>
+                <div id="st-alim-dia" class="text-lg font-extrabold font-mono text-emerald-900 mt-0.5">0 kg/día</div>
+                <div id="st-alim-det" class="text-[11px] text-emerald-900/80 mt-0.5">—</div>
+            </div>
+            <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-800 block">Consumo Real (Kardex)</span>
+                <div id="st-alim-real" class="text-lg font-extrabold font-mono text-indigo-950 mt-0.5">Hoy: 0 kg</div>
+                <div id="st-alim-7d" class="text-[11px] text-indigo-900/80 mt-0.5">—</div>
+            </div>
+        </div>
+
+        <!-- Barra de Plan Nutricional & Botones Rápidos -->
+        <div class="p-3 rounded-xl bg-surface-container-low/60 border border-outline-variant flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+            <div class="space-y-0.5">
+                <div><span class="font-bold text-on-surface">Fórmula sugerida:</span> <span id="st-formula" class="font-semibold text-primary">—</span></div>
+                <div class="text-[11px] text-on-surface-variant">
+                    <strong>Proyección:</strong> <span id="st-proy">—</span> ·
+                    <strong>Horarios:</strong> <span id="st-horarios">—</span>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                @if (puedeCerdos)
+                {
+                    <button type="button" id="st-btn-ingresar"
+                            class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-700 text-white font-bold hover:bg-emerald-800">
+                        <span class="material-symbols-outlined text-[15px]">add_circle</span>
+                        <span>+ Cerdos Aquí</span>
+                    </button>
+                    <button type="button" id="st-btn-mover"
+                            class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-900 font-bold hover:bg-indigo-100">
+                        <span class="material-symbols-outlined text-[15px]">swap_horiz</span>
+                        <span>Mover Cerdos</span>
+                    </button>
+                }
+            </div>
+        </div>
+
+        @if (puedeAlimentar && Model.Data.AlimentosDisponibles.Count > 0)
+        {
+            <!-- Registro rápido de alimento desde la jaula -->
+            <form method="post" asp-page-handler="RegistrarAlimentoJaula" class="p-3 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2 text-xs">
+                <input type="hidden" name="returnTab" id="st-alim-tab" value="@tab" />
+                <input type="hidden" name="jaulaCodigo" id="st-alim-jaulacod" />
+                <div class="flex items-center justify-between">
+                    <span class="font-bold text-emerald-950 flex items-center gap-1">
+                        <span class="material-symbols-outlined text-[16px]">restaurant</span>
+                        <span>Registrar Suministro de Alimento a esta Jaula (Descuenta Kardex y Silo)</span>
+                    </span>
+                    <span class="text-[10px] text-emerald-800">Prellenado con la ración diaria recomendada</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
+                    <div>
+                        <label class="block font-bold mb-1">Lote *</label>
+                        <select name="loteId" id="st-alim-lote" required class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white font-semibold">
+                            @foreach (var l in Model.Data.LotesActivos)
+                            {
+                                <option value="@l.Id">@l.Codigo (@l.Cabezas cab.)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block font-bold mb-1">Alimento / Ración *</label>
+                        <select name="insumoId" id="st-alim-insumo" required class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white font-semibold">
+                            @foreach (var a in Model.Data.AlimentosDisponibles)
+                            {
+                                <option value="@a.Id">@a.Nombre (Stock: @a.StockActual.ToString("0.#") @a.UnidadMedida)</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-bold mb-1">Cantidad (kg) *</label>
+                        <input type="number" step="0.01" min="0.01" name="cantidad" id="st-alim-cant" required class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white font-mono font-bold" />
+                        <input type="hidden" name="unidadMedida" value="kg" />
+                    </div>
+                    <div>
+                        <button type="submit" class="w-full px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold hover:bg-emerald-800">
+                            Registrar Consumo
+                        </button>
+                    </div>
+                </div>
+            </form>
+        }
+
+        <!-- Listado de Cerdos Alojados -->
+        <div class="border border-outline-variant rounded-xl overflow-hidden">
+            <div class="px-3 py-2 bg-surface-container-low flex items-center justify-between text-xs font-bold border-b border-outline-variant">
+                <span>Cerdos Actualmente Alojados en esta Jaula</span>
+                <span id="st-tabla-count" class="font-mono text-primary">0 animales</span>
+            </div>
+            <div class="overflow-x-auto max-h-64">
+                <table class="w-full text-left text-[11px]">
+                    <thead class="bg-surface-container-low/70 text-[10px] uppercase tracking-wider text-outline font-bold sticky top-0">
+                        <tr>
+                            <th class="py-2 px-3">Crotal</th>
+                            <th class="py-2 px-2">Sexo</th>
+                            <th class="py-2 px-2 text-right">Edad</th>
+                            <th class="py-2 px-2 text-right">Peso</th>
+                            <th class="py-2 px-2">Etapa</th>
+                            <th class="py-2 px-2">Lote</th>
+                            <th class="py-2 px-2">Origen</th>
+                            <th class="py-2 px-3 text-right">Alimento Rec.</th>
+                        </tr>
+                    </thead>
+                    <tbody id="st-tabla-body" class="divide-y divide-surface-container">
+                        <tr><td colspan="8" class="py-6 text-center text-outline">Sin animales registrados.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: INGRESAR 1 O VARIOS CERDOS DIRECTAMENTE EN UNA JAULA -->
+<div id="modal-ingresar-cerdos-jaula" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
+    <div class="w-full max-w-2xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-4 my-8 max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
+            <div>
+                <h3 class="font-headline font-bold text-base text-on-surface">Registrar Cerdos Directamente en Jaula</h3>
+                <p class="text-[11px] text-outline">Ingresa 1 animal o un grupo completo (nacimiento en granja o compra externa).</p>
+            </div>
+            <button type="button" onclick="cerrarModalInf('modal-ingresar-cerdos-jaula')" class="text-outline hover:text-on-surface">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+
+        <form method="post" asp-page-handler="RegistrarCerdosEnJaula" onsubmit="return prepararEnvioIngresoJaula()" class="space-y-3 text-xs">
+            <input type="hidden" name="returnTab" id="ing-tab" value="@tab" />
+            <input type="hidden" name="JaulaCorralId" id="ing-jaula" />
+            <input type="hidden" name="DistribucionJaulasJson" id="ing-dist-json" />
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Origen del Ingreso *</label>
+                    <select name="OrigenIngreso" id="ing-origen" onchange="actualizarPreviewIngresoJaula()"
+                            class="w-full px-3 py-2 rounded-xl border border-outline-variant font-bold">
+                        <option value="nacimiento_granja">Nacimiento en Granja (sin proveedor ni gasto)</option>
+                        <option value="compra_externa">Compra Externa (con proveedor / factura)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Tipo de Machos</label>
+                    <select name="TipoMacho" id="ing-tipo-macho" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        <option value="Macho">Machos Enteros (M)</option>
+                        <option value="Castrado">Machos Castrados</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Cantidad por Sexo + Total -->
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Hembras (H) *</label>
+                    <input type="number" min="0" max="500" name="CantidadHembras" id="ing-hembras" value="1" oninput="onCambioSexoIngreso('hm')"
+                           class="w-full px-3 py-2 rounded-xl border border-pink-300 bg-pink-50/40 font-mono font-bold text-pink-900" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Machos (M) *</label>
+                    <input type="number" min="0" max="500" name="CantidadMachos" id="ing-machos" value="0" oninput="onCambioSexoIngreso('hm')"
+                           class="w-full px-3 py-2 rounded-xl border border-blue-300 bg-blue-50/40 font-mono font-bold text-blue-900" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Total Cerdos *</label>
+                    <input type="number" min="1" max="500" name="Cantidad" id="ing-cant" value="1" required oninput="onCambioSexoIngreso('total')"
+                           class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+            </div>
+
+            <!-- Distribución en 1 o varias jaulas -->
+            <div class="border border-outline-variant rounded-xl overflow-hidden bg-surface-container-low/30">
+                <div class="px-3 py-2 bg-surface-container-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold text-on-surface">Distribución en Jaulas (<span id="ing-jaulas-cnt" class="text-primary">1</span> elegida(s))</span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="distribuirAutoInfraIngreso('equitativo')" class="px-2 py-1 rounded border border-primary/40 bg-white text-primary text-[10px] font-bold hover:bg-primary-fixed/40">Repartir equit.</button>
+                        <button type="button" onclick="distribuirAutoInfraIngreso('separar')" class="px-2 py-1 rounded border border-indigo-300 bg-indigo-50 text-indigo-800 text-[10px] font-bold hover:bg-indigo-100">Separar H / M</button>
+                    </div>
+                </div>
+                <div id="ing-dist-list" class="max-h-40 overflow-y-auto divide-y divide-surface-container bg-white"></div>
+                <div id="ing-cap-info" class="px-3 py-1.5 border-t border-outline-variant text-[10px] font-semibold bg-emerald-50 text-emerald-900"></div>
+            </div>
+
+            <!-- Bloques condicionales si es Compra Externa -->
+            <div id="ing-compra-box" class="hidden p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                <div class="font-bold text-amber-900 flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[15px]">shopping_cart</span>
+                    <span>Datos de Compra Externa</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold mb-1">Proveedor</label>
+                        <input type="text" name="ProveedorCompra" list="dl-proveedores-infra" placeholder="Nombre del proveedor"
+                               class="w-full px-3 py-1.5 rounded-xl border border-outline-variant bg-white" />
+                        <datalist id="dl-proveedores-infra">
+                            @foreach (var p in Model.Data.ProveedoresNombres)
+                            {
+                                <option value="@p"></option>
+                            }
+                        </datalist>
+                    </div>
+                    <div>
+                        <label class="block font-bold mb-1">N° Factura / Recibo</label>
+                        <input type="text" name="NumeroFacturaCompra" placeholder="FAC-00123"
+                               class="w-full px-3 py-1.5 rounded-xl border border-outline-variant bg-white font-mono" />
+                    </div>
+                </div>
+                @if (esAdmin)
+                {
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-1">
+                        <div>
+                            <label class="block font-bold mb-1">Costo por Cerdo</label>
+                            <input type="number" step="0.01" min="0" name="CostoUnitario" value="0"
+                                   class="w-full px-3 py-1.5 rounded-xl border border-outline-variant bg-white font-mono font-bold" />
+                        </div>
+                        <div>
+                            <label class="block font-bold mb-1">Moneda</label>
+                            <select name="MonedaCosto" class="w-full px-3 py-1.5 rounded-xl border border-outline-variant bg-white font-bold">
+                                <option value="NIO">NIO (C$)</option>
+                                <option value="USD">USD ($)</option>
+                            </select>
+                        </div>
+                        <label class="flex items-center gap-2 text-[11px] font-semibold pb-1.5 cursor-pointer">
+                            <input type="checkbox" name="RegistrarGastoFinanzas" value="true" checked class="rounded" />
+                            <span>Imputar gasto en Finanzas</span>
+                        </label>
+                    </div>
+                }
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Prefijo Crotal *</label>
+                    <input type="text" name="PrefijoCrotal" id="ing-prefijo" value="CR-" required oninput="actualizarPreviewIngresoJaula()"
+                           class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono uppercase" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Número Inicial *</label>
+                    <input type="number" min="1" name="NumeroInicial" id="ing-numini" value="1" required oninput="actualizarPreviewIngresoJaula()"
+                           class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+            </div>
+            <div id="ing-crotal-preview" class="text-[11px] font-mono text-primary bg-primary-fixed/25 px-3 py-1.5 rounded-lg"></div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Fecha Nacimiento *</label>
+                    <input type="date" name="FechaNacimiento" value="@DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd")" required
+                           class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Peso Promedio (kg) *</label>
+                    <input type="number" step="0.1" min="0.5" name="PesoPromedioKg" value="8.5" required
+                           class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Línea Genética *</label>
+                    <select name="LineaGenetica" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
+                        @if (Model.Data.LineasGeneticas.Count > 0)
+                        {
+                            foreach (var lg in Model.Data.LineasGeneticas)
+                            {
+                                <option value="@lg">@lg</option>
+                            }
+                        }
+                        else
+                        {
+                            <option value="Topigs Norsvin 70">Topigs Norsvin 70</option>
+                            <option value="PIC Camborough">PIC Camborough</option>
+                            <option value="Yorkshire x Landrace">Yorkshire x Landrace</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold">Lote de Producción Asociado</span>
+                    <label class="flex items-center gap-1.5 text-[11px] font-bold text-primary cursor-pointer">
+                        <input type="checkbox" name="CrearLoteNuevo" id="ing-crear-lote" value="true" onchange="actualizarPreviewIngresoJaula()" class="rounded" />
+                        <span>Crear lote nuevo automáticamente</span>
+                    </label>
+                </div>
+                <div id="ing-lote-existente-wrap">
+                    <select name="LoteId" id="ing-lote-id" class="w-full px-3 py-1.5 rounded-xl border border-outline-variant bg-white font-semibold">
+                        @foreach (var l in Model.Data.LotesActivos)
+                        {
+                            <option value="@l.Id">@l.Codigo — @l.Etapa (@l.Cabezas cab.)</option>
+                        }
+                    </select>
+                </div>
+                <div id="ing-lote-nuevo-wrap" class="hidden">
+                    <input type="text" name="LoteCodigo" id="ing-lote-codigo" placeholder="Código opcional ej. LOT-2026-099 (vacío = automático)"
+                           class="w-full px-3 py-1.5 rounded-xl border border-outline-variant bg-white font-mono uppercase" />
+                </div>
+            </div>
+
+            <div>
+                <label class="block font-bold mb-1">Observaciones</label>
+                <input type="text" name="Observaciones" placeholder="Ej. Ingreso desde maternidad / Destete homogéneo"
+                       class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
+                <button type="button" onclick="cerrarModalInf('modal-ingresar-cerdos-jaula')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold hover:bg-emerald-800">Registrar Cerdos</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL: MOVER / DISTRIBUIR CERDOS ENTRE VARIAS JAULAS -->
+<div id="modal-mover-cerdos-jaula" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
+    <div class="w-full max-w-3xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 space-y-3 my-8 max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="flex items-center justify-between pb-3 border-b border-outline-variant shrink-0">
+            <div>
+                <h3 class="font-headline font-bold text-base text-on-surface">Mover y Distribuir Cerdos entre Jaulas</h3>
+                <p class="text-[11px] text-outline">Elige cuántas y cuáles jaulas destino usar, y selecciona qué cerdos van a cada corral.</p>
+            </div>
+            <button type="button" onclick="cerrarModalInf('modal-mover-cerdos-jaula')" class="text-outline hover:text-on-surface">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+
+        <form onsubmit="enviarDistribucionMoverInfra(event)" class="flex-1 overflow-y-auto space-y-3 text-xs pr-1">
+            <input type="hidden" name="returnTab" id="mov-tab" value="@tab" />
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Jaula / Corral Origen *</label>
+                    <select id="mov-origen" required onchange="cargarCerdosOrigenMover()"
+                            class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        @foreach (var j in Model.Data.TodasJaulas.Where(x => x.OcupacionReal > 0))
+                        {
+                            <option value="@j.Id">@j.GalponCodigo · @j.Codigo — @j.Nombre (@j.OcupacionReal cerdos)</option>
+                        }
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Etapa Zootécnica al Trasladar</label>
+                    <select id="mov-etapa" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
+                        <option value="auto">Adoptar etapa de cada jaula destino (Recomendado)</option>
+                        <option value="mantener">Mantener etapa actual de cada cerdo</option>
+                        @foreach (var et in Model.Data.EtapasOpciones)
+                        {
+                            <option value="@et">Forzar etapa: @et</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            <!-- 1. Selección de múltiples jaulas destino -->
+            <div class="border border-outline-variant rounded-xl overflow-hidden">
+                <div class="px-3 py-2 bg-surface-container-low border-b border-outline-variant flex items-center justify-between">
+                    <span class="font-bold">1. Jaulas Destino (<span id="mov-dest-cnt" class="font-mono text-primary">0</span> elegida(s))</span>
+                    <span class="text-[10px] text-outline">Marca 1 o varias jaulas para repartir</span>
+                </div>
+                <div id="mov-dest-grid" class="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-white"></div>
+            </div>
+
+            <!-- 2. Selección individual de cerdos y asignación por jaula -->
+            <div class="border border-outline-variant rounded-xl overflow-hidden">
+                <div class="px-3 py-2 bg-surface-container-low flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant">
+                    <span class="font-bold">2. Animales a Trasladar (<span id="mov-sel-count" class="font-mono text-primary">0</span>)</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" onclick="toggleTodosMover('todos')" class="px-2 py-0.5 rounded border border-outline-variant bg-white text-[10px] font-bold">Todos</button>
+                        <button type="button" onclick="toggleTodosMover('ninguno')" class="px-2 py-0.5 rounded border border-outline-variant bg-white text-[10px] font-semibold">Ninguno</button>
+                        <button type="button" onclick="toggleTodosMover('Hembra')" class="px-2 py-0.5 rounded border border-pink-300 bg-pink-50 text-pink-900 text-[10px] font-bold">Solo Hembras</button>
+                        <button type="button" onclick="toggleTodosMover('Macho')" class="px-2 py-0.5 rounded border border-blue-300 bg-blue-50 text-blue-900 text-[10px] font-bold">Solo Machos</button>
+                        <span class="text-outline">|</span>
+                        <button type="button" onclick="repartirMoverInfra('equitativo')" class="px-2 py-0.5 rounded bg-primary text-on-primary text-[10px] font-bold">Repartir equit.</button>
+                        <button type="button" onclick="repartirMoverInfra('separar')" class="px-2 py-0.5 rounded bg-indigo-700 text-white text-[10px] font-bold">Separar H / M</button>
+                    </div>
+                </div>
+                <div id="mov-cerdos-list" class="max-h-52 overflow-y-auto divide-y divide-surface-container p-1 bg-surface-container-lowest">
+                    <div class="p-4 text-center text-outline">Selecciona una jaula con cerdos alojados.</div>
+                </div>
+            </div>
+
+            <div>
+                <label class="block font-bold mb-1">Motivo / Observación</label>
+                <input type="text" id="mov-obs" placeholder="Ej. Destete / Separación H y M / Reagrupamiento por peso"
+                       class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
+            </div>
+
+            <div id="mov-cap-alerta" class="px-3 py-2 rounded-xl border text-[11px] font-semibold"></div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant shrink-0">
+                <button type="button" onclick="cerrarModalInf('modal-mover-cerdos-jaula')" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" id="mov-btn-submit" class="px-5 py-2 rounded-xl bg-indigo-700 text-white font-bold hover:bg-indigo-800">Confirmar Distribución</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 @section Scripts {
     <script>
         function cambiarTabInfra(tab) {
@@ -1376,6 +1922,505 @@
                 window.showToast(err.message || 'No se pudieron sincronizar las capacidades.', 'error');
                 btn.disabled = false;
                 btn.innerHTML = prev;
+            }
+        }
+
+        const JAULAS_DATA = @Html.Raw(jaulasJson);
+
+        function findJaulaData(id) {
+            if (!id) return null;
+            return JAULAS_DATA.find(x => (x.id || '').toLowerCase() === id.toLowerCase()) || null;
+        }
+
+        function escHtml(s) {
+            return String(s ?? '').replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[c]);
+        }
+
+        function abrirStatsJaula(jaulaId) {
+            const j = findJaulaData(jaulaId);
+            if (!j) return;
+
+            document.getElementById('st-codigo').textContent = j.codigo || '';
+            document.getElementById('st-etapa').textContent = j.etapaZootecnica || '';
+            document.getElementById('st-galpon').textContent = `${j.galponCodigo || ''} · ${j.galponNombre || ''}`;
+            document.getElementById('st-nombre').textContent = j.nombre || 'Jaula / Corral';
+
+            document.getElementById('st-ocup').textContent = `${j.ocupacionReal} / ${j.capacidadMaxima} (${j.porcentajeOcupacion}%)`;
+            document.getElementById('st-densidad').textContent = j.ocupacionReal > 0
+                ? `${Number(j.densidadM2PorCerdo).toFixed(2)} m²/cerdo · Área ${Number(j.areaM2).toFixed(1)} m²`
+                : `Área ${Number(j.areaM2).toFixed(1)} m² · ${j.capacidadLechones} L / ${j.capacidadAdultos} A`;
+
+            document.getElementById('st-peso-total').textContent = `${Number(j.pesoTotalKg).toFixed(1)} kg`;
+            document.getElementById('st-peso-edad').textContent = j.ocupacionReal > 0
+                ? `Prom: ${Number(j.pesoPromedioKg).toFixed(1)} kg/cerdo · Edad prom: ${j.edadPromedioDias} días`
+                : 'Sin biomasa registrada';
+
+            document.getElementById('st-alim-dia').textContent = `${Number(j.alimentoDiarioRecKg).toFixed(2)} kg/día`;
+            document.getElementById('st-alim-det').textContent = j.ocupacionReal > 0
+                ? `${j.tomasAlDiaRec} tomas × ${Number(j.cantidadPorTomaRecKg).toFixed(2)} kg`
+                : 'Sin cerdos alojados';
+
+            document.getElementById('st-alim-real').textContent = `Hoy: ${Number(j.alimentoConsumidoHoyKg).toFixed(2)} kg`;
+            const difTxt = j.alimentoDiarioRecKg > 0
+                ? ` · Hoy vs Rec: ${j.variacionConsumoHoyPct >= 0 ? '+' : ''}${Number(j.variacionConsumoHoyPct).toFixed(1)}%`
+                : '';
+            document.getElementById('st-alim-7d').textContent = `Últ. 7 días: ${Number(j.alimentoConsumido7DiasKg).toFixed(1)} kg (${Number(j.alimentoPromedioDiarioReal7DiasKg).toFixed(2)} kg/d)${difTxt}`;
+
+            document.getElementById('st-formula').textContent = j.formulaAlimentoRec || 'Sin ración asignada (jaula vacía)';
+            document.getElementById('st-proy').textContent = j.ocupacionReal > 0
+                ? `${Number(j.alimentoSemanalRecKg).toFixed(1)} kg/sem · ${Number(j.alimentoMensualRecKg).toFixed(1)} kg/mes`
+                : '—';
+            document.getElementById('st-horarios').textContent = j.horariosSugeridosRec || '—';
+
+            const btnIng = document.getElementById('st-btn-ingresar');
+            if (btnIng) btnIng.onclick = () => { cerrarModalInf('modal-stats-jaula'); abrirIngresarCerdosJaula(j.id, 'mapa'); };
+
+            const btnMov = document.getElementById('st-btn-mover');
+            if (btnMov) {
+                btnMov.disabled = (j.ocupacionReal || 0) === 0;
+                btnMov.classList.toggle('opacity-50', btnMov.disabled);
+                btnMov.classList.toggle('cursor-not-allowed', btnMov.disabled);
+                btnMov.onclick = () => { cerrarModalInf('modal-stats-jaula'); abrirMoverCerdosJaula(j.id, 'mapa'); };
+            }
+
+            const alimJaulaCod = document.getElementById('st-alim-jaulacod');
+            if (alimJaulaCod) alimJaulaCod.value = j.codigo || '';
+            const alimCant = document.getElementById('st-alim-cant');
+            if (alimCant) alimCant.value = j.alimentoDiarioRecKg > 0 ? Number(j.alimentoDiarioRecKg).toFixed(2) : '';
+            const alimLote = document.getElementById('st-alim-lote');
+            if (alimLote && j.lotePrincipalId) alimLote.value = j.lotePrincipalId;
+            const alimIns = document.getElementById('st-alim-insumo');
+            if (alimIns && j.formulaAlimentoRec) {
+                const match = Array.from(alimIns.options).find(o => o.text.toLowerCase().includes(j.formulaAlimentoRec.toLowerCase()));
+                if (match) alimIns.value = match.value;
+            }
+
+            const cerdos = Array.isArray(j.cerdos) ? j.cerdos : [];
+            document.getElementById('st-tabla-count').textContent = `${cerdos.length} animal(es)`;
+            const tbody = document.getElementById('st-tabla-body');
+            if (cerdos.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-outline">No hay cerdos activos alojados en esta jaula.</td></tr>';
+            } else {
+                tbody.innerHTML = cerdos.map(c => `
+                    <tr class="hover:bg-surface-container-low/40">
+                        <td class="py-1.5 px-3 font-mono font-bold text-primary">${escHtml(c.crotal)}</td>
+                        <td class="py-1.5 px-2">${escHtml(c.sexo)}</td>
+                        <td class="py-1.5 px-2 text-right font-mono">${c.edadDias} d</td>
+                        <td class="py-1.5 px-2 text-right font-mono font-bold">${Number(c.pesoActualKg).toFixed(1)} kg</td>
+                        <td class="py-1.5 px-2">${escHtml(c.etapaActual)}</td>
+                        <td class="py-1.5 px-2 font-mono">${escHtml(c.loteCodigo || '—')}</td>
+                        <td class="py-1.5 px-2">${c.origenIngreso === 'compra_externa' ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">Compra</span>' : '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold">Nacimiento</span>'}</td>
+                        <td class="py-1.5 px-3 text-right font-mono text-emerald-800 font-bold">${Number(c.consumoDiarioRecKg).toFixed(2)} kg/d</td>
+                    </tr>`).join('');
+            }
+
+            abrirModalInf('modal-stats-jaula');
+        }
+
+        let ingDistRows = [];
+
+        function abrirIngresarCerdosJaula(jaulaId, returnTab) {
+            if (returnTab) {
+                const inpTab = document.getElementById('ing-tab');
+                if (inpTab) inpTab.value = returnTab;
+            }
+            const hEl = document.getElementById('ing-hembras');
+            const mEl = document.getElementById('ing-machos');
+            const cEl = document.getElementById('ing-cant');
+            if (hEl && mEl && cEl) {
+                const h = Math.max(0, parseInt(hEl.value || '1', 10) || 0);
+                const m = Math.max(0, parseInt(mEl.value || '0', 10) || 0);
+                cEl.value = String(Math.max(1, h + m));
+            }
+            const targetH = parseInt(hEl?.value || '1', 10) || 0;
+            const targetM = parseInt(mEl?.value || '0', 10) || 0;
+            const picked = jaulaId || (JAULAS_DATA.find(x => x.activo)?.id || '');
+            ingDistRows = JAULAS_DATA.filter(x => x.activo).map(j => {
+                const isSel = picked && j.id.toLowerCase() === picked.toLowerCase();
+                return { jaula: j, checked: isSel, h: isSel ? targetH : 0, m: isSel ? targetM : 0 };
+            });
+            if (!ingDistRows.some(r => r.checked) && ingDistRows.length > 0) {
+                ingDistRows[0].checked = true;
+                ingDistRows[0].h = targetH;
+                ingDistRows[0].m = targetM;
+            }
+            renderIngDistGrid();
+            actualizarPreviewIngresoJaula();
+            abrirModalInf('modal-ingresar-cerdos-jaula');
+        }
+
+        function renderIngDistGrid() {
+            const listEl = document.getElementById('ing-dist-list');
+            const capInfo = document.getElementById('ing-cap-info');
+            const cntEl = document.getElementById('ing-jaulas-cnt');
+            if (!listEl) return;
+
+            listEl.innerHTML = ingDistRows.map((r, idx) => {
+                const j = r.jaula;
+                const add = r.checked ? (r.h + r.m) : 0;
+                const proy = (j.ocupacionReal || 0) + add;
+                const exc = j.capacidadMaxima > 0 && proy > j.capacidadMaxima;
+                return `
+                    <div class="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 ${r.checked ? 'bg-primary-fixed/15' : ''}">
+                        <label class="flex items-center gap-2 min-w-[180px] flex-1 cursor-pointer">
+                            <input type="checkbox" ${r.checked ? 'checked' : ''} onchange="toggleIngJaula(${idx}, this.checked)" class="rounded text-primary" />
+                            <span class="min-w-0">
+                                <span class="font-bold text-on-surface block truncate">${escHtml(j.galponCodigo)} · ${escHtml(j.codigo)} — ${escHtml(j.nombre)}</span>
+                                <span class="text-[10px] text-outline">${escHtml(j.etapaZootecnica)} · ${j.ocupacionReal}/${j.capacidadMaxima} ${add > 0 ? `→ <strong class="${exc ? 'text-amber-800' : 'text-emerald-800'}">${proy}/${j.capacidadMaxima}</strong>` : ''}</span>
+                            </span>
+                        </label>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span class="text-[10px] font-bold text-pink-800">H:</span>
+                            <input type="number" min="0" max="500" value="${r.h}" ${r.checked ? '' : 'disabled'} oninput="cambiarIngCant(${idx}, 'h', this.value)"
+                                   class="w-12 px-1 py-0.5 rounded border border-pink-300 text-center font-bold disabled:opacity-40" />
+                            <span class="text-[10px] font-bold text-blue-800">M:</span>
+                            <input type="number" min="0" max="500" value="${r.m}" ${r.checked ? '' : 'disabled'} oninput="cambiarIngCant(${idx}, 'm', this.value)"
+                                   class="w-12 px-1 py-0.5 rounded border border-blue-300 text-center font-bold disabled:opacity-40" />
+                        </div>
+                    </div>`;
+            }).join('');
+
+            const sel = ingDistRows.filter(r => r.checked);
+            if (cntEl) cntEl.textContent = String(sel.length);
+            const sumH = sel.reduce((s, r) => s + r.h, 0);
+            const sumM = sel.reduce((s, r) => s + r.m, 0);
+            const targetH = parseInt(document.getElementById('ing-hembras')?.value || '0', 10) || 0;
+            const targetM = parseInt(document.getElementById('ing-machos')?.value || '0', 10) || 0;
+            if (capInfo) {
+                const ok = sumH === targetH && sumM === targetM && (sumH + sumM) > 0;
+                capInfo.className = ok
+                    ? 'px-3 py-1.5 border-t border-outline-variant text-[10px] font-semibold bg-emerald-50 text-emerald-900'
+                    : 'px-3 py-1.5 border-t border-outline-variant text-[10px] font-bold bg-amber-50 text-amber-900';
+                capInfo.textContent = ok
+                    ? `Distribución lista: ${sumH} H + ${sumM} M = ${sumH + sumM} cerdo(s) en ${sel.length} jaula(s).`
+                    : `Asignado: ${sumH} H / ${sumM} M (meta arriba: ${targetH} H / ${targetM} M).`;
+            }
+        }
+
+        function onCambioSexoIngreso(origen) {
+            const hEl = document.getElementById('ing-hembras');
+            const mEl = document.getElementById('ing-machos');
+            const cEl = document.getElementById('ing-cant');
+            if (!hEl || !mEl || !cEl) return;
+            if (origen === 'hm') {
+                const h = Math.max(0, parseInt(hEl.value || '0', 10) || 0);
+                const m = Math.max(0, parseInt(mEl.value || '0', 10) || 0);
+                cEl.value = String(Math.max(1, h + m));
+            } else {
+                const tot = Math.max(1, parseInt(cEl.value || '1', 10) || 1);
+                const h = Math.ceil(tot / 2);
+                hEl.value = String(h);
+                mEl.value = String(tot - h);
+            }
+            const sel = ingDistRows.filter(r => r.checked);
+            if (sel.length === 1) {
+                sel[0].h = parseInt(hEl.value || '0', 10) || 0;
+                sel[0].m = parseInt(mEl.value || '0', 10) || 0;
+                renderIngDistGrid();
+            } else if (sel.length > 1) {
+                distribuirAutoInfraIngreso('equitativo');
+            }
+            actualizarPreviewIngresoJaula();
+        }
+
+        function toggleIngJaula(idx, checked) {
+            if (!ingDistRows[idx]) return;
+            ingDistRows[idx].checked = checked;
+            if (!checked) { ingDistRows[idx].h = 0; ingDistRows[idx].m = 0; }
+            if (ingDistRows.some(r => r.checked)) distribuirAutoInfraIngreso('equitativo');
+            else renderIngDistGrid();
+        }
+
+        function cambiarIngCant(idx, field, val) {
+            if (!ingDistRows[idx]) return;
+            ingDistRows[idx][field] = Math.max(0, parseInt(val || '0', 10) || 0);
+            const sel = ingDistRows.filter(r => r.checked);
+            const sumH = sel.reduce((s, r) => s + r.h, 0);
+            const sumM = sel.reduce((s, r) => s + r.m, 0);
+            document.getElementById('ing-hembras').value = String(sumH);
+            document.getElementById('ing-machos').value = String(sumM);
+            document.getElementById('ing-cant').value = String(Math.max(1, sumH + sumM));
+            renderIngDistGrid();
+            actualizarPreviewIngresoJaula();
+        }
+
+        function distribuirAutoInfraIngreso(modo) {
+            const targetH = Math.max(0, parseInt(document.getElementById('ing-hembras')?.value || '0', 10) || 0);
+            const targetM = Math.max(0, parseInt(document.getElementById('ing-machos')?.value || '0', 10) || 0);
+            let sel = ingDistRows.filter(r => r.checked);
+            if (sel.length === 0) {
+                ingDistRows.slice(0, modo === 'separar' ? 2 : 1).forEach(r => { r.checked = true; });
+                sel = ingDistRows.filter(r => r.checked);
+            }
+            if (sel.length === 0) return;
+            sel.forEach(r => { r.h = 0; r.m = 0; });
+            if (modo === 'separar' && sel.length >= 2) {
+                const half = Math.ceil(sel.length / 2);
+                const hB = sel.slice(0, half);
+                const mB = sel.slice(half);
+                for (let i = 0; i < targetH; i++) hB[i % hB.length].h++;
+                for (let i = 0; i < targetM; i++) mB[i % mB.length].m++;
+            } else {
+                for (let i = 0; i < targetH; i++) sel[i % sel.length].h++;
+                for (let i = 0; i < targetM; i++) sel[(i + (targetH % sel.length)) % sel.length].m++;
+            }
+            renderIngDistGrid();
+        }
+
+        function prepararEnvioIngresoJaula() {
+            const sel = ingDistRows.filter(r => r.checked && (r.h + r.m) > 0);
+            if (sel.length === 0) {
+                window.showToast('Asigna al menos 1 cerdo en al menos una jaula.', 'error');
+                return false;
+            }
+            const sumH = sel.reduce((s, r) => s + r.h, 0);
+            const sumM = sel.reduce((s, r) => s + r.m, 0);
+            document.getElementById('ing-hembras').value = String(sumH);
+            document.getElementById('ing-machos').value = String(sumM);
+            document.getElementById('ing-cant').value = String(sumH + sumM);
+            document.getElementById('ing-jaula').value = sel[0].jaula.id;
+            document.getElementById('ing-dist-json').value = JSON.stringify(sel.map(r => ({
+                jaulaCorralId: r.jaula.id,
+                cantidadHembras: r.h,
+                cantidadMachos: r.m
+            })));
+            return true;
+        }
+
+        function actualizarPreviewIngresoJaula() {
+            const h = Math.max(0, parseInt(document.getElementById('ing-hembras')?.value || '0', 10) || 0);
+            const m = Math.max(0, parseInt(document.getElementById('ing-machos')?.value || '0', 10) || 0);
+            const cant = Math.max(1, h + m || parseInt(document.getElementById('ing-cant')?.value || '1', 10) || 1);
+
+            const origen = document.getElementById('ing-origen')?.value || 'nacimiento_granja';
+            const compraBox = document.getElementById('ing-compra-box');
+            if (compraBox) compraBox.classList.toggle('hidden', origen !== 'compra_externa');
+
+            const crearLote = document.getElementById('ing-crear-lote')?.checked || false;
+            document.getElementById('ing-lote-existente-wrap')?.classList.toggle('hidden', crearLote);
+            document.getElementById('ing-lote-nuevo-wrap')?.classList.toggle('hidden', !crearLote);
+
+            const pref = (document.getElementById('ing-prefijo')?.value || 'CR-').trim().toUpperCase();
+            const numIni = Math.max(1, parseInt(document.getElementById('ing-numini')?.value || '1', 10) || 1);
+            const pad = n => String(n).padStart(3, '0');
+            const prevEl = document.getElementById('ing-crotal-preview');
+            if (prevEl) {
+                prevEl.textContent = cant === 1
+                    ? `Se generará 1 cerdo (${h}H / ${m}M) con crotal: ${pref}${pad(numIni)}`
+                    : `Se generarán ${cant} cerdos (${h} Hembras, ${m} Machos) con rango: ${pref}${pad(numIni)} .. ${pref}${pad(numIni + cant - 1)}`;
+            }
+        }
+
+        const movInfraState = { origenId: '', destSet: new Set(), pigs: [] };
+
+        function abrirMoverCerdosJaula(jaulaOrigenId, returnTab) {
+            if (returnTab) {
+                const inpTab = document.getElementById('mov-tab');
+                if (inpTab) inpTab.value = returnTab;
+            }
+            const selO = document.getElementById('mov-origen');
+            if (jaulaOrigenId && selO) {
+                const opt = Array.from(selO.options).find(o => o.value.toLowerCase() === jaulaOrigenId.toLowerCase());
+                if (opt) selO.value = opt.value;
+            }
+            cargarCerdosOrigenMover();
+            abrirModalInf('modal-mover-cerdos-jaula');
+        }
+
+        function cargarCerdosOrigenMover() {
+            const origId = document.getElementById('mov-origen')?.value || '';
+            movInfraState.origenId = origId;
+            movInfraState.destSet.clear();
+            const candidatas = JAULAS_DATA.filter(x => x.activo && x.id.toLowerCase() !== origId.toLowerCase());
+            if (candidatas.length > 0) movInfraState.destSet.add(candidatas[0].id);
+
+            const j = findJaulaData(origId);
+            const cerdos = j && Array.isArray(j.cerdos) ? j.cerdos : [];
+            movInfraState.pigs = cerdos.map(c => ({
+                id: c.id,
+                crotal: c.crotal,
+                sexo: c.sexo,
+                edadDias: c.edadDias,
+                pesoActualKg: c.pesoActualKg,
+                etapaActual: c.etapaActual,
+                loteCodigo: c.loteCodigo,
+                checked: true,
+                destId: ''
+            }));
+            renderMoverInfraUI();
+        }
+
+        function renderMoverInfraUI() {
+            const destGrid = document.getElementById('mov-dest-grid');
+            const listEl = document.getElementById('mov-cerdos-list');
+            const destinos = JAULAS_DATA.filter(j => movInfraState.destSet.has(j.id));
+            const countsPerDest = {};
+            movInfraState.pigs.filter(p => p.checked && p.destId).forEach(p => {
+                countsPerDest[p.destId] = (countsPerDest[p.destId] || 0) + 1;
+            });
+
+            if (destGrid) {
+                destGrid.innerHTML = JAULAS_DATA.filter(j => j.activo).map(j => {
+                    const esOrig = j.id.toLowerCase() === movInfraState.origenId.toLowerCase();
+                    const checked = movInfraState.destSet.has(j.id);
+                    const add = countsPerDest[j.id] || 0;
+                    const proy = (j.ocupacionReal || 0) + add;
+                    const exc = j.capacidadMaxima > 0 && proy > j.capacidadMaxima;
+                    return `
+                        <label class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] ${esOrig ? 'opacity-45 bg-stone-50 border-stone-200 cursor-not-allowed' : checked ? 'border-primary bg-primary-fixed/20 cursor-pointer' : 'border-outline-variant hover:bg-surface-container-low cursor-pointer'}">
+                            <span class="flex items-center gap-2 min-w-0">
+                                <input type="checkbox" ${checked ? 'checked' : ''} ${esOrig ? 'disabled' : ''} onchange="toggleMovDestInfra('${j.id}', this.checked)" class="rounded text-primary" />
+                                <span class="min-w-0">
+                                    <span class="font-bold text-on-surface block truncate">${escHtml(j.galponCodigo)} · ${escHtml(j.codigo)} — ${escHtml(j.nombre)}</span>
+                                    <span class="text-[10px] text-outline">${escHtml(j.etapaZootecnica)} · ${j.ocupacionReal}/${j.capacidadMaxima}</span>
+                                </span>
+                            </span>
+                            ${add > 0 ? `<span class="shrink-0 font-mono text-[10px] px-1.5 py-0.5 rounded ${exc ? 'bg-amber-100 text-amber-900 font-bold' : 'bg-emerald-100 text-emerald-800 font-bold'}">+${add} (${proy}/${j.capacidadMaxima})</span>` : ''}
+                        </label>`;
+                }).join('');
+            }
+
+            const cntDestEl = document.getElementById('mov-dest-cnt');
+            if (cntDestEl) cntDestEl.textContent = String(destinos.length);
+
+            const defDest = destinos[0]?.id || '';
+            movInfraState.pigs.forEach(p => {
+                if (!p.destId || !movInfraState.destSet.has(p.destId)) p.destId = defDest;
+            });
+
+            if (listEl) {
+                if (movInfraState.pigs.length === 0) {
+                    listEl.innerHTML = '<div class="p-4 text-center text-outline">Esta jaula no tiene cerdos activos para mover.</div>';
+                } else {
+                    const optsHtml = destinos.length === 0
+                        ? '<option value="">Selecciona jaula destino arriba</option>'
+                        : destinos.map(d => `<option value="${d.id}">${escHtml(d.codigo)} (${escHtml(d.etapaZootecnica)})</option>`).join('');
+                    listEl.innerHTML = movInfraState.pigs.map((c, idx) => {
+                        const esH = (c.sexo || '').toLowerCase().includes('hembra');
+                        const sB = esH
+                            ? '<span class="px-1.5 py-0.5 rounded bg-pink-50 text-pink-800 border border-pink-200 font-bold text-[10px]">H</span>'
+                            : '<span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold text-[10px]">M</span>';
+                        return `
+                            <div class="flex items-center justify-between gap-2 px-3 py-1.5 ${c.checked ? 'bg-white' : 'bg-stone-50/70 opacity-65'}">
+                                <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                                    <input type="checkbox" ${c.checked ? 'checked' : ''} onchange="toggleCerdoMoverInfra(${idx}, this.checked)" class="rounded text-primary" />
+                                    <span class="font-mono font-bold text-primary">${escHtml(c.crotal)}</span>
+                                    ${sB}
+                                    <span class="text-outline truncate">${c.edadDias}d · ${Number(c.pesoActualKg).toFixed(1)} kg · ${escHtml(c.etapaActual)} ${c.loteCodigo ? '· ' + escHtml(c.loteCodigo) : ''}</span>
+                                </label>
+                                <select ${c.checked && destinos.length > 0 ? '' : 'disabled'} onchange="cambiarDestCerdoInfra(${idx}, this.value)"
+                                        class="px-2 py-1 rounded-lg border border-outline-variant bg-white text-[11px] font-semibold max-w-[180px]">
+                                    ${optsHtml}
+                                </select>
+                            </div>`;
+                    }).join('');
+
+                    const sels = listEl.querySelectorAll('select');
+                    movInfraState.pigs.forEach((p, idx) => {
+                        if (sels[idx] && p.destId) sels[idx].value = p.destId;
+                    });
+                }
+            }
+
+            const selCount = movInfraState.pigs.filter(p => p.checked && p.destId).length;
+            const countEl = document.getElementById('mov-sel-count');
+            if (countEl) countEl.textContent = `${selCount} / ${movInfraState.pigs.length} selec.`;
+
+            const btnSubmit = document.getElementById('mov-btn-submit');
+            if (btnSubmit) btnSubmit.disabled = (selCount === 0 || destinos.length === 0);
+
+            const alerta = document.getElementById('mov-cap-alerta');
+            if (alerta) {
+                if (selCount === 0 || destinos.length === 0) {
+                    alerta.className = 'px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-[11px] font-semibold';
+                    alerta.textContent = 'Selecciona al menos 1 jaula destino y 1 animal para distribuir.';
+                } else {
+                    const detalle = destinos
+                        .filter(d => (countsPerDest[d.id] || 0) > 0)
+                        .map(d => `${d.codigo}: ${countsPerDest[d.id]} cab.`);
+                    alerta.className = 'px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 text-[11px] font-semibold';
+                    alerta.textContent = `Se trasladarán ${selCount} cerdo(s) → ${detalle.join(' · ')}`;
+                }
+            }
+        }
+
+        function toggleMovDestInfra(id, checked) {
+            if (checked) movInfraState.destSet.add(id);
+            else movInfraState.destSet.delete(id);
+            if (movInfraState.destSet.size > 1) repartirMoverInfra('equitativo');
+            else renderMoverInfraUI();
+        }
+
+        function toggleCerdoMoverInfra(idx, checked) {
+            if (!movInfraState.pigs[idx]) return;
+            movInfraState.pigs[idx].checked = checked;
+            renderMoverInfraUI();
+        }
+
+        function cambiarDestCerdoInfra(idx, destId) {
+            if (!movInfraState.pigs[idx]) return;
+            movInfraState.pigs[idx].destId = destId;
+            renderMoverInfraUI();
+        }
+
+        function toggleTodosMover(modo) {
+            movInfraState.pigs.forEach(p => {
+                if (modo === true || modo === 'todos') p.checked = true;
+                else if (modo === false || modo === 'ninguno') p.checked = false;
+                else if (modo === 'Hembra') p.checked = (p.sexo || '').toLowerCase().includes('hembra');
+                else if (modo === 'Macho') p.checked = !(p.sexo || '').toLowerCase().includes('hembra');
+            });
+            renderMoverInfraUI();
+        }
+
+        function repartirMoverInfra(modo) {
+            const destinos = JAULAS_DATA.filter(j => movInfraState.destSet.has(j.id));
+            if (destinos.length === 0) return;
+            const activos = movInfraState.pigs.filter(p => p.checked);
+            if (modo === 'separar' && destinos.length >= 2) {
+                const half = Math.ceil(destinos.length / 2);
+                const hD = destinos.slice(0, half);
+                const mD = destinos.slice(half);
+                let hi = 0, mi = 0;
+                activos.forEach(p => {
+                    if ((p.sexo || '').toLowerCase().includes('hembra')) p.destId = hD[hi++ % hD.length].id;
+                    else p.destId = mD[mi++ % mD.length].id;
+                });
+            } else {
+                activos.forEach((p, idx) => { p.destId = destinos[idx % destinos.length].id; });
+            }
+            renderMoverInfraUI();
+        }
+
+        async function enviarDistribucionMoverInfra(e) {
+            e.preventDefault();
+            const nuevaEtapa = document.getElementById('mov-etapa')?.value || 'auto';
+            const observaciones = document.getElementById('mov-obs')?.value || '';
+            const porDest = {};
+            movInfraState.pigs.filter(p => p.checked && p.destId).forEach(p => {
+                if (!porDest[p.destId]) porDest[p.destId] = [];
+                porDest[p.destId].push(p.id);
+            });
+            const asignaciones = Object.keys(porDest).map(k => ({ jaulaDestinoId: k, cerdoIds: porDest[k] }));
+            if (asignaciones.length === 0) {
+                window.showToast('Selecciona al menos un cerdo y una jaula destino.', 'error');
+                return;
+            }
+            try {
+                const res = await fetch('/api/v1/cerdos/distribuir-traslado', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ asignaciones, nuevaEtapa, observaciones })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'No se pudo completar el traslado.');
+                cerrarModalInf('modal-mover-cerdos-jaula');
+                window.showToast(data.message || 'Distribución completada.', 'ok');
+                setTimeout(() => window.location.reload(), 650);
+            } catch (err) {
+                window.showToast(err.message || 'Error al distribuir traslado.', 'error');
             }
         }
     </script>

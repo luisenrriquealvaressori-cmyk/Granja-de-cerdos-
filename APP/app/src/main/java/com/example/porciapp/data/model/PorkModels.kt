@@ -62,6 +62,15 @@ data class ReproductiveEventRecord(
     val promedioPesoVivo: Double get() = if (lechonesVivos > 0) pesoCamadaKg / lechonesVivos else 0.0
 }
 
+data class FeedMixComponent(
+    val tipoAlimento: String,
+    val siloCodigo: String = "",
+    val siloOrigen: String = "",
+    val unidad: String = "Kg",
+    val cantidadUnidad: Double = 0.0,
+    val cantidadKg: Double = 0.0
+)
+
 data class FeedSupplyRecord(
     val id: String = UUID.randomUUID().toString(),
     val galponLote: String,
@@ -76,7 +85,8 @@ data class FeedSupplyRecord(
     val observacionAdicional: String,
     val sincronizado: Boolean = false,
     val siloCodigo: String = "",
-    val horarioToma: String = ""
+    val horarioToma: String = "",
+    val componentesMezcla: List<FeedMixComponent> = emptyList()
 ) {
     val racionPorAnimal: Double get() = if (animalesCount > 0) cantidadKg / animalesCount else 0.0
 }
