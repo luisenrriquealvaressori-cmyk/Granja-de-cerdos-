@@ -31,23 +31,21 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+            <a href="/Cerdos"
+               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface text-xs font-bold hover:bg-surface-container transition">
+                <span class="material-symbols-outlined text-[16px]">inventory</span>
+                <span>Gestionar en Padrón (/Cerdos)</span>
+            </a>
             @if (RoleService.PuedeRegistrarPartos)
             {
-                <button type="button" onclick="abrirModalApartarCerda()"
-                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-pink-300 bg-pink-50 text-pink-950 text-xs font-bold hover:bg-pink-100 transition">
-                    <span class="material-symbols-outlined text-[16px]">bookmark_add</span>
-                    <span>Apartar del Padrón (@Model.Data.HembrasCandidatasPadron.Count)</span>
-                </button>
-                <button type="button" onclick="abrirModalCerda()"
-                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface text-xs font-bold hover:bg-surface-container transition">
-                    <span class="material-symbols-outlined text-[16px]">female</span>
-                    <span>+ Nueva Cerda</span>
-                </button>
-                <button type="button" onclick="abrirModalVerraco()"
-                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface text-xs font-bold hover:bg-surface-container transition">
-                    <span class="material-symbols-outlined text-[16px]">male</span>
-                    <span>+ Nuevo Verraco</span>
-                </button>
+                @if (Model.Data.HembrasCandidatasPadron.Count > 0)
+                {
+                    <button type="button" onclick="abrirModalApartarCerda()"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-pink-300 bg-pink-50 text-pink-950 text-xs font-bold hover:bg-pink-100 transition">
+                        <span class="material-symbols-outlined text-[16px]">bookmark_add</span>
+                        <span>Apartar del Padrón (@Model.Data.HembrasCandidatasPadron.Count)</span>
+                    </button>
+                }
                 <button type="button" onclick="abrirModalServicioIA()"
                         class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-primary/40 bg-primary-fixed/40 text-primary text-xs font-bold hover:bg-primary hover:text-on-primary transition">
                     <span class="material-symbols-outlined text-[16px]">biotech</span>
@@ -57,6 +55,11 @@
                         class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-bold hover:bg-teal-800 transition shadow-xs">
                     <span class="material-symbols-outlined text-[16px]">child_care</span>
                     <span>Registrar Parto</span>
+                </button>
+                <button type="button" onclick="abrirModalRegistrarDestete()"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-700 text-white text-xs font-bold hover:bg-amber-800 transition shadow-xs">
+                    <span class="material-symbols-outlined text-[16px]">crib</span>
+                    <span>Registrar Destete</span>
                 </button>
             }
             else
@@ -302,8 +305,8 @@
         <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
             <div class="p-4 border-b border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <h2 class="text-sm font-bold font-headline text-on-surface">Padrón de Hembras Reproductoras</h2>
-                    <p class="text-[11px] text-on-surface-variant">Inventario real desde <code class="font-mono">cerdas_reproductoras</code></p>
+                    <h2 class="text-sm font-bold font-headline text-on-surface">Padrón de Hembras con Fin Reproductivo</h2>
+                    <p class="text-[11px] text-on-surface-variant">Sincronizado automáticamente con las hembras marcadas con <strong class="text-on-surface">Fin = Reproducción</strong> en <a href="/Cerdos" class="text-primary font-bold underline">/Cerdos</a> para registrar sus eventos reproductivos.</p>
                 </div>
                 <input type="text" id="filtro-cerda-padron" oninput="filtrarPadronCerdas()"
                        placeholder="Buscar caravana, genética o estado..."
@@ -346,20 +349,30 @@
                                 data-search="@($"{c.Caravana} {c.Rfid} {c.Genetica} {estadoClean}".ToLowerInvariant())">
                                 <td class="py-3 px-4 font-mono">
                                     <div class="font-bold text-on-surface flex items-center gap-1.5 flex-wrap">
-                                        <span>@c.Caravana</span>
+                                        <a href="/Cerdos?busqueda=@c.Caravana" class="hover:text-primary hover:underline">@c.Caravana</a>
                                         @if (!c.Activa)
                                         {
                                             <span class="px-1.5 py-0.5 rounded bg-surface-container-high text-[9px] font-bold text-outline uppercase">Inactiva</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(c.LoteCodigoPadron))
+                                        {
+                                            <span class="px-1.5 py-0.5 rounded bg-surface-container text-primary text-[9px] font-bold">@c.LoteCodigoPadron</span>
                                         }
                                         @if (c.CerdoIndividualId.HasValue || c.OrigenApartado == "apartada_padron")
                                         {
                                             <a href="/Cerdos?busqueda=@c.Caravana" title="Ver ficha vinculada en el Padrón General de Cerdos"
                                                class="px-1.5 py-0.5 rounded bg-pink-50 text-pink-900 border border-pink-200 text-[9px] font-sans font-bold hover:bg-pink-100">
-                                                @(c.OrigenApartado == "apartada_padron" ? "Apartada del Padrón" : "En Padrón")
+                                                Fin Reproducción
                                             </a>
                                         }
                                     </div>
-                                    <div class="text-[10px] text-outline">@(string.IsNullOrWhiteSpace(c.Rfid) ? "Sin RFID" : c.Rfid) · @(string.IsNullOrWhiteSpace(c.JaulaNumero) ? c.GalponNombre : $"{c.GalponNombre} / {c.JaulaNumero}")</div>
+                                    <div class="text-[10px] text-outline">
+                                        @(string.IsNullOrWhiteSpace(c.Rfid) ? "Sin RFID" : c.Rfid) · @(string.IsNullOrWhiteSpace(c.JaulaNumero) ? c.GalponNombre : $"{c.GalponNombre} / {c.JaulaNumero}")
+                                        @if (c.EdadDiasPadron.HasValue || c.PesoActualKgPadron.HasValue)
+                                        {
+                                            <span> · @(c.EdadDiasPadron.HasValue ? $"{c.EdadDiasPadron} d" : "")@(c.EdadDiasPadron.HasValue && c.PesoActualKgPadron.HasValue ? " / " : "")@(c.PesoActualKgPadron.HasValue ? $"{c.PesoActualKgPadron.Value:N1} kg" : "")</span>
+                                        }
+                                    </div>
                                 </td>
                                 <td class="py-3 px-4 font-medium text-on-surface">@c.Genetica</td>
                                 <td class="py-3 px-3 text-center font-mono font-bold">@c.Paridad</td>
@@ -384,38 +397,15 @@
                                                         class="px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-700 hover:text-white text-teal-900 text-[11px] font-bold transition">
                                                     + Parto
                                                 </button>
+                                                <button type="button" onclick="abrirModalRegistrarDestete('@c.Id', '@c.Caravana')"
+                                                        class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-700 hover:text-white text-amber-900 text-[11px] font-bold transition">
+                                                    + Destete
+                                                </button>
                                             }
-                                            <button type="button" onclick="editarCerda(this)"
-                                                    data-id="@c.Id"
-                                                    data-caravana="@c.Caravana"
-                                                    data-rfid="@c.Rfid"
-                                                    data-lineaid="@(c.LineaGeneticaId?.ToString() ?? "")"
-                                                    data-galponid="@(c.GalponId?.ToString() ?? "")"
-                                                    data-jaula="@c.JaulaNumero"
-                                                    data-fnac="@(c.FechaNacimiento?.ToString("yyyy-MM-dd") ?? "")"
-                                                    data-fing="@(c.FechaIngresoHato?.ToString("yyyy-MM-dd") ?? "")"
-                                                    data-paridad="@c.Paridad"
-                                                    data-estado="@c.Estado"
-                                                    data-san="@c.EstatusSanitario"
-                                                    data-prol="@c.Prolificidad.ToString("0.00", inv)"
-                                                    data-origap="@c.OrigenApartado"
-                                                    data-fap="@(c.FechaApartado?.ToString("yyyy-MM-dd") ?? "")"
-                                                    class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
-                                                Editar
-                                            </button>
-                                            <form method="post" asp-page-handler="ToggleCerda" class="inline">
-                                                <input type="hidden" name="id" value="@c.Id" />
-                                                <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
-                                                    @(c.Activa ? "Baja" : "Activar")
-                                                </button>
-                                            </form>
-                                            <form method="post" asp-page-handler="EliminarCerda" class="inline"
-                                                  onsubmit="return confirm('¿Eliminar la cerda @c.Caravana? Si tiene partos o servicios previos se desactivará de forma segura.');">
-                                                <input type="hidden" name="id" value="@c.Id" />
-                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar cerda">
-                                                    <span class="material-symbols-outlined text-[15px]">delete</span>
-                                                </button>
-                                            </form>
+                                            <a href="/Cerdos?busqueda=@c.Caravana"
+                                               class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
+                                                Ver Padrón
+                                            </a>
                                         </div>
                                     </td>
                                 }
@@ -509,19 +499,16 @@
     <!-- TAB 4: VERRACOS & DOSIS SEMINALES -->
     <div id="tab-verracos" class="tab-repro-panel hidden">
         <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
-            <div class="p-4 border-b border-outline-variant flex items-center justify-between gap-3">
+            <div class="p-4 border-b border-outline-variant flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <h2 class="text-sm font-bold font-headline text-on-surface">Catálogo de Verracos y Lotes de Semen IA</h2>
-                    <p class="text-[11px] text-on-surface-variant">Tabla <code class="font-mono">verracos_semen</code> sincronizada con eventos de inseminación</p>
+                    <h2 class="text-sm font-bold font-headline text-on-surface">Sementales y Lotes de Semen IA</h2>
+                    <p class="text-[11px] text-on-surface-variant">Incluye automáticamente los machos enteros marcados con <strong class="text-on-surface">Fin = Reproducción</strong> en <a href="/Cerdos" class="text-primary font-bold underline">/Cerdos</a> para usarlos en Servicios IA.</p>
                 </div>
-                @if (RoleService.PuedeRegistrarPartos)
-                {
-                    <button type="button" onclick="abrirModalVerraco()"
-                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-secondary transition">
-                        <span class="material-symbols-outlined text-[16px]">add</span>
-                        <span>Nuevo Verraco / Dosis</span>
-                    </button>
-                }
+                <a href="/Cerdos"
+                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-outline-variant bg-surface text-on-surface text-xs font-bold hover:bg-surface-container transition">
+                    <span class="material-symbols-outlined text-[16px]">inventory</span>
+                    <span>Gestionar Machos en /Cerdos</span>
+                </a>
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse text-xs">
@@ -531,12 +518,9 @@
                             <th class="py-2.5 px-3">Línea Genética</th>
                             <th class="py-2.5 px-3">Tipo Reproductor</th>
                             <th class="py-2.5 px-3 text-center">Viabilidad / Conc.</th>
-                            <th class="py-2.5 px-3">Lote Dosis / Recepción</th>
+                            <th class="py-2.5 px-3">Ubicación Padrón / Dosis</th>
                             <th class="py-2.5 px-3 text-center">Estado</th>
-                            @if (RoleService.PuedeRegistrarPartos)
-                            {
-                                <th class="py-2.5 px-4 text-right">Acciones</th>
-                            }
+                            <th class="py-2.5 px-4 text-right">Ficha</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-surface-container">
@@ -544,7 +528,13 @@
                         {
                             <tr class="hover:bg-surface-container-low/50 @(!v.Activo ? "opacity-60" : "")">
                                 <td class="py-3 px-4">
-                                    <div class="font-bold text-on-surface">@v.Nombre</div>
+                                    <div class="font-bold text-on-surface flex items-center gap-1.5 flex-wrap">
+                                        <span>@v.Nombre</span>
+                                        @if (v.CerdoIndividualId.HasValue)
+                                        {
+                                            <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200 text-[9px] font-bold">En Padrón</span>
+                                        }
+                                    </div>
                                     <div class="font-mono text-[10px] text-primary">@v.Codigo</div>
                                 </td>
                                 <td class="py-3 px-3 font-medium">@v.GeneticaNombre</td>
@@ -553,47 +543,40 @@
                                     <span class="font-bold text-teal-800">@v.ViabilidadEspermaticaPct.ToString("N1")%</span> · @v.ConcentracionBillones.ToString("N1")B
                                 </td>
                                 <td class="py-3 px-3 text-[11px]">
-                                    <div class="font-mono font-semibold">@(string.IsNullOrWhiteSpace(v.LoteDosis) ? "—" : v.LoteDosis)</div>
-                                    <div class="text-[10px] text-outline">@(v.FechaExtraccionRecepcion.HasValue ? v.FechaExtraccionRecepcion.Value.ToString("dd/MM/yyyy") : "")</div>
+                                    @if (v.CerdoIndividualId.HasValue)
+                                    {
+                                        <div class="font-semibold text-on-surface">
+                                            @(string.IsNullOrWhiteSpace(v.JaulaCodigoPadron) ? "Sin jaula" : v.JaulaCodigoPadron)
+                                            @(string.IsNullOrWhiteSpace(v.LoteCodigoPadron) ? "" : $" · {v.LoteCodigoPadron}")
+                                        </div>
+                                        <div class="text-[10px] text-outline">
+                                            @(v.EdadDiasPadron.HasValue ? $"{v.EdadDiasPadron} d" : "")@(v.EdadDiasPadron.HasValue && v.PesoActualKgPadron.HasValue ? " · " : "")@(v.PesoActualKgPadron.HasValue ? $"{v.PesoActualKgPadron.Value:N1} kg" : "")
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="font-mono font-semibold">@(string.IsNullOrWhiteSpace(v.LoteDosis) ? "—" : v.LoteDosis)</div>
+                                        <div class="text-[10px] text-outline">@(v.FechaExtraccionRecepcion.HasValue ? v.FechaExtraccionRecepcion.Value.ToString("dd/MM/yyyy") : "")</div>
+                                    }
                                 </td>
                                 <td class="py-3 px-3 text-center">
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold @(v.Activo ? "bg-emerald-100 text-emerald-800" : "bg-surface-container-high text-outline")">
                                         @(v.Activo ? "Activo" : "Inactivo")
                                     </span>
                                 </td>
-                                @if (RoleService.PuedeRegistrarPartos)
-                                {
-                                    <td class="py-3 px-4 text-right whitespace-nowrap">
-                                        <div class="inline-flex items-center gap-1">
-                                            <button type="button" onclick="editarVerraco(this)"
-                                                    data-id="@v.Id"
-                                                    data-codigo="@v.Codigo"
-                                                    data-nombre="@v.Nombre"
-                                                    data-lineaid="@(v.LineaGeneticaId?.ToString() ?? "")"
-                                                    data-tipo="@v.TipoReproductor"
-                                                    data-viab="@v.ViabilidadEspermaticaPct.ToString("0.00", inv)"
-                                                    data-conc="@v.ConcentracionBillones.ToString("0.00", inv)"
-                                                    data-lote="@v.LoteDosis"
-                                                    data-fext="@(v.FechaExtraccionRecepcion?.ToString("yyyy-MM-dd") ?? "")"
-                                                    class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
-                                                Editar
-                                            </button>
-                                            <form method="post" asp-page-handler="ToggleVerraco" class="inline">
-                                                <input type="hidden" name="id" value="@v.Id" />
-                                                <button type="submit" class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:bg-surface-container-low">
-                                                    @(v.Activo ? "Pausar" : "Activar")
-                                                </button>
-                                            </form>
-                                            <form method="post" asp-page-handler="EliminarVerraco" class="inline"
-                                                  onsubmit="return confirm('¿Eliminar el verraco @v.Codigo? Si tiene servicios registrados se desactivará de forma segura.');">
-                                                <input type="hidden" name="id" value="@v.Id" />
-                                                <button type="submit" class="p-1 rounded-lg text-outline hover:text-error hover:bg-error-container/30" title="Eliminar verraco">
-                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
-                                                </button>
-                                            </form>
-                                        </div>
-                                    </td>
-                                }
+                                <td class="py-3 px-4 text-right whitespace-nowrap">
+                                    @if (v.CerdoIndividualId.HasValue)
+                                    {
+                                        <a href="/Cerdos?busqueda=@v.Codigo"
+                                           class="px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-primary hover:bg-primary-fixed/40">
+                                            Ver Padrón
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-[11px] text-outline">Dosis / Semen</span>
+                                    }
+                                </td>
                             </tr>
                         }
                     </tbody>
@@ -864,114 +847,83 @@
     </div>
 </div>
 
-<!-- MODAL: CREAR / EDITAR CERDA REPRODUCTORA -->
-<div id="modal-cerda" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 overflow-y-auto">
-    <div class="w-full max-w-xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 my-auto space-y-4">
-        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
-            <h3 id="modal-cerda-titulo" class="font-headline font-bold text-base text-on-surface">Registrar Cerda Reproductora</h3>
-            <button type="button" onclick="cerrarModalCerda()" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
+<!-- MODAL: REGISTRAR DESTETE (EVENTO REPRODUCTIVO) -->
+<div id="modal-registrar-destete" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant overflow-hidden flex flex-col my-auto">
+        <div class="p-5 border-b border-outline-variant bg-amber-50/70 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-amber-700 text-white flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[20px]">crib</span>
+                </div>
+                <div>
+                    <h3 class="font-headline font-bold text-base text-on-surface">Registrar Destete de Camada</h3>
+                    <p class="text-[11px] text-on-surface-variant">Finaliza lactancia y retorna la madre a estado Vacía / Espera Celo</p>
+                </div>
+            </div>
+            <button type="button" onclick="cerrarModalRegistrarDestete()" class="text-on-surface-variant hover:text-on-surface">
+                <span class="material-symbols-outlined text-[20px]">close</span>
+            </button>
         </div>
-        <form method="post" asp-page-handler="GuardarCerda" class="space-y-3 text-xs">
-            <input type="hidden" name="Id" id="cerda-id" />
+
+        <form method="post" asp-page-handler="RegistrarDestete" class="p-5 space-y-3.5 text-xs">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                    <label class="block font-bold mb-1">Caravana / Arete *</label>
-                    <input type="text" name="Caravana" id="cerda-caravana" required placeholder="CR-107" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
-                </div>
-                <div>
-                    <label class="block font-bold mb-1">Código RFID (Opcional)</label>
-                    <input type="text" name="Rfid" id="cerda-rfid" placeholder="RFID-CR107" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
-                </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                    <label class="block font-bold mb-1">Línea Genética</label>
-                    <select name="LineaGeneticaId" id="cerda-linea" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
-                        <option value="">-- Seleccionar genética --</option>
-                        @foreach (var lg in Model.Data.LineasGeneticas)
+                    <label class="block font-bold text-on-surface mb-1">Cerda Madre *</label>
+                    <select name="cerdaId" id="destete-cerda-id" required class="w-full h-9 px-3 rounded-lg border border-outline-variant font-mono font-semibold bg-white">
+                        @foreach (var c in Model.Data.Cerdas.Where(x => x.Activa).OrderByDescending(x => x.Estado.Contains("lact", StringComparison.OrdinalIgnoreCase)))
                         {
-                            <option value="@lg.Id">@lg.Nombre (@lg.Casa)</option>
+                            <option value="@c.Id">@c.Caravana (@c.Estado.Replace("_", " "))</option>
                         }
                     </select>
                 </div>
                 <div>
-                    <label class="block font-bold mb-1">Galpón Ubicación</label>
-                    <select name="GalponId" id="cerda-galpon" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
-                        <option value="">-- Sin asignar --</option>
-                        @foreach (var g in Model.Data.Galpones)
-                        {
-                            <option value="@g.Id">@g.Nombre (@g.Codigo)</option>
-                        }
-                    </select>
+                    <label class="block font-bold text-on-surface mb-1">Fecha de Destete *</label>
+                    <input type="date" name="fechaDestete" value="@DateTime.Today.ToString("yyyy-MM-dd")" required class="w-full h-9 px-3 rounded-lg border border-outline-variant bg-white" />
                 </div>
             </div>
+
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                    <label class="block font-bold mb-1">Jaula / Corral</label>
-                    <select name="JaulaNumero" id="cerda-jaula" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono">
-                        <option value="">Sin jaula</option>
-                        @foreach (var j in Model.Catalogos.Jaulas)
-                        {
-                            <option value="@j.Codigo">@j.Codigo — @j.Nombre</option>
-                        }
+                    <label class="block font-bold text-on-surface mb-1">Lechones Destetados *</label>
+                    <input type="number" name="lechonesDestetados" id="destete-cant" min="1" max="30" value="11" required oninput="calcularPromDestete()" class="w-full h-9 px-3 rounded-lg border border-outline-variant font-mono font-bold bg-white" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Peso Total Camada (Kg) *</label>
+                    <input type="number" step="0.1" min="0.1" name="pesoTotalDesteteKg" id="destete-peso" value="71.5" required oninput="calcularPromDestete()" class="w-full h-9 px-3 rounded-lg border border-outline-variant font-mono font-bold bg-white" />
+                </div>
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Prom. / Lechón</label>
+                    <div id="destete-prom-preview" class="h-9 px-3 rounded-lg bg-surface-container border border-outline-variant flex items-center font-mono font-bold text-amber-900">6.50 Kg</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div>
+                    <label class="block font-bold text-on-surface mb-1">Condición Corporal Madre</label>
+                    <select name="condicionCorporal" class="w-full h-9 px-3 rounded-lg border border-outline-variant font-semibold bg-white">
+                        <option value="2.0">2.0 - Delgada</option>
+                        <option value="2.5">2.5 - Lig. Delgada</option>
+                        <option value="3.0" selected>3.0 - Óptima</option>
+                        <option value="3.5">3.5 - Buena</option>
+                        <option value="4.0">4.0 - Sobrepeso</option>
                     </select>
                 </div>
-                <div>
-                    <label class="block font-bold mb-1">Paridad (Partos)</label>
-                    <input type="number" min="0" name="ParidadAcumulada" id="cerda-paridad" value="0" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
-                </div>
-                <div>
-                    <label class="block font-bold mb-1">Prolificidad Media (NV)</label>
-                    <input type="number" step="0.1" min="0" name="ProlificidadHistoricaMedia" id="cerda-prol" value="0.0" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
+                <div class="pt-4">
+                    <label class="inline-flex items-center gap-2 font-semibold text-on-surface cursor-pointer">
+                        <input type="checkbox" name="madreEnObservacion" value="true" class="rounded text-amber-700" />
+                        <span>Dejar madre en observación post-destete</span>
+                    </label>
                 </div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                    <label class="block font-bold mb-1">Estado Fisiológico *</label>
-                    <select name="EstadoFisiologico" id="cerda-estado" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
-                        <option value="vacia_espera_celo">Vacía / Espera Celo</option>
-                        <option value="gestante_confirmada">Gestante Confirmada</option>
-                        <option value="lactante">Lactante (Maternidad)</option>
-                        <option value="primeriza_reemplazo">Primeriza / Reemplazo</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block font-bold mb-1">Estatus Sanitario</label>
-                    <input type="text" name="EstatusSanitario" id="cerda-san" value="Óptimo / Sanitizado" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
-                </div>
+
+            <div>
+                <label class="block font-bold text-on-surface mb-1">Observaciones</label>
+                <input type="text" name="observaciones" placeholder="Ej. Camada homogénea trasladada a Precebo" class="w-full h-9 px-3 rounded-lg border border-outline-variant bg-white" />
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                    <label class="block font-bold mb-1">Fecha Nacimiento</label>
-                    <input type="date" name="FechaNacimiento" id="cerda-fnac" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
-                </div>
-                <div>
-                    <label class="block font-bold mb-1">Fecha Ingreso Hato</label>
-                    <input type="date" name="FechaIngresoHato" id="cerda-fing" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
-                </div>
-            </div>
-            <div class="p-3 rounded-xl bg-pink-50/60 border border-pink-200 space-y-2">
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                        <label class="block font-bold text-pink-950 mb-1">Clasificación / Origen</label>
-                        <select name="OrigenApartado" id="cerda-orig-ap" class="w-full px-2.5 py-1.5 rounded-lg border border-pink-200 bg-white font-semibold">
-                            <option value="apartada_padron">Apartada como Reproductora (Reemplazo)</option>
-                            <option value="registro_directo">Registro Directo / Compra Reproductora</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block font-bold text-pink-950 mb-1">Fecha Apartado Reproducción</label>
-                        <input type="date" name="FechaApartado" id="cerda-fap" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="w-full px-2.5 py-1.5 rounded-lg border border-pink-200 bg-white" />
-                    </div>
-                </div>
-                <label class="inline-flex items-center gap-2 font-bold text-pink-950 cursor-pointer">
-                    <input type="checkbox" name="SincronizarPadronCerdos" id="cerda-sync-padron" value="true" checked class="rounded text-pink-700" />
-                    <span>Registrar y vincular también en el Padrón General de Cerdos (/Cerdos)</span>
-                </label>
-            </div>
-            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
-                <button type="button" onclick="cerrarModalCerda()" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
-                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar Cerda</button>
+
+            <div class="pt-3 border-t border-outline-variant flex justify-end gap-2">
+                <button type="button" onclick="cerrarModalRegistrarDestete()" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold">Asentar Destete</button>
             </div>
         </form>
     </div>
@@ -1081,71 +1033,6 @@
                 </div>
             </form>
         }
-    </div>
-</div>
-
-<!-- MODAL: CREAR / EDITAR VERRACO & DOSIS -->
-<div id="modal-verraco" class="fixed inset-0 z-50 bg-[#1c2a1e]/45 backdrop-blur-[2px] hidden items-center justify-center p-4 overflow-y-auto">
-    <div class="w-full max-w-xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant p-5 my-auto space-y-4">
-        <div class="flex items-center justify-between pb-3 border-b border-outline-variant">
-            <h3 id="modal-verraco-titulo" class="font-headline font-bold text-base text-on-surface">Registrar Verraco / Dosis IA</h3>
-            <button type="button" onclick="cerrarModalVerraco()" class="text-outline hover:text-on-surface"><span class="material-symbols-outlined">close</span></button>
-        </div>
-        <form method="post" asp-page-handler="GuardarVerraco" class="space-y-3 text-xs">
-            <input type="hidden" name="Id" id="verraco-id" />
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                    <label class="block font-bold mb-1">Código *</label>
-                    <input type="text" name="Codigo" id="verraco-codigo" required placeholder="VER-PIET-03" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold uppercase" />
-                </div>
-                <div class="sm:col-span-2">
-                    <label class="block font-bold mb-1">Nombre *</label>
-                    <input type="text" name="Nombre" id="verraco-nombre" required class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold" />
-                </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                    <label class="block font-bold mb-1">Línea Genética</label>
-                    <select name="LineaGeneticaId" id="verraco-linea" class="w-full px-3 py-2 rounded-xl border border-outline-variant">
-                        <option value="">-- Seleccionar genética --</option>
-                        @foreach (var lg in Model.Data.LineasGeneticas)
-                        {
-                            <option value="@lg.Id">@lg.Nombre (@lg.Casa)</option>
-                        }
-                    </select>
-                </div>
-                <div>
-                    <label class="block font-bold mb-1">Tipo Reproductor *</label>
-                    <select name="TipoReproductor" id="verraco-tipo" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-semibold">
-                        <option value="Dosis Refrigerada IA">Dosis Refrigerada IA</option>
-                        <option value="Monta / IA Mixta">Monta / IA Mixta</option>
-                        <option value="Semental Monta Directa">Semental Monta Directa</option>
-                    </select>
-                </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div>
-                    <label class="block font-bold mb-1">Viabilidad (%)</label>
-                    <input type="number" step="0.1" min="0" max="100" name="ViabilidadEspermaticaPct" id="verraco-viab" value="90.0" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
-                </div>
-                <div>
-                    <label class="block font-bold mb-1">Conc. (Billones)</label>
-                    <input type="number" step="0.1" min="0" name="ConcentracionBillones" id="verraco-conc" value="2.2" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono font-bold" />
-                </div>
-                <div>
-                    <label class="block font-bold mb-1">Lote Dosis</label>
-                    <input type="text" name="LoteDosis" id="verraco-lote" placeholder="SEM-2026-01" class="w-full px-3 py-2 rounded-xl border border-outline-variant font-mono" />
-                </div>
-                <div>
-                    <label class="block font-bold mb-1">Fecha Extracción</label>
-                    <input type="date" name="FechaExtraccionRecepcion" id="verraco-fext" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="w-full px-3 py-2 rounded-xl border border-outline-variant" />
-                </div>
-            </div>
-            <div class="flex justify-end gap-2 pt-3 border-t border-outline-variant">
-                <button type="button" onclick="cerrarModalVerraco()" class="px-4 py-2 rounded-xl border border-outline-variant font-semibold">Cancelar</button>
-                <button type="submit" class="px-5 py-2 rounded-xl bg-primary text-on-primary font-bold hover:bg-secondary">Guardar Verraco</button>
-            </div>
-        </form>
     </div>
 </div>
 
@@ -1263,48 +1150,29 @@
             }
         }
 
-        function abrirModalCerda() {
-            document.getElementById('modal-cerda-titulo').textContent = 'Registrar Nueva Cerda Reproductora';
-            document.getElementById('cerda-id').value = '';
-            document.getElementById('cerda-caravana').value = '';
-            document.getElementById('cerda-rfid').value = '';
-            document.getElementById('cerda-linea').value = '';
-            document.getElementById('cerda-galpon').value = '';
-            document.getElementById('cerda-jaula').value = '';
-            document.getElementById('cerda-paridad').value = '0';
-            document.getElementById('cerda-prol').value = '0.0';
-            document.getElementById('cerda-estado').value = 'vacia_espera_celo';
-            document.getElementById('cerda-san').value = 'Óptimo / Sanitizado';
-            document.getElementById('cerda-fnac').value = '';
-            if (document.getElementById('cerda-orig-ap')) document.getElementById('cerda-orig-ap').value = 'apartada_padron';
-            if (document.getElementById('cerda-fap')) document.getElementById('cerda-fap').value = new Date().toISOString().split('T')[0];
-            if (document.getElementById('cerda-sync-padron')) document.getElementById('cerda-sync-padron').checked = true;
-            document.getElementById('modal-cerda').classList.remove('hidden');
-            document.getElementById('modal-cerda').classList.add('flex');
+        function abrirModalRegistrarDestete(cerdaId, caravana) {
+            const modal = document.getElementById('modal-registrar-destete');
+            if (!modal) return;
+            if (cerdaId) {
+                const sel = document.getElementById('destete-cerda-id');
+                if (sel) sel.value = cerdaId;
+            }
+            calcularPromDestete();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
         }
-        function editarCerda(btn) {
-            const d = btn.dataset;
-            document.getElementById('modal-cerda-titulo').textContent = 'Editar Cerda: ' + d.caravana;
-            document.getElementById('cerda-id').value = d.id || '';
-            document.getElementById('cerda-caravana').value = d.caravana || '';
-            document.getElementById('cerda-rfid').value = d.rfid || '';
-            document.getElementById('cerda-linea').value = d.lineaid || '';
-            document.getElementById('cerda-galpon').value = d.galponid || '';
-            document.getElementById('cerda-jaula').value = d.jaula || '';
-            document.getElementById('cerda-paridad').value = d.paridad || '0';
-            document.getElementById('cerda-prol').value = d.prol || '0.0';
-            document.getElementById('cerda-estado').value = d.estado || 'vacia_espera_celo';
-            document.getElementById('cerda-san').value = d.san || 'Óptimo / Sanitizado';
-            document.getElementById('cerda-fnac').value = d.fnac || '';
-            document.getElementById('cerda-fing').value = d.fing || '';
-            if (document.getElementById('cerda-orig-ap')) document.getElementById('cerda-orig-ap').value = d.origap || 'registro_directo';
-            if (document.getElementById('cerda-fap')) document.getElementById('cerda-fap').value = d.fap || d.fing || '';
-            document.getElementById('modal-cerda').classList.remove('hidden');
-            document.getElementById('modal-cerda').classList.add('flex');
+        function cerrarModalRegistrarDestete() {
+            const modal = document.getElementById('modal-registrar-destete');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
         }
-        function cerrarModalCerda() {
-            document.getElementById('modal-cerda').classList.add('hidden');
-            document.getElementById('modal-cerda').classList.remove('flex');
+        function calcularPromDestete() {
+            const cant = parseInt(document.getElementById('destete-cant')?.value || '0', 10) || 0;
+            const peso = parseFloat(document.getElementById('destete-peso')?.value || '0') || 0;
+            const prev = document.getElementById('destete-prom-preview');
+            if (prev) prev.textContent = (cant > 0 ? (peso / cant) : 0).toFixed(2) + ' Kg';
         }
 
         const CANDIDATAS_PADRON_JSON = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Data.HembrasCandidatasPadron));
@@ -1325,39 +1193,6 @@
             if (!c) { prev.textContent = ''; return; }
             const finTxt = c.FinProductivo === 'reproduccion' ? 'Reproducción / Reemplazo' : (c.FinProductivo === 'mixto' ? 'Mixto' : 'Engorde');
             prev.innerHTML = `<strong>${c.Crotal}</strong> · Raza: ${c.LineaGenetica} · Edad: <strong>${c.EdadDias} días</strong> · Peso: <strong>${Number(c.PesoActualKg).toFixed(1)} kg</strong><br/>Ubicación actual: ${c.JaulaCodigo || 'Sin jaula'} · Lote: ${c.LoteCodigo || 'Individual'} · Fin actual: <strong>${finTxt}</strong>`;
-        }
-
-        function abrirModalVerraco() {
-            document.getElementById('modal-verraco-titulo').textContent = 'Registrar Verraco / Lote Seminal';
-            document.getElementById('verraco-id').value = '';
-            document.getElementById('verraco-codigo').value = '';
-            document.getElementById('verraco-nombre').value = '';
-            document.getElementById('verraco-linea').value = '';
-            document.getElementById('verraco-tipo').value = 'Dosis Refrigerada IA';
-            document.getElementById('verraco-viab').value = '90.0';
-            document.getElementById('verraco-conc').value = '2.2';
-            document.getElementById('verraco-lote').value = '';
-            document.getElementById('modal-verraco').classList.remove('hidden');
-            document.getElementById('modal-verraco').classList.add('flex');
-        }
-        function editarVerraco(btn) {
-            const d = btn.dataset;
-            document.getElementById('modal-verraco-titulo').textContent = 'Editar Verraco: ' + d.codigo;
-            document.getElementById('verraco-id').value = d.id || '';
-            document.getElementById('verraco-codigo').value = d.codigo || '';
-            document.getElementById('verraco-nombre').value = d.nombre || '';
-            document.getElementById('verraco-linea').value = d.lineaid || '';
-            document.getElementById('verraco-tipo').value = d.tipo || 'Dosis Refrigerada IA';
-            document.getElementById('verraco-viab').value = d.viab || '90.0';
-            document.getElementById('verraco-conc').value = d.conc || '2.2';
-            document.getElementById('verraco-lote').value = d.lote || '';
-            document.getElementById('verraco-fext').value = d.fext || '';
-            document.getElementById('modal-verraco').classList.remove('hidden');
-            document.getElementById('modal-verraco').classList.add('flex');
-        }
-        function cerrarModalVerraco() {
-            document.getElementById('modal-verraco').classList.add('hidden');
-            document.getElementById('modal-verraco').classList.remove('flex');
         }
 
         document.addEventListener('DOMContentLoaded', () => {

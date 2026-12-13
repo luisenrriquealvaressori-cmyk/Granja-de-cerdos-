@@ -127,6 +127,25 @@ public class ReproduccionModel : PageModel
         return RedirectToPage();
     }
 
+    // Registro de Destete (Lactancia -> Vacía / Espera Celo)
+    [RequierePolitica(Policies.SanidadRegistrar)]
+    public async Task<IActionResult> OnPostRegistrarDesteteAsync(
+        [FromForm] Guid cerdaId,
+        [FromForm] int lechonesDestetados,
+        [FromForm] decimal pesoTotalDesteteKg,
+        [FromForm] DateTime fechaDestete,
+        [FromForm] decimal condicionCorporal = 3.0m,
+        [FromForm] bool madreEnObservacion = false,
+        [FromForm] string? observaciones = null)
+    {
+        var res = await _dataService.RegistrarDesteteAsync(
+            cerdaId, lechonesDestetados, pesoTotalDesteteKg, fechaDestete,
+            condicionCorporal, madreEnObservacion, observaciones);
+        if (res.Ok) MensajeExito = res.Message;
+        else MensajeError = res.Message;
+        return RedirectToPage(new { tab = "padron" });
+    }
+
     // CRUD Padrón de Cerdas Reproductoras
     [RequierePolitica(Policies.SanidadRegistrar)]
     public async Task<IActionResult> OnPostGuardarCerdaAsync([FromForm] CerdaReproductoraInput input)

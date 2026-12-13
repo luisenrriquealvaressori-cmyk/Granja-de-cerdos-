@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Caching.Memory;
 using Npgsql;
+using NpgsqlTypes;
 using System.Data;
 using System.Security.Claims;
 using System.Text.Json;
@@ -3496,17 +3497,26 @@ public partial class AgroPigDataService
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
-        // 5.1 Cerdas Reproductoras (incluye inactivas para gestión CRUD; KPIs solo sobre activas)
+        // 5.0 Sincronizar automáticamente cerdos activos del Padrón con Fin = Reproducción (Hembras -> cerdas_reproductoras, Machos -> verracos_semen)
+        await SincronizarReproductoresDesdePadronAsync(conn);
+
+        // 5.1 Cerdas Reproductoras (visualizando todas las del padrón reproductivo + datos en vivo de cerdos_individuales)
         await using (var cmd = new NpgsqlCommand(@"
             SELECT c.id, c.caravana, c.rfid, c.paridad_acumulada, c.estado_fisiologico,
                    c.estatus_sanitario, COALESCE(c.prolificidad_historica_media, 0),
                    COALESCE(lg.nombre, 'Topigs Norsvin'),
                    c.linea_genetica_id, c.galpon_id, COALESCE(g.nombre, 'Sin galpón'),
-                   COALESCE(c.jaula_numero, ''), c.fecha_nacimiento, c.fecha_ingreso_hato, c.activa,
-                   c.cerdo_individual_id, COALESCE(c.origen_apartado, 'registro_directo'), c.fecha_apartado
+                   COALESCE(NULLIF(c.jaula_numero, ''), jc.codigo, ''), c.fecha_nacimiento, c.fecha_ingreso_hato, c.activa,
+                   c.cerdo_individual_id, COALESCE(c.origen_apartado, 'registro_directo'), c.fecha_apartado,
+                   CASE WHEN ci.id IS NOT NULL THEN GREATEST(0, (CURRENT_DATE - ci.fecha_nacimiento))::int ELSE NULL END,
+                   ci.peso_actual_kg,
+                   COALESCE(lp.codigo_lote, '')
             FROM cerdas_reproductoras c
             LEFT JOIN lineas_geneticas lg ON c.linea_genetica_id = lg.id
             LEFT JOIN galpones_naves g ON c.galpon_id = g.id
+            LEFT JOIN cerdos_individuales ci ON ci.id = c.cerdo_individual_id
+            LEFT JOIN jaulas_corrales jc ON jc.id = ci.jaula_corral_id
+            LEFT JOIN lotes_produccion lp ON lp.id = ci.lote_id
             ORDER BY c.activa DESC, c.paridad_acumulada DESC, c.caravana;", conn))
         await using (var reader = await cmd.ExecuteReaderAsync())
         {
@@ -3531,7 +3541,10 @@ public partial class AgroPigDataService
                     Activa = reader.GetBoolean(14),
                     CerdoIndividualId = reader.IsDBNull(15) ? null : reader.GetGuid(15),
                     OrigenApartado = reader.GetString(16),
-                    FechaApartado = reader.IsDBNull(17) ? null : reader.GetDateTime(17)
+                    FechaApartado = reader.IsDBNull(17) ? null : reader.GetDateTime(17),
+                    EdadDiasPadron = reader.IsDBNull(18) ? null : reader.GetInt32(18),
+                    PesoActualKgPadron = reader.IsDBNull(19) ? null : reader.GetDecimal(19),
+                    LoteCodigoPadron = reader.GetString(20)
                 };
                 model.Cerdas.Add(cerda);
             }
@@ -3569,14 +3582,22 @@ public partial class AgroPigDataService
             }
         }
 
-        // 5.3 Verracos y Dosis disponibles (Verracos = activos para selector IA; TodosVerracos = CRUD completo)
+        // 5.3 Verracos y Dosis disponibles (incluye sementales vinculados desde cerdos_individuales con fin = reproduccion)
         await using (var cmd = new NpgsqlCommand(@"
             SELECT v.id, v.codigo, v.nombre, v.linea_genetica_id, COALESCE(lg.nombre, 'Sin línea'),
                    v.tipo_reproductor, COALESCE(v.viabilidad_espermatica_pct, 0),
                    COALESCE(v.concentracion_billones, 0), COALESCE(v.lote_dosis, ''),
-                   v.fecha_extraccion_recepcion, v.activo
+                   v.fecha_extraccion_recepcion, v.activo,
+                   v.cerdo_individual_id,
+                   CASE WHEN ci.id IS NOT NULL THEN GREATEST(0, (CURRENT_DATE - ci.fecha_nacimiento))::int ELSE NULL END,
+                   ci.peso_actual_kg,
+                   COALESCE(lp.codigo_lote, ''),
+                   COALESCE(jc.codigo, '')
             FROM verracos_semen v
             LEFT JOIN lineas_geneticas lg ON lg.id = v.linea_genetica_id
+            LEFT JOIN cerdos_individuales ci ON ci.id = v.cerdo_individual_id
+            LEFT JOIN lotes_produccion lp ON lp.id = ci.lote_id
+            LEFT JOIN jaulas_corrales jc ON jc.id = ci.jaula_corral_id
             ORDER BY v.activo DESC, v.nombre;", conn))
         await using (var reader = await cmd.ExecuteReaderAsync())
         {
@@ -3594,7 +3615,12 @@ public partial class AgroPigDataService
                     ConcentracionBillones = reader.GetDecimal(7),
                     LoteDosis = reader.GetString(8),
                     FechaExtraccionRecepcion = reader.IsDBNull(9) ? null : reader.GetDateTime(9),
-                    Activo = reader.GetBoolean(10)
+                    Activo = reader.GetBoolean(10),
+                    CerdoIndividualId = reader.IsDBNull(11) ? null : reader.GetGuid(11),
+                    EdadDiasPadron = reader.IsDBNull(12) ? null : reader.GetInt32(12),
+                    PesoActualKgPadron = reader.IsDBNull(13) ? null : reader.GetDecimal(13),
+                    LoteCodigoPadron = reader.GetString(14),
+                    JaulaCodigoPadron = reader.GetString(15)
                 };
                 model.TodosVerracos.Add(verraco);
                 if (verraco.Activo)
@@ -3944,6 +3970,356 @@ public partial class AgroPigDataService
         tx.Complete();
         InvalidarCachesOperativos();
         return true;
+    }
+
+    private async Task SincronizarReproductoresDesdePadronAsync(NpgsqlConnection conn)
+    {
+        try
+        {
+            // 1. Hembras activas en cerdos_individuales con fin_productivo = 'reproduccion' (propio o del lote) -> cerdas_reproductoras
+            var hembrasPendientes = new List<(Guid Id, Guid GranjaId, string Crotal, string? Rfid, string LineaGen, Guid? GalponId, string? JaulaCod, DateTime FechaNac, DateTime FechaIngreso, string EstatusSan)>();
+            await using (var cmdH = new NpgsqlCommand(@"
+                SELECT c.id, c.granja_id, c.crotal, c.rfid, COALESCE(c.linea_genetica, 'Topigs Norsvin 70'),
+                       COALESCE(c.galpon_id, j.galpon_id), j.codigo, c.fecha_nacimiento,
+                       COALESCE(c.created_at::date, CURRENT_DATE), COALESCE(c.estatus_sanitario, 'Óptimo / Sanitizado')
+                FROM cerdos_individuales c
+                LEFT JOIN jaulas_corrales j ON j.id = c.jaula_corral_id
+                LEFT JOIN lotes_produccion l ON l.id = c.lote_id
+                LEFT JOIN cerdas_reproductoras cr ON cr.id = c.cerda_reproductora_id
+                WHERE c.activo = TRUE
+                  AND lower(COALESCE(c.sexo, '')) LIKE 'hembra%'
+                  AND COALESCE(c.fin_productivo, COALESCE(l.fin_productivo, 'engorde')) = 'reproduccion'
+                  AND (c.cerda_reproductora_id IS NULL OR cr.id IS NULL OR cr.activa = FALSE);", conn))
+            await using (var rH = await cmdH.ExecuteReaderAsync())
+            {
+                while (await rH.ReadAsync())
+                {
+                    hembrasPendientes.Add((
+                        rH.GetGuid(0), rH.GetGuid(1), rH.GetString(2).Trim().ToUpperInvariant(),
+                        rH.IsDBNull(3) ? null : rH.GetString(3),
+                        rH.GetString(4), rH.IsDBNull(5) ? null : rH.GetGuid(5),
+                        rH.IsDBNull(6) ? null : rH.GetString(6),
+                        rH.GetDateTime(7), rH.GetDateTime(8), rH.GetString(9)
+                    ));
+                }
+            }
+
+            foreach (var h in hembrasPendientes)
+            {
+                Guid? lineaId = null;
+                await using (var cmdLg = new NpgsqlCommand(
+                    "SELECT id FROM lineas_geneticas WHERE nombre ILIKE @nom ORDER BY (lower(nombre) = lower(@exact)) DESC, nombre LIMIT 1;", conn))
+                {
+                    cmdLg.Parameters.AddWithValue("nom", $"%{h.LineaGen.Trim()}%");
+                    cmdLg.Parameters.AddWithValue("exact", h.LineaGen.Trim());
+                    if (await cmdLg.ExecuteScalarAsync() is Guid gLg) lineaId = gLg;
+                }
+                if (!lineaId.HasValue)
+                {
+                    await using var cmdLgFb = new NpgsqlCommand("SELECT id FROM lineas_geneticas ORDER BY nombre LIMIT 1;", conn);
+                    if (await cmdLgFb.ExecuteScalarAsync() is Guid gFb) lineaId = gFb;
+                }
+
+                Guid? cerdaId = null;
+                await using (var cmdEx = new NpgsqlCommand("SELECT id FROM cerdas_reproductoras WHERE lower(caravana) = lower(@car) LIMIT 1;", conn))
+                {
+                    cmdEx.Parameters.AddWithValue("car", h.Crotal);
+                    if (await cmdEx.ExecuteScalarAsync() is Guid gEx) cerdaId = gEx;
+                }
+
+                if (cerdaId.HasValue)
+                {
+                    await using var cmdUp = new NpgsqlCommand(@"
+                        UPDATE cerdas_reproductoras
+                        SET rfid = COALESCE(@rfid, rfid),
+                            linea_genetica_id = COALESCE(@lin, linea_genetica_id),
+                            galpon_id = COALESCE(@galp, galpon_id),
+                            jaula_numero = COALESCE(@jaula, jaula_numero),
+                            fecha_nacimiento = @fnac,
+                            cerdo_individual_id = @cid,
+                            origen_apartado = 'apartada_padron',
+                            fecha_apartado = COALESCE(fecha_apartado, @fAp),
+                            activa = TRUE,
+                            updated_at = NOW()
+                        WHERE id = @id;", conn);
+                    cmdUp.Parameters.AddWithValue("id", cerdaId.Value);
+                    cmdUp.Parameters.AddWithValue("rfid", DbOrNull(h.Rfid));
+                    cmdUp.Parameters.Add(new NpgsqlParameter("lin", NpgsqlDbType.Uuid) { Value = DbOrNull(lineaId) });
+                    cmdUp.Parameters.Add(new NpgsqlParameter("galp", NpgsqlDbType.Uuid) { Value = DbOrNull(h.GalponId) });
+                    cmdUp.Parameters.AddWithValue("jaula", DbOrNull(h.JaulaCod));
+                    cmdUp.Parameters.AddWithValue("fnac", h.FechaNac.Date);
+                    cmdUp.Parameters.AddWithValue("cid", h.Id);
+                    cmdUp.Parameters.AddWithValue("fAp", h.FechaIngreso.Date);
+                    await cmdUp.ExecuteNonQueryAsync();
+                }
+                else
+                {
+                    await using var cmdIn = new NpgsqlCommand(@"
+                        INSERT INTO cerdas_reproductoras (
+                            granja_id, caravana, rfid, linea_genetica_id, galpon_id, jaula_numero,
+                            fecha_nacimiento, fecha_ingreso_hato, paridad_acumulada,
+                            estado_fisiologico, estatus_sanitario, prolificidad_historica_media,
+                            cerdo_individual_id, origen_apartado, fecha_apartado, activa
+                        ) VALUES (
+                            @granja, @car, @rfid, @lin, @galp, @jaula,
+                            @fnac, @fAp, 0,
+                            'primeriza_reemplazo', @san, 0.0,
+                            @cid, 'apartada_padron', @fAp, TRUE
+                        )
+                        RETURNING id;", conn);
+                    cmdIn.Parameters.AddWithValue("granja", h.GranjaId);
+                    cmdIn.Parameters.AddWithValue("car", h.Crotal);
+                    cmdIn.Parameters.AddWithValue("rfid", DbOrNull(h.Rfid));
+                    cmdIn.Parameters.Add(new NpgsqlParameter("lin", NpgsqlDbType.Uuid) { Value = DbOrNull(lineaId) });
+                    cmdIn.Parameters.Add(new NpgsqlParameter("galp", NpgsqlDbType.Uuid) { Value = DbOrNull(h.GalponId) });
+                    cmdIn.Parameters.AddWithValue("jaula", DbOrNull(h.JaulaCod));
+                    cmdIn.Parameters.AddWithValue("fnac", h.FechaNac.Date);
+                    cmdIn.Parameters.AddWithValue("fAp", h.FechaIngreso.Date);
+                    cmdIn.Parameters.AddWithValue("san", h.EstatusSan);
+                    cmdIn.Parameters.AddWithValue("cid", h.Id);
+                    cerdaId = (Guid)(await cmdIn.ExecuteScalarAsync())!;
+                }
+
+                await using var cmdLk = new NpgsqlCommand(
+                    "UPDATE cerdos_individuales SET cerda_reproductora_id = @crId, fin_productivo = 'reproduccion' WHERE id = @cid;", conn);
+                cmdLk.Parameters.AddWithValue("crId", cerdaId.Value);
+                cmdLk.Parameters.AddWithValue("cid", h.Id);
+                await cmdLk.ExecuteNonQueryAsync();
+            }
+
+            // Sincronizar bajas / cambio a engorde en /Cerdos hacia cerdas_reproductoras
+            await using (var cmdSyncOffH = new NpgsqlCommand(@"
+                UPDATE cerdas_reproductoras cr
+                SET activa = FALSE, updated_at = NOW()
+                FROM cerdos_individuales ci
+                LEFT JOIN lotes_produccion lp ON lp.id = ci.lote_id
+                WHERE cr.cerdo_individual_id = ci.id
+                  AND cr.activa = TRUE
+                  AND (ci.activo = FALSE OR COALESCE(ci.fin_productivo, COALESCE(lp.fin_productivo, 'engorde')) = 'engorde');", conn))
+            {
+                await cmdSyncOffH.ExecuteNonQueryAsync();
+            }
+
+            // 2. Machos enteros activos en cerdos_individuales con fin_productivo = 'reproduccion' -> verracos_semen
+            var verracosPendientes = new List<(Guid Id, string Crotal, string LineaGen, DateTime FechaNac)>();
+            await using (var cmdM = new NpgsqlCommand(@"
+                SELECT c.id, c.crotal, COALESCE(c.linea_genetica, 'Pietrain / Duroc'), c.fecha_nacimiento
+                FROM cerdos_individuales c
+                LEFT JOIN lotes_produccion l ON l.id = c.lote_id
+                LEFT JOIN verracos_semen v ON v.id = c.verraco_id
+                WHERE c.activo = TRUE
+                  AND lower(COALESCE(c.sexo, '')) = 'macho'
+                  AND COALESCE(c.fin_productivo, COALESCE(l.fin_productivo, 'engorde')) = 'reproduccion'
+                  AND (c.verraco_id IS NULL OR v.id IS NULL OR v.activo = FALSE);", conn))
+            await using (var rM = await cmdM.ExecuteReaderAsync())
+            {
+                while (await rM.ReadAsync())
+                {
+                    verracosPendientes.Add((
+                        rM.GetGuid(0), rM.GetString(1).Trim().ToUpperInvariant(),
+                        rM.GetString(2), rM.GetDateTime(3)
+                    ));
+                }
+            }
+
+            foreach (var m in verracosPendientes)
+            {
+                Guid? lineaId = null;
+                await using (var cmdLg = new NpgsqlCommand(
+                    "SELECT id FROM lineas_geneticas WHERE nombre ILIKE @nom ORDER BY (lower(nombre) = lower(@exact)) DESC, nombre LIMIT 1;", conn))
+                {
+                    cmdLg.Parameters.AddWithValue("nom", $"%{m.LineaGen.Trim()}%");
+                    cmdLg.Parameters.AddWithValue("exact", m.LineaGen.Trim());
+                    if (await cmdLg.ExecuteScalarAsync() is Guid gLg) lineaId = gLg;
+                }
+
+                Guid? verracoId = null;
+                await using (var cmdEx = new NpgsqlCommand("SELECT id FROM verracos_semen WHERE lower(codigo) = lower(@cod) LIMIT 1;", conn))
+                {
+                    cmdEx.Parameters.AddWithValue("cod", m.Crotal);
+                    if (await cmdEx.ExecuteScalarAsync() is Guid gEx) verracoId = gEx;
+                }
+
+                if (verracoId.HasValue)
+                {
+                    await using var cmdUp = new NpgsqlCommand(@"
+                        UPDATE verracos_semen
+                        SET linea_genetica_id = COALESCE(@lin, linea_genetica_id),
+                            cerdo_individual_id = @cid,
+                            activo = TRUE
+                        WHERE id = @id;", conn);
+                    cmdUp.Parameters.AddWithValue("id", verracoId.Value);
+                    cmdUp.Parameters.Add(new NpgsqlParameter("lin", NpgsqlDbType.Uuid) { Value = DbOrNull(lineaId) });
+                    cmdUp.Parameters.AddWithValue("cid", m.Id);
+                    await cmdUp.ExecuteNonQueryAsync();
+                }
+                else
+                {
+                    await using var cmdIn = new NpgsqlCommand(@"
+                        INSERT INTO verracos_semen (
+                            codigo, nombre, linea_genetica_id, tipo_reproductor,
+                            viabilidad_espermatica_pct, concentracion_billones,
+                            fecha_extraccion_recepcion, cerdo_individual_id, activo
+                        ) VALUES (
+                            @cod, @nom, @lin, 'Semental Monta Directa',
+                            90.0, 2.2,
+                            @fIng, @cid, TRUE
+                        )
+                        RETURNING id;", conn);
+                    cmdIn.Parameters.AddWithValue("cod", m.Crotal);
+                    cmdIn.Parameters.AddWithValue("nom", $"{m.Crotal} — Semental ({m.LineaGen})");
+                    cmdIn.Parameters.Add(new NpgsqlParameter("lin", NpgsqlDbType.Uuid) { Value = DbOrNull(lineaId) });
+                    cmdIn.Parameters.AddWithValue("fIng", m.FechaNac.Date);
+                    cmdIn.Parameters.AddWithValue("cid", m.Id);
+                    verracoId = (Guid)(await cmdIn.ExecuteScalarAsync())!;
+                }
+
+                await using var cmdLk = new NpgsqlCommand(
+                    "UPDATE cerdos_individuales SET verraco_id = @vid, fin_productivo = 'reproduccion' WHERE id = @cid;", conn);
+                cmdLk.Parameters.AddWithValue("vid", verracoId.Value);
+                cmdLk.Parameters.AddWithValue("cid", m.Id);
+                await cmdLk.ExecuteNonQueryAsync();
+            }
+
+            await using (var cmdSyncOffM = new NpgsqlCommand(@"
+                UPDATE verracos_semen v
+                SET activo = FALSE
+                FROM cerdos_individuales ci
+                LEFT JOIN lotes_produccion lp ON lp.id = ci.lote_id
+                WHERE v.cerdo_individual_id = ci.id
+                  AND v.activo = TRUE
+                  AND (ci.activo = FALSE OR COALESCE(ci.fin_productivo, COALESCE(lp.fin_productivo, 'engorde')) = 'engorde' OR lower(COALESCE(ci.sexo, '')) <> 'macho');", conn))
+            {
+                await cmdSyncOffM.ExecuteNonQueryAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Aviso sincronizando reproductores desde cerdos_individuales");
+        }
+    }
+
+    public async Task<(bool Ok, string Message)> RegistrarDesteteAsync(
+        Guid cerdaId,
+        int lechonesDestetados,
+        decimal pesoTotalDesteteKg,
+        DateTime fechaDestete,
+        decimal condicionCorporal = 3.0m,
+        bool madreEnObservacion = false,
+        string? observaciones = null)
+    {
+        if (cerdaId == Guid.Empty)
+            return (false, "Selecciona una cerda reproductora válida.");
+        if (lechonesDestetados <= 0)
+            return (false, "Los lechones destetados deben ser mayores a cero.");
+        if (pesoTotalDesteteKg < 0)
+            return (false, "El peso total al destete no puede ser negativo.");
+
+        await EnsureBaseEntitiesAsync();
+        await using var conn = CreateConnection();
+        await conn.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+
+        try
+        {
+            string caravana;
+            Guid? cerdoIndivId = null;
+            await using (var cmdC = new NpgsqlCommand(
+                "SELECT caravana, cerdo_individual_id FROM cerdas_reproductoras WHERE id = @id LIMIT 1;", conn, tx))
+            {
+                cmdC.Parameters.AddWithValue("id", cerdaId);
+                await using var rC = await cmdC.ExecuteReaderAsync();
+                if (!await rC.ReadAsync())
+                    return (false, "No se encontró la cerda reproductora seleccionada.");
+                caravana = rC.GetString(0);
+                if (!rC.IsDBNull(1)) cerdoIndivId = rC.GetGuid(1);
+            }
+
+            Guid? partoId = null;
+            DateTime? fechaParto = null;
+            await using (var cmdP = new NpgsqlCommand(
+                "SELECT id, fecha_hora_parto FROM partos WHERE cerda_id = @cerda ORDER BY fecha_hora_parto DESC LIMIT 1;", conn, tx))
+            {
+                cmdP.Parameters.AddWithValue("cerda", cerdaId);
+                await using var rP = await cmdP.ExecuteReaderAsync();
+                if (await rP.ReadAsync())
+                {
+                    partoId = rP.GetGuid(0);
+                    if (!rP.IsDBNull(1)) fechaParto = rP.GetDateTime(1);
+                }
+            }
+
+            decimal pesoProm = Math.Round(pesoTotalDesteteKg / lechonesDestetados, 2);
+            int diasLact = fechaParto.HasValue
+                ? Math.Max(1, (int)(fechaDestete.Date - fechaParto.Value.Date).TotalDays)
+                : 21;
+
+            if (partoId.HasValue)
+            {
+                await using var cmdDest = new NpgsqlCommand(@"
+                    INSERT INTO destetes (
+                        parto_id, cerda_id, fecha_destete, dias_lactancia,
+                        lechones_destetados, peso_total_destete_kg, peso_promedio_destete_kg,
+                        condicion_corporal_cerda
+                    ) VALUES (
+                        @parto, @cerda, @fecha, @dias,
+                        @destetados, @peso, @pesoProm,
+                        @bcs
+                    );", conn, tx);
+                cmdDest.Parameters.AddWithValue("parto", partoId.Value);
+                cmdDest.Parameters.AddWithValue("cerda", cerdaId);
+                cmdDest.Parameters.AddWithValue("fecha", fechaDestete.Date);
+                cmdDest.Parameters.AddWithValue("dias", diasLact);
+                cmdDest.Parameters.AddWithValue("destetados", lechonesDestetados);
+                cmdDest.Parameters.AddWithValue("peso", Math.Round(pesoTotalDesteteKg, 2));
+                cmdDest.Parameters.AddWithValue("pesoProm", pesoProm);
+                cmdDest.Parameters.AddWithValue("bcs", condicionCorporal > 0 ? condicionCorporal : 3.0m);
+                await cmdDest.ExecuteNonQueryAsync();
+            }
+
+            await using (var cmdUpd = new NpgsqlCommand(@"
+                UPDATE cerdas_reproductoras
+                SET estado_fisiologico = 'vacia_espera_celo',
+                    estatus_sanitario = CASE WHEN @obsFlag THEN 'En observación post-destete' ELSE COALESCE(estatus_sanitario, 'Óptimo / Sanitizado') END,
+                    updated_at = NOW()
+                WHERE id = @id;", conn, tx))
+            {
+                cmdUpd.Parameters.AddWithValue("id", cerdaId);
+                cmdUpd.Parameters.AddWithValue("obsFlag", madreEnObservacion);
+                await cmdUpd.ExecuteNonQueryAsync();
+            }
+
+            if (cerdoIndivId.HasValue)
+            {
+                var obsDest = string.IsNullOrWhiteSpace(observaciones)
+                    ? $"Destete {fechaDestete:dd/MM/yyyy} ({lechonesDestetados} lechones, {pesoProm:N2} kg/lechón)"
+                    : observaciones.Trim();
+                await using var cmdCi = new NpgsqlCommand(@"
+                    UPDATE cerdos_individuales
+                    SET fecha_destete = @fDest,
+                        observaciones = CASE
+                            WHEN COALESCE(observaciones, '') = '' THEN @obs
+                            ELSE observaciones || ' | ' || @obs
+                        END,
+                        updated_at = NOW()
+                    WHERE id = @cid;", conn, tx);
+                cmdCi.Parameters.AddWithValue("fDest", fechaDestete.Date);
+                cmdCi.Parameters.AddWithValue("obs", obsDest);
+                cmdCi.Parameters.AddWithValue("cid", cerdoIndivId.Value);
+                await cmdCi.ExecuteNonQueryAsync();
+            }
+
+            await tx.CommitAsync();
+            InvalidarCachesOperativos();
+            var infoLact = partoId.HasValue ? $" tras {diasLact} días de lactancia" : "";
+            return (true, $"Destete registrado para '{caravana}': {lechonesDestetados} lechón(es){infoLact} ({pesoProm:N2} kg/lechón). La cerda pasó a 'Vacía / Espera Celo'.");
+        }
+        catch (Exception ex)
+        {
+            await tx.RollbackAsync();
+            _logger.LogError(ex, "Error registrando destete de cerda {CerdaId}", cerdaId);
+            return (false, "No se pudo registrar el evento de destete en PostgreSQL.");
+        }
     }
 
     // =========================================================================
@@ -9822,6 +10198,9 @@ public class CerdaDbItem
     public Guid? CerdoIndividualId { get; set; }
     public string OrigenApartado { get; set; } = "registro_directo";
     public DateTime? FechaApartado { get; set; }
+    public int? EdadDiasPadron { get; set; }
+    public decimal? PesoActualKgPadron { get; set; }
+    public string LoteCodigoPadron { get; set; } = "";
 }
 
 public class PartoInminenteItem
@@ -9851,6 +10230,11 @@ public class VerracoSelectorItem
     public string LoteDosis { get; set; } = "";
     public DateTime? FechaExtraccionRecepcion { get; set; }
     public bool Activo { get; set; } = true;
+    public Guid? CerdoIndividualId { get; set; }
+    public int? EdadDiasPadron { get; set; }
+    public decimal? PesoActualKgPadron { get; set; }
+    public string LoteCodigoPadron { get; set; } = "";
+    public string JaulaCodigoPadron { get; set; } = "";
 }
 
 // Modelos DTO para sincronización de campo Outbox desde la App Móvil
