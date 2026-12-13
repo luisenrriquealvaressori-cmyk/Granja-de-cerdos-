@@ -30,7 +30,10 @@ public partial class AgroPigDataService
             "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS presentacion VARCHAR(120) NOT NULL DEFAULT '';",
             "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS logo_url TEXT NULL;",
             "UPDATE insumos_catalogo SET estado_fisico = 'liquido' WHERE estado_fisico = 'solido' AND COALESCE(presentacion, '') = '' AND (lower(unidad_medida) IN ('ml','cc','l','lt','lts','litro','litros','dosis') OR lower(unidad_medida) LIKE 'frasco%' OR lower(unidad_medida) LIKE 'gal%' OR lower(unidad_medida) LIKE 'bid%');",
-            "UPDATE catalogo_proveedores_productos SET estado_fisico = 'liquido' WHERE estado_fisico = 'solido' AND COALESCE(presentacion, '') = '' AND (lower(unidad_medida) IN ('ml','cc','l','lt','lts','litro','litros','dosis') OR lower(unidad_medida) LIKE 'frasco%' OR lower(unidad_medida) LIKE 'gal%' OR lower(unidad_medida) LIKE 'bid%');"
+            "UPDATE catalogo_proveedores_productos SET estado_fisico = 'liquido' WHERE estado_fisico = 'solido' AND COALESCE(presentacion, '') = '' AND (lower(unidad_medida) IN ('ml','cc','l','lt','lts','litro','litros','dosis') OR lower(unidad_medida) LIKE 'frasco%' OR lower(unidad_medida) LIKE 'gal%' OR lower(unidad_medida) LIKE 'bid%');",
+            "ALTER TABLE liquidaciones_ventas ALTER COLUMN lote_id DROP NOT NULL;",
+            "ALTER TABLE liquidaciones_ventas ADD COLUMN IF NOT EXISTS modalidad_venta VARCHAR(30) NOT NULL DEFAULT 'peso_vivo';",
+            "ALTER TABLE liquidaciones_ventas ADD COLUMN IF NOT EXISTS chapas_vendidas TEXT NOT NULL DEFAULT '';"
         };
 
         for (int i = 0; i < alterSqls.Length; i++)

@@ -6,6 +6,7 @@
     var inv = CultureInfo.InvariantCulture;
     const decimal TipoCambio = 36.80m;
     var lotesActivosJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.LotesActivos);
+    var cerdosActivosJson = System.Text.Json.JsonSerializer.Serialize(Model.Data.CerdosActivos);
 }
 
 <div class="p-4 sm:p-6 max-w-[1440px] mx-auto flex flex-col gap-5">
@@ -163,9 +164,16 @@
                     <tbody class="divide-y divide-outline-variant/40">
                         @foreach (var v in Model.Data.Liquidaciones)
                         {
-                            <tr class="venta-row hover:bg-surface-container-low/40" data-search="@($"{v.CodigoLote} {v.ClienteComprador} {v.Observaciones}".ToLowerInvariant())">
+                            <tr class="venta-row hover:bg-surface-container-low/40" data-search="@($"{v.CodigoLote} {v.ClienteComprador} {v.Observaciones} {v.ChapasVendidas} {v.ModalidadVentaLabel}".ToLowerInvariant())">
                                 <td class="px-4 py-3 font-mono whitespace-nowrap">@v.FechaVenta.ToString("dd/MM/yyyy")</td>
-                                <td class="px-4 py-3 font-bold text-primary">@v.CodigoLote</td>
+                                <td class="px-4 py-3">
+                                    <div class="font-bold text-primary">@v.CodigoLote</div>
+                                    <span class="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-surface-container text-[10px] font-semibold text-on-surface-variant">@v.ModalidadVentaLabel</span>
+                                    @if (!string.IsNullOrWhiteSpace(v.ChapasVendidas))
+                                    {
+                                        <div class="text-[10px] font-mono text-indigo-800 mt-0.5 max-w-[180px] truncate" title="Chapas: @v.ChapasVendidas">Chapas: @v.ChapasVendidas</div>
+                                    }
+                                </td>
                                 <td class="px-4 py-3">
                                     <div class="font-semibold text-on-surface">@v.ClienteComprador</div>
                                     @if (!string.IsNullOrWhiteSpace(v.Observaciones))
@@ -176,9 +184,12 @@
                                 <td class="px-4 py-3 text-right font-bold tabular-nums">@v.CabezasVendidas</td>
                                 <td class="px-4 py-3 text-right tabular-nums">
                                     <div class="font-semibold">@v.PesoTotalKg.ToString("N1") kg</div>
-                                    <div class="text-[10px] text-outline">@v.PesoPromedioKg.ToString("N1") kg/cab</div>
+                                    <div class="text-[10px] text-outline">@((v.PesoTotalKg * 2.20462m).ToString("N0")) lb · @v.PesoPromedioKg.ToString("N1") kg/cab</div>
                                 </td>
-                                <td class="px-4 py-3 text-right tabular-nums money-venta" data-usd="@v.PrecioKgUsd.ToString(inv)">$ @v.PrecioKgUsd.ToString("N2")</td>
+                                <td class="px-4 py-3 text-right tabular-nums">
+                                    <div class="font-bold text-on-surface">@(v.MonedaOriginal == "NIO" ? "C$ " : "$ ")@v.PrecioOriginalUnitario.ToString("N2") <span class="text-[10px] text-outline font-normal">/ @v.UnidadPesoVenta</span></div>
+                                    <div class="text-[10px] text-outline money-venta" data-usd="@v.PrecioKgUsd.ToString(inv)">$ @v.PrecioKgUsd.ToString("N2") / kg</div>
+                                </td>
                                 <td class="px-4 py-3 text-right font-extrabold text-emerald-800 tabular-nums money-venta" data-usd="@v.IngresoNetoUsd.ToString(inv)">$ @v.IngresoNetoUsd.ToString("N2")</td>
                                 <td class="px-4 py-3 text-right tabular-nums text-on-surface-variant money-venta" data-usd="@v.CostoTotalProducidoUsd.ToString(inv)">$ @v.CostoTotalProducidoUsd.ToString("N2")</td>
                                 <td class="px-4 py-3 text-right font-bold tabular-nums @(v.MargenBrutoUsd >= 0 ? "text-emerald-700" : "text-error")">
@@ -210,56 +221,33 @@
     </div>
 </div>
 
-<!-- MODAL: CARTA DE VENTA OFICIAL CON GENEALOGÍA E HISTORIAL DE VACUNAS -->
-<div id="modal-carta-venta" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
-    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-4xl w-full shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
-        <div class="px-5 py-3.5 border-b border-outline-variant flex items-center justify-between bg-surface-container-low/50 shrink-0">
-            <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined text-indigo-700 text-[22px]">description</span>
-                <div>
-                    <h3 class="font-headline font-bold text-sm text-on-surface" id="cv-modal-titulo">Carta de Venta Oficial &amp; Certificado Sanitario</h3>
-                    <p class="text-[11px] text-on-surface-variant">Incluye datos de comprador, genealogía (Madre / Padre) e historial de vacunación aplicado.</p>
-                </div>
-            </div>
-            <div class="flex items-center gap-2">
-                <button type="button" onclick="imprimirCartaVentaModal()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-700 text-white text-xs font-bold hover:bg-indigo-800 transition">
-                    <span class="material-symbols-outlined text-[15px]">print</span>
-                    <span>Imprimir / PDF</span>
-                </button>
-                <button type="button" onclick="cerrarModalCartaVenta()" class="p-1 rounded-lg text-outline hover:text-on-surface">
-                    <span class="material-symbols-outlined">close</span>
-                </button>
-            </div>
-        </div>
-        <div id="cv-modal-body" class="flex-1 overflow-y-auto p-6 text-xs space-y-4">
-            <div class="py-12 text-center text-outline">Cargando Carta de Venta...</div>
-        </div>
-    </div>
-</div>
-
 <!-- MODAL: REGISTRAR VENTA / LIQUIDACIÓN -->
 <div id="modal-venta" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 overflow-y-auto">
-    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-2xl w-full p-5 shadow-2xl space-y-4 my-6">
-        <div class="flex items-center justify-between border-b border-outline-variant pb-3">
+    <div class="bg-surface-container-lowest border border-outline-variant rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-5 shadow-2xl space-y-4 my-4">
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3 sticky top-0 bg-surface-container-lowest z-10">
             <div>
                 <h3 class="font-headline font-bold text-base text-on-surface flex items-center gap-2">
                     <span class="material-symbols-outlined text-primary">point_of_sale</span>
                     <span>Registrar Liquidación de Venta</span>
                 </h3>
-                <p class="text-[11px] text-on-surface-variant">Calcula ingreso neto y rentabilidad contra el costo acumulado del lote.</p>
+                <p class="text-[11px] text-on-surface-variant">Elige lote o chapas específicas, fecha y modalidad (En Pie por cerdo o Peso Vivo por libra/kg).</p>
             </div>
             <button type="button" onclick="cerrarModalVenta()" class="p-1 rounded-lg text-outline hover:text-on-surface">
                 <span class="material-symbols-outlined">close</span>
             </button>
         </div>
 
-        <form method="post" asp-page-handler="RegistrarVenta" class="space-y-3 text-xs">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <form method="post" asp-page-handler="RegistrarVenta" onsubmit="return validarEnvioVenta()" class="space-y-3.5 text-xs">
+            <input type="hidden" name="CerdoIdsJson" id="v-cerdo-ids-json" />
+            <input type="hidden" name="ModalidadVenta" id="v-modalidad" value="en_pie" />
+
+            <!-- 1. Lote, Fecha y Comprador -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lote a Vender *</label>
-                    <select name="LoteId" id="v-lote-id" required onchange="onSeleccionarLoteVenta()"
-                            class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-semibold">
-                        <option value="">Seleccionar lote activo...</option>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Lote / Origen</label>
+                    <select name="LoteId" id="v-lote-id" onchange="onSeleccionarLoteVenta()"
+                            class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-semibold bg-surface">
+                        <option value="">Por chapa / arete (Todos los lotes)</option>
                         @foreach (var l in Model.Data.LotesActivos)
                         {
                             <option value="@l.Id" selected="@(Model.LoteId == l.Id)">
@@ -269,55 +257,130 @@
                     </select>
                 </div>
                 <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Fecha Venta *</label>
+                    <input type="date" name="FechaVenta" id="v-fecha" value="@DateTime.Today.ToString("yyyy-MM-dd")" required
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-semibold" />
+                </div>
+                <div>
                     <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Comprador / Matadero *</label>
-                    <input type="text" name="ClienteComprador" required placeholder="Ej. Matadero Industrial San Martín"
-                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                    <input type="text" name="ClienteComprador" required placeholder="Ej. Matadero San Martín / Sr. Pérez"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-semibold" />
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Cédula / RUC Comprador</label>
-                    <input type="text" name="CompradorIdentificacion" placeholder="Ej. 001-010190-0001A"
-                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+            <!-- 2. Selector Dinámico de Chapas / Aretes -->
+            <div id="v-panel-chapas" class="p-3 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <span class="font-bold text-indigo-950 flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[16px] text-indigo-700">sell</span>
+                            <span>Seleccionar Cerdos por Chapa / Arete (Opcional)</span>
+                        </span>
+                        <p class="text-[10px] text-indigo-900/80">Marca los aretes específicos que vas a vender para calcular cabezas y peso estimado automáticamente.</p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="seleccionarChapasRapido('todos')" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-900 font-bold text-[10px] hover:bg-indigo-100">Todos</button>
+                        <button type="button" onclick="seleccionarChapasRapido('pesados')" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-900 font-bold text-[10px] hover:bg-indigo-100">≥ 90 kg (200 lb)</button>
+                        <button type="button" onclick="seleccionarChapasRapido('ninguno')" class="px-2 py-1 rounded-lg bg-white border border-outline-variant text-on-surface-variant font-bold text-[10px] hover:bg-surface-container">Limpiar</button>
+                    </div>
                 </div>
-                <div>
-                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Teléfono Comprador</label>
-                    <input type="text" name="CompradorTelefono" placeholder="Ej. 8888-0000"
-                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <input type="text" id="v-buscar-chapa" oninput="renderizarChapasVenta()" placeholder="Buscar chapa/arete, jaula o lote..."
+                           class="flex-1 min-w-[180px] h-8 px-2.5 rounded-lg border border-indigo-200 bg-white text-[11px]" />
+                    <span id="v-chapas-resumen" class="text-[11px] font-bold text-indigo-900">0 chapas seleccionadas</span>
                 </div>
-                <div>
-                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Dirección / Destino</label>
-                    <input type="text" name="CompradorDireccion" placeholder="Municipio / Rastro destino"
-                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                <div id="v-chapas-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto pr-1"></div>
+            </div>
+
+            <!-- 3. Modalidad Dinámica de Precio / Pesaje -->
+            <div class="space-y-1.5">
+                <label class="block text-[10px] font-bold uppercase text-on-surface-variant">Modalidad de Venta *</label>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button type="button" data-mod="en_pie" onclick="seleccionarModalidadVenta('en_pie')"
+                            class="v-mod-card text-left p-2.5 rounded-xl border-2 border-primary bg-primary-fixed/25 transition">
+                        <div class="font-bold text-xs text-primary flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[15px]">pets</span>
+                            <span>En Pie (c/u)</span>
+                        </div>
+                        <div class="text-[10px] text-on-surface-variant mt-0.5">Precio fijo por cada cerdo vendido</div>
+                    </button>
+                    <button type="button" data-mod="peso_vivo" onclick="seleccionarModalidadVenta('peso_vivo')"
+                            class="v-mod-card text-left p-2.5 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container transition">
+                        <div class="font-bold text-xs text-on-surface flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[15px]">scale</span>
+                            <span>Peso Vivo (lb/kg)</span>
+                        </div>
+                        <div class="text-[10px] text-on-surface-variant mt-0.5">Precio multiplicado por libra o kg</div>
+                    </button>
+                    <button type="button" data-mod="en_canal" onclick="seleccionarModalidadVenta('en_canal')"
+                            class="v-mod-card text-left p-2.5 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container transition">
+                        <div class="font-bold text-xs text-on-surface flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[15px]">percent</span>
+                            <span>En Canal (%)</span>
+                        </div>
+                        <div class="text-[10px] text-on-surface-variant mt-0.5">Aplica % de rendimiento en canal</div>
+                    </button>
+                    <button type="button" data-mod="precio_lote" onclick="seleccionarModalidadVenta('precio_lote')"
+                            class="v-mod-card text-left p-2.5 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container transition">
+                        <div class="font-bold text-xs text-on-surface flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[15px]">inventory</span>
+                            <span>Precio Global</span>
+                        </div>
+                        <div class="text-[10px] text-on-surface-variant mt-0.5">Monto cerrado por todo el grupo</div>
+                    </button>
                 </div>
             </div>
 
+            <!-- 4. Cantidades, Unidad y Precio reactivos -->
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Fecha Venta</label>
-                    <input type="date" name="FechaVenta" value="@DateTime.Today.ToString("yyyy-MM-dd")" required
-                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
-                </div>
                 <div>
                     <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Cabezas *</label>
                     <input type="number" name="CabezasVendidas" id="v-cabezas" min="1" required oninput="recalcularPreviewVenta()"
                            class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold" />
                 </div>
                 <div>
-                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Peso Total *</label>
-                    <input type="number" name="PesoTotal" id="v-peso" step="0.01" min="1" required oninput="recalcularPreviewVenta()"
+                    <label id="v-lbl-peso" class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Peso Total (Opcional)</label>
+                    <input type="number" name="PesoTotal" id="v-peso" step="0.01" min="0" oninput="recalcularPreviewVenta()"
                            class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold" />
+                    <div id="v-peso-equiv" class="text-[10px] text-outline mt-0.5"></div>
                 </div>
                 <div>
                     <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Unidad Peso</label>
-                    <select name="UnidadPeso" id="v-unidad" onchange="recalcularPreviewVenta()" class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold">
+                    <select name="UnidadPeso" id="v-unidad" onchange="onCambiarUnidadPesoVenta()" class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold bg-surface">
+                        <option value="lb" selected>Libras (lb)</option>
                         <option value="kg">Kilogramos (kg)</option>
-                        <option value="lb">Libras (lb)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Moneda</label>
+                    <select name="Moneda" id="v-moneda" onchange="actualizarEtiquetasModalidad(); recalcularPreviewVenta();" class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold bg-surface">
+                        <option value="NIO">Córdobas (C$)</option>
+                        <option value="USD">Dólares ($ USD)</option>
                     </select>
                 </div>
             </div>
 
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label id="v-lbl-precio" class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Precio por Cerdo (C$) *</label>
+                    <input type="number" name="PrecioUnitario" id="v-precio" step="0.01" min="0.01" required oninput="recalcularPreviewVenta()"
+                           placeholder="Ej. 3000.00" class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold text-primary" />
+                    <div id="v-precio-ayuda" class="text-[10px] text-outline mt-0.5"></div>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Descuento Flete / Merma</label>
+                    <input type="number" name="DescuentosTransporte" id="v-desc" step="0.01" min="0" value="0" oninput="recalcularPreviewVenta()"
+                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
+                </div>
+                <div id="v-wrap-rend">
+                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Rendimiento Canal %</label>
+                    <input type="number" name="RendimientoCanalPct" id="v-rend" step="0.1" min="0" max="100" value="76.5" oninput="recalcularPreviewVenta()"
+                           placeholder="76.5" class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-semibold" />
+                    <div id="v-canal-preview" class="text-[10px] text-outline mt-0.5"></div>
+                </div>
+            </div>
+
+            <!-- 5. Datos del Comprador para Carta de Venta (único bloque) -->
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                     <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Cédula / RUC Comprador</label>
@@ -336,50 +399,29 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Moneda</label>
-                    <select name="Moneda" id="v-moneda" onchange="recalcularPreviewVenta()" class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold">
-                        <option value="NIO">Córdobas (C$)</option>
-                        <option value="USD">Dólares ($ USD)</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Precio Unitario *</label>
-                    <input type="number" name="PrecioUnitario" id="v-precio" step="0.01" min="0.01" required oninput="recalcularPreviewVenta()"
-                           placeholder="Ej. 85.00" class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs font-bold" />
-                </div>
-                <div>
-                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Descuento Flete/Merma</label>
-                    <input type="number" name="DescuentosTransporte" id="v-desc" step="0.01" min="0" value="0" oninput="recalcularPreviewVenta()"
-                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
-                </div>
-                <div>
-                    <label class="block text-[10px] font-bold uppercase text-on-surface-variant mb-1">Rendimiento Canal %</label>
-                    <input type="number" name="RendimientoCanalPct" step="0.1" min="0" max="100" placeholder="76.5"
-                           class="w-full h-9 px-3 rounded-xl border border-outline-variant text-xs" />
-                </div>
-            </div>
-
-            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/80 grid grid-cols-3 gap-2 text-center">
-                <div>
-                    <div class="text-[10px] uppercase font-bold text-on-surface-variant">Ingreso Bruto</div>
-                    <div id="v-prev-bruto" class="text-sm font-extrabold text-on-surface tabular-nums">$ 0.00</div>
-                </div>
-                <div>
-                    <div class="text-[10px] uppercase font-bold text-on-surface-variant">Ingreso Neto</div>
-                    <div id="v-prev-neto" class="text-sm font-extrabold text-emerald-800 tabular-nums">$ 0.00</div>
-                </div>
-                <div>
-                    <div class="text-[10px] uppercase font-bold text-on-surface-variant">Margen Estimado</div>
-                    <div id="v-prev-margen" class="text-sm font-extrabold text-primary tabular-nums">$ 0.00</div>
+            <!-- 6. Resumen Financiero en Vivo -->
+            <div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/80 space-y-2">
+                <div id="v-prev-formula" class="text-[11px] font-semibold text-primary text-center"></div>
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div>
+                        <div class="text-[10px] uppercase font-bold text-on-surface-variant">Ingreso Bruto</div>
+                        <div id="v-prev-bruto" class="text-sm font-extrabold text-on-surface tabular-nums">$ 0.00</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase font-bold text-on-surface-variant">Ingreso Neto</div>
+                        <div id="v-prev-neto" class="text-sm font-extrabold text-emerald-800 tabular-nums">$ 0.00</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase font-bold text-on-surface-variant">Margen Estimado</div>
+                        <div id="v-prev-margen" class="text-sm font-extrabold text-primary tabular-nums">$ 0.00</div>
+                    </div>
                 </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
                 <label class="inline-flex items-center gap-2 text-xs font-semibold text-on-surface cursor-pointer">
-                    <input type="checkbox" name="CerrarLote" value="true" checked class="rounded text-primary" />
-                    <span>Cerrar lote automáticamente y dar de baja cerdos vendidos</span>
+                    <input type="checkbox" name="CerrarLote" id="v-cerrar-lote" value="true" checked class="rounded text-primary" />
+                    <span id="v-cerrar-lote-lbl">Cerrar lote completo y dar de baja cerdos vendidos</span>
                 </label>
                 <input type="text" name="Observaciones" placeholder="Observaciones / N° boleta báscula..."
                        class="h-9 px-3 rounded-xl border border-outline-variant text-xs" />
@@ -423,8 +465,12 @@
 @section Scripts {
 <script>
     const lotesVentaData = @Html.Raw(lotesActivosJson);
+    const cerdosVentaData = @Html.Raw(cerdosActivosJson);
     const tcVenta = 36.80;
+    const LBS_POR_KG = 2.20462;
     let monedaVentaVis = 'USD';
+    let chapasSeleccionadasSet = new Set();
+    let unidadAnteriorVenta = 'lb';
 
     function setMonedaVentas(moneda) {
         monedaVentaVis = moneda;
@@ -452,6 +498,8 @@
         const m = document.getElementById('modal-venta');
         m.classList.remove('hidden');
         m.classList.add('flex');
+        unidadAnteriorVenta = document.getElementById('v-unidad').value || 'lb';
+        seleccionarModalidadVenta('en_pie');
         onSeleccionarLoteVenta();
     }
 
@@ -461,35 +509,295 @@
         m.classList.remove('flex');
     }
 
+    function seleccionarModalidadVenta(mod) {
+        const hid = document.getElementById('v-modalidad');
+        if (hid) hid.value = mod;
+        document.querySelectorAll('.v-mod-card').forEach(btn => {
+            const activo = btn.dataset.mod === mod;
+            btn.className = activo
+                ? 'v-mod-card text-left p-2.5 rounded-xl border-2 border-primary bg-primary-fixed/25 transition'
+                : 'v-mod-card text-left p-2.5 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container transition';
+            const tit = btn.querySelector('div');
+            if (tit) tit.className = activo ? 'font-bold text-xs text-primary flex items-center gap-1' : 'font-bold text-xs text-on-surface flex items-center gap-1';
+        });
+        actualizarEtiquetasModalidad();
+        recalcularPreviewVenta();
+    }
+
+    function actualizarEtiquetasModalidad() {
+        const mod = document.getElementById('v-modalidad')?.value || 'en_pie';
+        const mon = document.getElementById('v-moneda')?.value || 'NIO';
+        const uni = document.getElementById('v-unidad')?.value || 'lb';
+        const sym = mon === 'NIO' ? 'C$' : '$ USD';
+        const lblPrecio = document.getElementById('v-lbl-precio');
+        const inpPrecio = document.getElementById('v-precio');
+        const lblPeso = document.getElementById('v-lbl-peso');
+        const inpPeso = document.getElementById('v-peso');
+        const wrapRend = document.getElementById('v-wrap-rend');
+
+        if (mod === 'en_pie') {
+            if (lblPrecio) lblPrecio.textContent = `Precio por Cerdo (${sym}) *`;
+            if (inpPrecio) inpPrecio.placeholder = mon === 'NIO' ? 'Ej. 3000.00' : 'Ej. 120.00';
+            if (lblPeso) lblPeso.textContent = 'Peso Total (Opcional)';
+            if (inpPeso) inpPeso.required = false;
+            if (wrapRend) wrapRend.classList.add('opacity-60');
+        } else if (mod === 'peso_vivo') {
+            if (lblPrecio) lblPrecio.textContent = `Precio por ${uni === 'lb' ? 'Libra (lb)' : 'Kilogramo (kg)'} (${sym}) *`;
+            if (inpPrecio) inpPrecio.placeholder = mon === 'NIO' ? (uni === 'lb' ? 'Ej. 65.00' : 'Ej. 143.00') : 'Ej. 2.10';
+            if (lblPeso) lblPeso.textContent = `Peso Total (${uni}) *`;
+            if (inpPeso) inpPeso.required = true;
+            if (wrapRend) wrapRend.classList.add('opacity-60');
+        } else if (mod === 'en_canal') {
+            if (lblPrecio) lblPrecio.textContent = `Precio en Canal por ${uni} (${sym}) *`;
+            if (inpPrecio) inpPrecio.placeholder = mon === 'NIO' ? 'Ej. 92.00' : 'Ej. 2.90';
+            if (lblPeso) lblPeso.textContent = `Peso Vivo Total (${uni}) *`;
+            if (inpPeso) inpPeso.required = true;
+            if (wrapRend) wrapRend.classList.remove('opacity-60');
+        } else {
+            if (lblPrecio) lblPrecio.textContent = `Monto Global Acordado (${sym}) *`;
+            if (inpPrecio) inpPrecio.placeholder = mon === 'NIO' ? 'Ej. 25000.00' : 'Ej. 700.00';
+            if (lblPeso) lblPeso.textContent = 'Peso Total (Opcional)';
+            if (inpPeso) inpPeso.required = false;
+            if (wrapRend) wrapRend.classList.add('opacity-60');
+        }
+    }
+
+    function onCambiarUnidadPesoVenta() {
+        const sel = document.getElementById('v-unidad');
+        const nueva = sel.value || 'lb';
+        const inpPeso = document.getElementById('v-peso');
+        const actual = parseFloat(inpPeso.value || '0');
+        if (actual > 0 && unidadAnteriorVenta !== nueva) {
+            inpPeso.value = nueva === 'lb'
+                ? (actual * LBS_POR_KG).toFixed(1)
+                : (actual / LBS_POR_KG).toFixed(1);
+        }
+        unidadAnteriorVenta = nueva;
+        actualizarEtiquetasModalidad();
+        renderizarChapasVenta();
+        recalcularPreviewVenta();
+    }
+
+    function getCerdosFiltradosParaVenta() {
+        const lid = document.getElementById('v-lote-id')?.value || '';
+        const q = (document.getElementById('v-buscar-chapa')?.value || '').trim().toLowerCase();
+        return cerdosVentaData.filter(c => {
+            const cLid = c.LoteId || c.loteId || '';
+            const matchLote = !lid || cLid === lid;
+            const crotal = (c.Crotal || c.crotal || '').toLowerCase();
+            const jaula = (c.JaulaCodigo || c.jaulaCodigo || '').toLowerCase();
+            const lCod = (c.CodigoLote || c.codigoLote || '').toLowerCase();
+            const matchQ = !q || crotal.includes(q) || jaula.includes(q) || lCod.includes(q);
+            return matchLote && matchQ;
+        });
+    }
+
+    function renderizarChapasVenta() {
+        const grid = document.getElementById('v-chapas-grid');
+        const resEl = document.getElementById('v-chapas-resumen');
+        if (!grid) return;
+
+        const lista = getCerdosFiltradosParaVenta();
+        const uni = document.getElementById('v-unidad')?.value || 'lb';
+
+        if (lista.length === 0) {
+            grid.innerHTML = '<div class="col-span-full py-3 text-center text-[11px] text-indigo-900/70">No hay cerdos con ficha individual activos para este filtro. Puedes vender ingresando cabezas manualmente.</div>';
+        } else {
+            grid.innerHTML = lista.map(c => {
+                const id = c.Id || c.id;
+                const crotal = c.Crotal || c.crotal || '';
+                const sexo = c.Sexo || c.sexo || '';
+                const kg = Number(c.PesoActualKg ?? c.pesoActualKg ?? 0);
+                const lb = kg * LBS_POR_KG;
+                const jaula = c.JaulaCodigo || c.jaulaCodigo || '—';
+                const dias = c.DiasVida ?? c.diasVida ?? 0;
+                const lCod = c.CodigoLote || c.codigoLote || '';
+                const checked = chapasSeleccionadasSet.has(id);
+                const pesoStr = uni === 'lb' ? `${lb.toFixed(0)} lb (${kg.toFixed(1)} kg)` : `${kg.toFixed(1)} kg (${lb.toFixed(0)} lb)`;
+
+                return `
+                    <label class="flex items-start gap-2 p-2 rounded-lg border cursor-pointer transition ${checked ? 'bg-indigo-100/80 border-indigo-400' : 'bg-white border-outline-variant hover:border-indigo-300'}">
+                        <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleChapaVenta('${id}', this.checked)" class="mt-0.5 rounded text-primary" />
+                        <div class="min-w-0 flex-1 leading-tight">
+                            <div class="font-mono font-bold text-on-surface text-[11px] flex items-center justify-between gap-1">
+                                <span>${escCv(crotal)}</span>
+                                <span class="text-[10px] font-sans text-indigo-800 font-bold">${pesoStr}</span>
+                            </div>
+                            <div class="text-[10px] text-on-surface-variant truncate">${escCv(sexo)} · ${dias}d · ${escCv(jaula)}${lCod ? ' · ' + escCv(lCod) : ''}</div>
+                        </div>
+                    </label>`;
+            }).join('');
+        }
+
+        const selCerdos = cerdosVentaData.filter(c => chapasSeleccionadasSet.has(c.Id || c.id));
+        const sumKg = selCerdos.reduce((s, c) => s + Number(c.PesoActualKg ?? c.pesoActualKg ?? 0), 0);
+        const sumLb = sumKg * LBS_POR_KG;
+        if (resEl) {
+            resEl.textContent = selCerdos.length > 0
+                ? `${selCerdos.length} chapa(s) · Peso est.: ${sumLb.toFixed(0)} lb (${sumKg.toFixed(1)} kg)`
+                : '0 chapas seleccionadas (venta general)';
+        }
+        const hid = document.getElementById('v-cerdo-ids-json');
+        if (hid) hid.value = JSON.stringify(selCerdos.map(c => c.Id || c.id));
+    }
+
+    function toggleChapaVenta(id, checked) {
+        if (checked) chapasSeleccionadasSet.add(id);
+        else chapasSeleccionadasSet.delete(id);
+        aplicarSeleccionChapasAFormulario();
+    }
+
+    function seleccionarChapasRapido(modo) {
+        const lista = getCerdosFiltradosParaVenta();
+        if (modo === 'todos') {
+            lista.forEach(c => chapasSeleccionadasSet.add(c.Id || c.id));
+        } else if (modo === 'pesados') {
+            lista.forEach(c => {
+                const kg = Number(c.PesoActualKg ?? c.pesoActualKg ?? 0);
+                if (kg >= 90) chapasSeleccionadasSet.add(c.Id || c.id);
+            });
+        } else {
+            chapasSeleccionadasSet.clear();
+        }
+        aplicarSeleccionChapasAFormulario();
+    }
+
+    function aplicarSeleccionChapasAFormulario() {
+        renderizarChapasVenta();
+        const selCerdos = cerdosVentaData.filter(c => chapasSeleccionadasSet.has(c.Id || c.id));
+        const uni = document.getElementById('v-unidad')?.value || 'lb';
+        const chkCerrar = document.getElementById('v-cerrar-lote');
+        const lblCerrar = document.getElementById('v-cerrar-lote-lbl');
+        const lid = document.getElementById('v-lote-id')?.value || '';
+        const lote = lotesVentaData.find(x => (x.Id || x.id) === lid);
+
+        if (selCerdos.length > 0) {
+            document.getElementById('v-cabezas').value = selCerdos.length;
+            const sumKg = selCerdos.reduce((s, c) => s + Number(c.PesoActualKg ?? c.pesoActualKg ?? 0), 0);
+            document.getElementById('v-peso').value = (uni === 'lb' ? sumKg * LBS_POR_KG : sumKg).toFixed(1);
+            const esTodoElLote = lote && selCerdos.length >= (lote.CabezasActuales ?? lote.cabezasActuales ?? 0);
+            if (chkCerrar) chkCerrar.checked = !!esTodoElLote;
+            if (lblCerrar) lblCerrar.textContent = esTodoElLote
+                ? 'Cerrar lote completo y dar de baja las chapas vendidas'
+                : `Dar de baja solo las ${selCerdos.length} chapa(s) seleccionadas (el lote seguirá activo)`;
+        } else {
+            if (chkCerrar) chkCerrar.checked = !!lid;
+            if (lblCerrar) lblCerrar.textContent = 'Cerrar lote completo y dar de baja cerdos vendidos';
+        }
+        recalcularPreviewVenta();
+    }
+
     function onSeleccionarLoteVenta() {
         const lid = document.getElementById('v-lote-id').value;
+        const uni = document.getElementById('v-unidad').value || 'lb';
+        chapasSeleccionadasSet.clear();
+
         const lote = lotesVentaData.find(x => (x.Id || x.id) === lid);
         if (lote) {
             const cab = lote.CabezasActuales ?? lote.cabezasActuales ?? 0;
             const prom = lote.PesoPromedioKg ?? lote.pesoPromedioKg ?? 0;
             if (cab > 0) document.getElementById('v-cabezas').value = cab;
-            if (cab > 0 && prom > 0) document.getElementById('v-peso').value = (cab * prom).toFixed(1);
+            if (cab > 0 && prom > 0) {
+                const kg = cab * prom;
+                document.getElementById('v-peso').value = (uni === 'lb' ? kg * LBS_POR_KG : kg).toFixed(1);
+            }
+            const chkCerrar = document.getElementById('v-cerrar-lote');
+            if (chkCerrar) chkCerrar.checked = true;
+            const lblCerrar = document.getElementById('v-cerrar-lote-lbl');
+            if (lblCerrar) lblCerrar.textContent = 'Cerrar lote completo y dar de baja cerdos vendidos';
+        } else {
+            if (!document.getElementById('v-cabezas').value) document.getElementById('v-cabezas').value = 1;
+            const chkCerrar = document.getElementById('v-cerrar-lote');
+            if (chkCerrar) chkCerrar.checked = false;
         }
+        renderizarChapasVenta();
         recalcularPreviewVenta();
+    }
+
+    function validarEnvioVenta() {
+        const lid = document.getElementById('v-lote-id')?.value || '';
+        const mod = document.getElementById('v-modalidad')?.value || 'en_pie';
+        const peso = parseFloat(document.getElementById('v-peso')?.value || '0');
+        if (!lid && chapasSeleccionadasSet.size === 0) {
+            window.showToast('Selecciona un lote o marca al menos una chapa/arete para registrar la venta.', 'error');
+            return false;
+        }
+        if ((mod === 'peso_vivo' || mod === 'en_canal') && !(peso > 0)) {
+            window.showToast('Ingresa el peso total en báscula para calcular el precio por libra/kg.', 'error');
+            return false;
+        }
+        return true;
     }
 
     function recalcularPreviewVenta() {
         const lid = document.getElementById('v-lote-id').value;
         const lote = lotesVentaData.find(x => (x.Id || x.id) === lid);
+        const mod = document.getElementById('v-modalidad')?.value || 'en_pie';
         const cab = parseFloat(document.getElementById('v-cabezas').value || '0');
         const peso = parseFloat(document.getElementById('v-peso').value || '0');
-        const uni = document.getElementById('v-unidad').value;
-        const mon = document.getElementById('v-moneda').value;
+        const uni = document.getElementById('v-unidad').value || 'lb';
+        const mon = document.getElementById('v-moneda').value || 'NIO';
         const precio = parseFloat(document.getElementById('v-precio').value || '0');
         const desc = parseFloat(document.getElementById('v-desc').value || '0');
+        const rend = parseFloat(document.getElementById('v-rend')?.value || '76.5') || 76.5;
 
-        const pesoKg = uni === 'lb' ? peso / 2.20462 : peso;
+        const pesoKg = uni === 'lb' ? peso / LBS_POR_KG : peso;
+        const pesoLb = uni === 'lb' ? peso : peso * LBS_POR_KG;
+        const equivEl = document.getElementById('v-peso-equiv');
+        if (equivEl) equivEl.textContent = peso > 0 ? (uni === 'lb' ? `≈ ${pesoKg.toFixed(1)} kg` : `≈ ${pesoLb.toFixed(0)} lb`) : '';
+
+        const canalPrevEl = document.getElementById('v-canal-preview');
+        if (canalPrevEl) {
+            if (mod === 'en_canal' && peso > 0) {
+                const pesoCanalUni = peso * (rend / 100);
+                canalPrevEl.textContent = `Canal: ${pesoCanalUni.toFixed(1)} ${uni}`;
+            } else {
+                canalPrevEl.textContent = '';
+            }
+        }
+
         const precioUniUsd = mon === 'NIO' ? precio / tcVenta : precio;
-        const precioKgUsd = uni === 'lb' ? precioUniUsd * 2.20462 : precioUniUsd;
         const descUsd = mon === 'NIO' ? desc / tcVenta : desc;
+        const sym = mon === 'NIO' ? 'C$ ' : '$ ';
 
-        const brutoUsd = pesoKg * precioKgUsd;
+        let brutoUsd = 0;
+        let brutoMoneda = 0;
+        let formulaTxt = '';
+
+        if (mod === 'en_pie') {
+            brutoMoneda = cab * precio;
+            brutoUsd = cab * precioUniUsd;
+            formulaTxt = `${cab || 0} cerdo(s) × ${sym}${precio.toFixed(2)} / cab = ${sym}${brutoMoneda.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        } else if (mod === 'en_canal') {
+            const pesoCanal = peso * (rend / 100);
+            brutoMoneda = pesoCanal * precio;
+            brutoUsd = pesoCanal * precioUniUsd;
+            formulaTxt = `${peso.toFixed(1)} ${uni} × ${rend}% (${pesoCanal.toFixed(1)} ${uni} canal) × ${sym}${precio.toFixed(2)} = ${sym}${brutoMoneda.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        } else if (mod === 'precio_lote') {
+            brutoMoneda = precio;
+            brutoUsd = precioUniUsd;
+            const porCab = cab > 0 ? precio / cab : 0;
+            formulaTxt = `Monto global = ${sym}${brutoMoneda.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${cab > 0 ? ` (${sym}${porCab.toFixed(2)} prom./cerdo)` : ''}`;
+        } else {
+            brutoMoneda = peso * precio;
+            brutoUsd = peso * precioUniUsd;
+            formulaTxt = `${peso.toFixed(1)} ${uni} × ${sym}${precio.toFixed(2)} / ${uni} = ${sym}${brutoMoneda.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+
+        const ayudaEl = document.getElementById('v-precio-ayuda');
+        if (ayudaEl) {
+            if (mod === 'en_pie' && precio > 0 && pesoLb > 0 && cab > 0) {
+                ayudaEl.textContent = `Equiv. aprox.: ${sym}${(brutoMoneda / pesoLb).toFixed(2)} / lb`;
+            } else if (mod === 'peso_vivo' && precio > 0 && peso > 0 && cab > 0) {
+                ayudaEl.textContent = `Prom. por cerdo: ${sym}${(brutoMoneda / cab).toFixed(2)}`;
+            } else {
+                ayudaEl.textContent = '';
+            }
+        }
+
         const netoUsd = Math.max(0, brutoUsd - descUsd);
+        const netoMoneda = Math.max(0, brutoMoneda - desc);
+
         let costoUsd = 0;
         if (lote) {
             const cabL = lote.CabezasActuales ?? lote.cabezasActuales ?? 0;
@@ -498,8 +806,15 @@
         }
         const margenUsd = netoUsd - costoUsd;
 
-        document.getElementById('v-prev-bruto').textContent = `$ ${brutoUsd.toFixed(2)} USD (C$ ${(brutoUsd * tcVenta).toFixed(0)})`;
-        document.getElementById('v-prev-neto').textContent = `$ ${netoUsd.toFixed(2)} USD`;
+        const fEl = document.getElementById('v-prev-formula');
+        if (fEl) fEl.textContent = formulaTxt;
+
+        document.getElementById('v-prev-bruto').textContent = mon === 'NIO'
+            ? `C$ ${brutoMoneda.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ($${brutoUsd.toFixed(2)} USD)`
+            : `$ ${brutoUsd.toFixed(2)} USD (C$ ${(brutoUsd * tcVenta).toFixed(0)})`;
+        document.getElementById('v-prev-neto').textContent = mon === 'NIO'
+            ? `C$ ${netoMoneda.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+            : `$ ${netoUsd.toFixed(2)} USD`;
         document.getElementById('v-prev-margen').textContent = `$ ${margenUsd.toFixed(2)} USD`;
     }
 
@@ -599,7 +914,9 @@
                     </div>
                     <div class="p-3.5 rounded-xl border border-outline-variant bg-surface-container-lowest space-y-1">
                         <div class="text-[10px] font-bold uppercase text-outline">Resumen de la Operación</div>
+                        <div>Modalidad: <strong>${escCv(c.modalidadVenta === 'en_pie' ? 'En Pie (por cabeza)' : c.modalidadVenta === 'en_canal' ? 'En Canal' : c.modalidadVenta === 'precio_lote' ? 'Precio Global' : 'Peso Vivo')}</strong></div>
                         <div>Cantidad: <strong>${c.cabezasVendidas} cabeza(s)</strong> · Peso Total: <strong>${Number(c.pesoTotalKg || 0).toFixed(1)} kg</strong> (${Number(c.pesoPromedioKg || 0).toFixed(1)} kg/cab)</div>
+                        ${c.chapasVendidas ? `<div class="font-mono text-[11px] text-indigo-800">Chapas/Aretes: <strong>${escCv(c.chapasVendidas)}</strong></div>` : ''}
                         <div>Precio pactado: <strong>${c.monedaOriginal === 'NIO' ? 'C$ ' : '$ '}${Number(c.precioOriginalUnitario || 0).toFixed(2)} / ${escCv(c.unidadPesoVenta)}</strong></div>
                         <div class="text-emerald-800 font-extrabold">Total Neto: $ ${Number(c.ingresoNetoUsd || 0).toFixed(2)} USD (C$ ${netoNio} NIO)</div>
                     </div>

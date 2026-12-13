@@ -52,6 +52,35 @@ public partial class AgroPigDataService
             }
         }
 
+        // 1B. Cerdos individuales activos con chapa/arete y peso actual
+        await using (var cmdC = new NpgsqlCommand(@"
+            SELECT c.id, c.crotal, c.lote_id, COALESCE(l.codigo_lote, ''), COALESCE(c.sexo, ''),
+                   COALESCE(c.peso_actual_kg, 0), COALESCE(c.etapa_actual, ''), COALESCE(j.codigo, ''),
+                   GREATEST(0, (CURRENT_DATE - COALESCE(c.fecha_nacimiento, CURRENT_DATE))::int)
+            FROM cerdos_individuales c
+            LEFT JOIN lotes_produccion l ON l.id = c.lote_id
+            LEFT JOIN jaulas_corrales j ON j.id = c.jaula_corral_id
+            WHERE c.activo = TRUE
+            ORDER BY COALESCE(l.codigo_lote, 'ZZZ'), c.crotal;", conn))
+        await using (var rC = await cmdC.ExecuteReaderAsync())
+        {
+            while (await rC.ReadAsync())
+            {
+                vm.CerdosActivos.Add(new CerdoDisponibleVentaItem
+                {
+                    Id = rC.GetGuid(0),
+                    Crotal = rC.GetString(1),
+                    LoteId = rC.IsDBNull(2) ? null : rC.GetGuid(2),
+                    CodigoLote = rC.GetString(3),
+                    Sexo = rC.GetString(4),
+                    PesoActualKg = rC.GetDecimal(5),
+                    Etapa = rC.GetString(6),
+                    JaulaCodigo = rC.GetString(7),
+                    DiasVida = rC.GetInt32(8)
+                });
+            }
+        }
+
         // 2. Todos los lotes para filtro
         await using (var cmdAllL = new NpgsqlCommand("SELECT DISTINCT codigo_lote FROM lotes_produccion ORDER BY codigo_lote;", conn))
         await using (var rAll = await cmdAllL.ExecuteReaderAsync())
@@ -64,7 +93,7 @@ public partial class AgroPigDataService
         var sbSql = new StringBuilder(@"
             SELECT lv.id,
                    lv.lote_id,
-                   COALESCE(l.codigo_lote, 'Lote'),
+                   COALESCE(l.codigo_lote, 'Individual'),
                    COALESCE(lv.fecha_venta, lv.fecha_liquidacion, CURRENT_DATE),
                    COALESCE(lv.cliente_comprador, lv.comprador_frigorifico, 'Comprador'),
                    COALESCE(NULLIF(lv.cantidad_cabezas, 0), lv.cabezas_vendidas, 0),
@@ -83,7 +112,9 @@ public partial class AgroPigDataService
                    COALESCE(lv.numero_carta_venta, ''),
                    COALESCE(lv.comprador_identificacion, ''),
                    COALESCE(lv.comprador_telefono, ''),
-                   COALESCE(lv.comprador_direccion, '')
+                   COALESCE(lv.comprador_direccion, ''),
+                   COALESCE(NULLIF(lv.modalidad_venta, ''), 'peso_vivo'),
+                   COALESCE(lv.chapas_vendidas, '')
             FROM liquidaciones_ventas lv
             LEFT JOIN lotes_produccion l ON l.id = lv.lote_id
             WHERE 1=1 ");
@@ -111,7 +142,7 @@ public partial class AgroPigDataService
                 var item = new LiquidacionVentaItem
                 {
                     Id = rV.GetGuid(0),
-                    LoteId = rV.GetGuid(1),
+                    LoteId = rV.IsDBNull(1) ? Guid.Empty : rV.GetGuid(1),
                     CodigoLote = rV.GetString(2),
                     FechaVenta = rV.GetDateTime(3),
                     ClienteComprador = rV.GetString(4),
@@ -131,7 +162,9 @@ public partial class AgroPigDataService
                     NumeroCartaVenta = rV.GetString(18),
                     CompradorIdentificacion = rV.GetString(19),
                     CompradorTelefono = rV.GetString(20),
-                    CompradorDireccion = rV.GetString(21)
+                    CompradorDireccion = rV.GetString(21),
+                    ModalidadVenta = rV.GetString(22),
+                    ChapasVendidas = rV.GetString(23)
                 };
                 vm.Liquidaciones.Add(item);
             }
@@ -154,8 +187,33 @@ public partial class AgroPigDataService
     public async Task<(bool Ok, string Message)> RegistrarLiquidacionVentaAsync(LiquidacionVentaInput input)
     {
         await EnsureBaseEntitiesAsync();
-        if (input.CabezasVendidas <= 0 || input.PesoTotal <= 0 || input.PrecioUnitario <= 0)
-            return (false, "Cabezas vendidas, peso y precio deben ser mayores a cero.");
+
+        var modalidad = (input.ModalidadVenta ?? "peso_vivo").Trim().ToLowerInvariant() switch
+        {
+            "en_pie" or "pie" or "cabeza" => "en_pie",
+            "en_canal" or "canal" => "en_canal",
+            "precio_lote" or "global" or "lote" => "precio_lote",
+            _ => "peso_vivo"
+        };
+
+        var cerdosSeleccionadosIds = new List<Guid>();
+        if (!string.IsNullOrWhiteSpace(input.CerdoIdsJson))
+        {
+            try
+            {
+                cerdosSeleccionadosIds = (System.Text.Json.JsonSerializer.Deserialize<List<Guid>>(input.CerdoIdsJson) ?? new())
+                    .Where(g => g != Guid.Empty)
+                    .Distinct()
+                    .ToList();
+            }
+            catch { /* Resiliente */ }
+        }
+
+        int cabezasEfectivas = input.CabezasVendidas > 0 ? input.CabezasVendidas : cerdosSeleccionadosIds.Count;
+        if (cabezasEfectivas <= 0 || input.PrecioUnitario <= 0)
+            return (false, "Cantidad de cabezas y precio deben ser mayores a cero.");
+        if ((modalidad is "peso_vivo" or "en_canal") && input.PesoTotal <= 0)
+            return (false, "Para ventas por peso vivo o en canal debes indicar el peso total mayor a cero.");
         if (string.IsNullOrWhiteSpace(input.ClienteComprador))
             return (false, "Indica el comprador o frigorífico de destino.");
 
@@ -165,8 +223,31 @@ public partial class AgroPigDataService
 
         try
         {
-            Guid? loteId = input.LoteId;
-            if ((!loteId.HasValue || loteId == Guid.Empty) && !string.IsNullOrWhiteSpace(input.CodigoLote))
+            var cerdosMeta = new List<(Guid Id, string Crotal, Guid? LoteId, decimal PesoKg)>();
+            if (cerdosSeleccionadosIds.Count > 0)
+            {
+                await using var cmdCerdos = new NpgsqlCommand(@"
+                    SELECT id, crotal, lote_id, COALESCE(peso_actual_kg, 0)
+                    FROM cerdos_individuales
+                    WHERE id = ANY(@ids) AND activo = TRUE
+                    ORDER BY crotal;", conn, tx);
+                cmdCerdos.Parameters.AddWithValue("ids", cerdosSeleccionadosIds.ToArray());
+                await using var rC = await cmdCerdos.ExecuteReaderAsync();
+                while (await rC.ReadAsync())
+                {
+                    cerdosMeta.Add((
+                        rC.GetGuid(0),
+                        rC.GetString(1),
+                        rC.IsDBNull(2) ? null : rC.GetGuid(2),
+                        rC.GetDecimal(3)
+                    ));
+                }
+                if (cerdosMeta.Count > 0 && input.CabezasVendidas <= 0)
+                    cabezasEfectivas = cerdosMeta.Count;
+            }
+
+            Guid? loteId = input.LoteId.HasValue && input.LoteId.Value != Guid.Empty ? input.LoteId : null;
+            if (!loteId.HasValue && !string.IsNullOrWhiteSpace(input.CodigoLote))
             {
                 await using var cmdFindL = new NpgsqlCommand(
                     "SELECT id FROM lotes_produccion WHERE upper(codigo_lote) = upper(@cod) LIMIT 1;", conn, tx);
@@ -175,21 +256,26 @@ public partial class AgroPigDataService
                 if (rFind is Guid gL) loteId = gL;
             }
 
-            if (!loteId.HasValue || loteId == Guid.Empty)
-                return (false, "Selecciona un lote de producción válido.");
+            var lotesDeCerdos = cerdosMeta.Where(x => x.LoteId.HasValue).Select(x => x.LoteId!.Value).Distinct().ToList();
+            if (!loteId.HasValue && lotesDeCerdos.Count == 1)
+                loteId = lotesDeCerdos[0];
+
+            if (!loteId.HasValue && cerdosMeta.Count == 0 && cerdosSeleccionadosIds.Count == 0)
+                return (false, "Selecciona un lote activo o al menos un cerdo por chapa/arete.");
 
             int cabezasActuales = 0;
             decimal costoAcumuladoLote = 0m;
-            string codigoLote = input.CodigoLote ?? "Lote";
+            string codigoLote = string.IsNullOrWhiteSpace(input.CodigoLote) ? "Individual" : input.CodigoLote.Trim();
 
-            await using (var cmdLote = new NpgsqlCommand(@"
-                SELECT codigo_lote,
-                       GREATEST(COALESCE(cantidad_actual_cabezas, cantidad_actual, 0), 0),
-                       COALESCE(costo_acumulado_usd, 0)
-                FROM lotes_produccion
-                WHERE id = @id
-                LIMIT 1;", conn, tx))
+            if (loteId.HasValue)
             {
+                await using var cmdLote = new NpgsqlCommand(@"
+                    SELECT codigo_lote,
+                           GREATEST(COALESCE(cantidad_actual_cabezas, cantidad_actual, 0), 0),
+                           COALESCE(costo_acumulado_usd, 0)
+                    FROM lotes_produccion
+                    WHERE id = @id
+                    LIMIT 1;", conn, tx);
                 cmdLote.Parameters.AddWithValue("id", loteId.Value);
                 await using var rL = await cmdLote.ExecuteReaderAsync();
                 if (!await rL.ReadAsync())
@@ -202,34 +288,106 @@ public partial class AgroPigDataService
             var esLibra = string.Equals(input.UnidadPeso, "lb", StringComparison.OrdinalIgnoreCase);
             var esNio = string.Equals(input.Moneda, "NIO", StringComparison.OrdinalIgnoreCase);
 
-            decimal pesoTotalKg = esLibra
-                ? Math.Round(input.PesoTotal / LbsPorKg, 2)
-                : Math.Round(input.PesoTotal, 2);
+            decimal pesoTotalKg;
+            if (input.PesoTotal > 0)
+            {
+                pesoTotalKg = esLibra
+                    ? Math.Round(input.PesoTotal / LbsPorKg, 2)
+                    : Math.Round(input.PesoTotal, 2);
+            }
+            else
+            {
+                pesoTotalKg = Math.Round(cerdosMeta.Sum(x => x.PesoKg), 2);
+            }
+
+            decimal pesoEnUnidadInput = input.PesoTotal > 0
+                ? input.PesoTotal
+                : (esLibra ? Math.Round(pesoTotalKg * LbsPorKg, 2) : pesoTotalKg);
 
             decimal precioPorUnidadUsd = esNio
                 ? Math.Round(input.PrecioUnitario / TasaCambioOficial, 4)
                 : input.PrecioUnitario;
 
-            decimal precioKgUsd = esLibra
-                ? Math.Round(precioPorUnidadUsd * LbsPorKg, 2)
-                : Math.Round(precioPorUnidadUsd, 2);
-
             decimal descuentosUsd = input.DescuentosTransporte > 0
                 ? (esNio ? Math.Round(input.DescuentosTransporte / TasaCambioOficial, 2) : Math.Round(input.DescuentosTransporte, 2))
                 : 0m;
 
-            decimal brutoUsd = Math.Round(pesoTotalKg * precioKgUsd, 2);
+            decimal? rendimientoCanalUsado = input.RendimientoCanalPct;
+            decimal? pesoCanalKg = null;
+            decimal brutoUsd;
+            decimal precioKgUsd;
+            string unidadVentaGuardada;
+
+            switch (modalidad)
+            {
+                case "en_pie":
+                    brutoUsd = Math.Round(cabezasEfectivas * precioPorUnidadUsd, 2);
+                    precioKgUsd = pesoTotalKg > 0 ? Math.Round(brutoUsd / pesoTotalKg, 2) : 0m;
+                    unidadVentaGuardada = "cab";
+                    break;
+
+                case "en_canal":
+                {
+                    decimal rend = (input.RendimientoCanalPct.HasValue && input.RendimientoCanalPct.Value > 0)
+                        ? input.RendimientoCanalPct.Value
+                        : 76.5m;
+                    rendimientoCanalUsado = rend;
+                    pesoCanalKg = Math.Round(pesoTotalKg * (rend / 100m), 2);
+                    decimal pesoCanalUni = Math.Round(pesoEnUnidadInput * (rend / 100m), 2);
+                    brutoUsd = Math.Round(pesoCanalUni * precioPorUnidadUsd, 2);
+                    precioKgUsd = pesoTotalKg > 0 ? Math.Round(brutoUsd / pesoTotalKg, 2) : 0m;
+                    unidadVentaGuardada = esLibra ? "lb canal" : "kg canal";
+                    break;
+                }
+
+                case "precio_lote":
+                    brutoUsd = Math.Round(precioPorUnidadUsd, 2);
+                    precioKgUsd = pesoTotalKg > 0 ? Math.Round(brutoUsd / pesoTotalKg, 2) : 0m;
+                    unidadVentaGuardada = "lote";
+                    break;
+
+                default: // peso_vivo
+                    precioKgUsd = esLibra
+                        ? Math.Round(precioPorUnidadUsd * LbsPorKg, 2)
+                        : Math.Round(precioPorUnidadUsd, 2);
+                    brutoUsd = Math.Round(pesoEnUnidadInput * precioPorUnidadUsd, 2);
+                    unidadVentaGuardada = esLibra ? "lb" : "kg";
+                    if (input.RendimientoCanalPct.HasValue && input.RendimientoCanalPct.Value > 0)
+                        pesoCanalKg = Math.Round(pesoTotalKg * (input.RendimientoCanalPct.Value / 100m), 2);
+                    break;
+            }
+
             decimal netoUsd = Math.Round(Math.Max(0m, brutoUsd - descuentosUsd), 2);
 
-            decimal costoUsd;
+            decimal costoUsd = 0m;
             if (input.CostoProducidoUsd.HasValue && input.CostoProducidoUsd.Value > 0)
             {
                 costoUsd = Math.Round(input.CostoProducidoUsd.Value, 2);
             }
-            else if (cabezasActuales > 0)
+            else if (loteId.HasValue && cabezasActuales > 0)
             {
-                decimal proporcion = Math.Min(1m, (decimal)input.CabezasVendidas / cabezasActuales);
+                decimal proporcion = Math.Min(1m, (decimal)cabezasEfectivas / cabezasActuales);
                 costoUsd = Math.Round(costoAcumuladoLote * proporcion, 2);
+            }
+            else if (lotesDeCerdos.Count > 0)
+            {
+                foreach (var gLote in lotesDeCerdos)
+                {
+                    int cabVendEnLote = cerdosMeta.Count(x => x.LoteId == gLote);
+                    await using var cmdCostL = new NpgsqlCommand(@"
+                        SELECT GREATEST(COALESCE(cantidad_actual_cabezas, cantidad_actual, 0), 0),
+                               COALESCE(costo_acumulado_usd, 0)
+                        FROM lotes_produccion WHERE id = @lid LIMIT 1;", conn, tx);
+                    cmdCostL.Parameters.AddWithValue("lid", gLote);
+                    await using var rCL = await cmdCostL.ExecuteReaderAsync();
+                    if (await rCL.ReadAsync())
+                    {
+                        var cabL = rCL.GetInt32(0);
+                        var costL = rCL.GetDecimal(1);
+                        if (cabL > 0)
+                            costoUsd += Math.Round(costL * Math.Min(1m, (decimal)cabVendEnLote / cabL), 2);
+                    }
+                }
             }
             else
             {
@@ -237,14 +395,22 @@ public partial class AgroPigDataService
             }
 
             decimal margenUsd = Math.Round(netoUsd - costoUsd, 2);
-            decimal? pesoCanalKg = input.RendimientoCanalPct.HasValue && input.RendimientoCanalPct.Value > 0
-                ? Math.Round(pesoTotalKg * (input.RendimientoCanalPct.Value / 100m), 2)
-                : null;
             var fechaVenta = (input.FechaVenta == default ? DateTime.Today : input.FechaVenta).Date;
             var comprador = input.ClienteComprador.Trim();
             var numCarta = string.IsNullOrWhiteSpace(input.NumeroCartaVenta)
                 ? $"CV-{fechaVenta:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}"
                 : input.NumeroCartaVenta.Trim().ToUpperInvariant();
+            var chapasTexto = cerdosMeta.Count > 0
+                ? string.Join(", ", cerdosMeta.Select(x => x.Crotal))
+                : "";
+            var tipoVenta = cerdosMeta.Count > 0 ? "individual" : "lote";
+            var modLabel = modalidad switch
+            {
+                "en_pie" => "En Pie",
+                "en_canal" => "En Canal",
+                "precio_lote" => "Precio Global",
+                _ => "Peso Vivo"
+            };
 
             await using (var cmdIns = new NpgsqlCommand(@"
                 INSERT INTO liquidaciones_ventas (
@@ -255,7 +421,8 @@ public partial class AgroPigDataService
                     ingreso_bruto_total_usd, monto_bruto_usd, descuentos_transporte_usd,
                     ingreso_neto_usd, costo_total_producido_usd, margen_bruto_usd,
                     observaciones, moneda_original, precio_original_unitario, unidad_peso_venta, registrado_por_id,
-                    numero_carta_venta, comprador_identificacion, comprador_telefono, comprador_direccion, cerdo_ids_json, tipo_venta
+                    numero_carta_venta, comprador_identificacion, comprador_telefono, comprador_direccion,
+                    cerdo_ids_json, tipo_venta, modalidad_venta, chapas_vendidas
                 ) VALUES (
                     @lote, @comp, @comp, @fecha, @fecha,
                     @cab, @cab, @pesoKg, @pesoKg,
@@ -264,16 +431,17 @@ public partial class AgroPigDataService
                     @bruto, @bruto, @desc,
                     @neto, @costo, @margen,
                     @obs, @mon, @precioOrig, @uni, @uid,
-                    @numCarta, @compId, @compTel, @compDir, @cerdoIds, @tipoV
+                    @numCarta, @compId, @compTel, @compDir,
+                    @cerdoIds, @tipoV, @modVenta, @chapas
                 );", conn, tx))
             {
-                cmdIns.Parameters.AddWithValue("lote", loteId.Value);
+                cmdIns.Parameters.Add(new NpgsqlParameter("lote", NpgsqlDbType.Uuid) { Value = loteId.HasValue ? (object)loteId.Value : DBNull.Value });
                 cmdIns.Parameters.AddWithValue("comp", comprador);
                 cmdIns.Parameters.AddWithValue("fecha", fechaVenta);
-                cmdIns.Parameters.AddWithValue("cab", input.CabezasVendidas);
+                cmdIns.Parameters.AddWithValue("cab", cabezasEfectivas);
                 cmdIns.Parameters.AddWithValue("pesoKg", pesoTotalKg);
                 cmdIns.Parameters.AddWithValue("pesoCanal", (object?)pesoCanalKg ?? DBNull.Value);
-                cmdIns.Parameters.AddWithValue("rend", (object?)input.RendimientoCanalPct ?? DBNull.Value);
+                cmdIns.Parameters.AddWithValue("rend", (object?)rendimientoCanalUsado ?? DBNull.Value);
                 cmdIns.Parameters.AddWithValue("precioKg", precioKgUsd);
                 cmdIns.Parameters.AddWithValue("bruto", brutoUsd);
                 cmdIns.Parameters.AddWithValue("desc", descuentosUsd);
@@ -283,66 +451,121 @@ public partial class AgroPigDataService
                 cmdIns.Parameters.AddWithValue("obs", string.IsNullOrWhiteSpace(input.Observaciones) ? (object)DBNull.Value : input.Observaciones.Trim());
                 cmdIns.Parameters.AddWithValue("mon", esNio ? "NIO" : "USD");
                 cmdIns.Parameters.AddWithValue("precioOrig", input.PrecioUnitario);
-                cmdIns.Parameters.AddWithValue("uni", esLibra ? "lb" : "kg");
+                cmdIns.Parameters.AddWithValue("uni", unidadVentaGuardada);
                 cmdIns.Parameters.AddWithValue("uid", CurrentUserIdDb);
                 cmdIns.Parameters.AddWithValue("numCarta", numCarta);
                 cmdIns.Parameters.AddWithValue("compId", string.IsNullOrWhiteSpace(input.CompradorIdentificacion) ? (object)DBNull.Value : input.CompradorIdentificacion.Trim());
                 cmdIns.Parameters.AddWithValue("compTel", string.IsNullOrWhiteSpace(input.CompradorTelefono) ? (object)DBNull.Value : input.CompradorTelefono.Trim());
                 cmdIns.Parameters.AddWithValue("compDir", string.IsNullOrWhiteSpace(input.CompradorDireccion) ? (object)DBNull.Value : input.CompradorDireccion.Trim());
-                cmdIns.Parameters.AddWithValue("cerdoIds", string.IsNullOrWhiteSpace(input.CerdoIdsJson) ? (object)DBNull.Value : input.CerdoIdsJson.Trim());
-                cmdIns.Parameters.AddWithValue("tipoV", "lote");
+                cmdIns.Parameters.AddWithValue("cerdoIds", cerdosMeta.Count > 0 ? System.Text.Json.JsonSerializer.Serialize(cerdosMeta.Select(x => x.Id).ToList()) : (string.IsNullOrWhiteSpace(input.CerdoIdsJson) ? (object)DBNull.Value : input.CerdoIdsJson.Trim()));
+                cmdIns.Parameters.AddWithValue("tipoV", tipoVenta);
+                cmdIns.Parameters.AddWithValue("modVenta", modalidad);
+                cmdIns.Parameters.AddWithValue("chapas", chapasTexto);
                 await cmdIns.ExecuteNonQueryAsync();
             }
 
-            // Actualizar cabezas restantes del lote y cerrarlo si aplica
-            int nuevasCabezas = Math.Max(0, cabezasActuales - input.CabezasVendidas);
-            bool cerrarLote = input.CerrarLote || nuevasCabezas <= 0;
+            bool huboBajaCerdos = false;
+            int nuevasCabezasLotePrincipal = cabezasActuales;
+            bool cerrarLotePrincipal = false;
 
-            await using (var cmdUpdL = new NpgsqlCommand(@"
-                UPDATE lotes_produccion
-                SET cantidad_actual_cabezas = @nuevas,
-                    cantidad_actual = @nuevas,
-                    estado = CASE WHEN @cerrar THEN 'vendido' ELSE estado END,
-                    fecha_cierre_real = CASE WHEN @cerrar THEN @fecha ELSE fecha_cierre_real END,
-                    updated_at = NOW()
-                WHERE id = @lote;", conn, tx))
+            if (cerdosMeta.Count > 0)
             {
-                cmdUpdL.Parameters.AddWithValue("nuevas", nuevasCabezas);
-                cmdUpdL.Parameters.AddWithValue("cerrar", cerrarLote);
-                cmdUpdL.Parameters.AddWithValue("fecha", fechaVenta);
-                cmdUpdL.Parameters.AddWithValue("lote", loteId.Value);
-                await cmdUpdL.ExecuteNonQueryAsync();
-            }
-
-            if (cerrarLote)
-            {
-                await using (var cmdBajaCerdos = new NpgsqlCommand(@"
+                await using (var cmdBajaSel = new NpgsqlCommand(@"
                     UPDATE cerdos_individuales
                     SET activo = false,
                         estatus_sanitario = 'Vendido',
-                        observaciones = TRIM(COALESCE(observaciones, '') || ' · Vendido a ' || @comp),
+                        observaciones = TRIM(COALESCE(observaciones, '') || ' · Vendido (' || @modLbl || ') a ' || @comp),
                         updated_at = NOW()
-                    WHERE lote_id = @lote AND activo = true;", conn, tx))
+                    WHERE id = ANY(@ids) AND activo = true;", conn, tx))
                 {
-                    cmdBajaCerdos.Parameters.AddWithValue("lote", loteId.Value);
-                    cmdBajaCerdos.Parameters.AddWithValue("comp", comprador);
-                    await cmdBajaCerdos.ExecuteNonQueryAsync();
+                    cmdBajaSel.Parameters.AddWithValue("ids", cerdosMeta.Select(x => x.Id).ToArray());
+                    cmdBajaSel.Parameters.AddWithValue("modLbl", modLabel);
+                    cmdBajaSel.Parameters.AddWithValue("comp", comprador);
+                    await cmdBajaSel.ExecuteNonQueryAsync();
+                }
+                huboBajaCerdos = true;
+
+                foreach (var gLote in lotesDeCerdos)
+                {
+                    int cabEnLote = cerdosMeta.Count(x => x.LoteId == gLote);
+                    await using var cmdUpdGrp = new NpgsqlCommand(@"
+                        UPDATE lotes_produccion
+                        SET cantidad_actual_cabezas = GREATEST(0, COALESCE(cantidad_actual_cabezas, cantidad_actual, 0) - @vend),
+                            cantidad_actual = GREATEST(0, COALESCE(cantidad_actual, 0) - @vend),
+                            estado = CASE WHEN (@cerrar OR GREATEST(0, COALESCE(cantidad_actual_cabezas, cantidad_actual, 0) - @vend) <= 0) THEN 'vendido' ELSE estado END,
+                            fecha_cierre_real = CASE WHEN (@cerrar OR GREATEST(0, COALESCE(cantidad_actual_cabezas, cantidad_actual, 0) - @vend) <= 0) THEN @fecha ELSE fecha_cierre_real END,
+                            updated_at = NOW()
+                        WHERE id = @lid;", conn, tx);
+                    bool cerrarEse = input.CerrarLote && loteId.HasValue && loteId.Value == gLote;
+                    cmdUpdGrp.Parameters.AddWithValue("vend", cabEnLote);
+                    cmdUpdGrp.Parameters.AddWithValue("cerrar", cerrarEse);
+                    cmdUpdGrp.Parameters.AddWithValue("fecha", fechaVenta);
+                    cmdUpdGrp.Parameters.AddWithValue("lid", gLote);
+                    await cmdUpdGrp.ExecuteNonQueryAsync();
                 }
 
-                await using (var cmdRecalcJ = new NpgsqlCommand(@"
+                if (loteId.HasValue)
+                {
+                    nuevasCabezasLotePrincipal = Math.Max(0, cabezasActuales - cerdosMeta.Count(x => x.LoteId == loteId.Value));
+                    cerrarLotePrincipal = input.CerrarLote || nuevasCabezasLotePrincipal <= 0;
+                }
+            }
+            else if (loteId.HasValue)
+            {
+                nuevasCabezasLotePrincipal = Math.Max(0, cabezasActuales - cabezasEfectivas);
+                cerrarLotePrincipal = input.CerrarLote || nuevasCabezasLotePrincipal <= 0;
+
+                await using (var cmdUpdL = new NpgsqlCommand(@"
+                    UPDATE lotes_produccion
+                    SET cantidad_actual_cabezas = @nuevas,
+                        cantidad_actual = @nuevas,
+                        estado = CASE WHEN @cerrar THEN 'vendido' ELSE estado END,
+                        fecha_cierre_real = CASE WHEN @cerrar THEN @fecha ELSE fecha_cierre_real END,
+                        updated_at = NOW()
+                    WHERE id = @lote;", conn, tx))
+                {
+                    cmdUpdL.Parameters.AddWithValue("nuevas", nuevasCabezasLotePrincipal);
+                    cmdUpdL.Parameters.AddWithValue("cerrar", cerrarLotePrincipal);
+                    cmdUpdL.Parameters.AddWithValue("fecha", fechaVenta);
+                    cmdUpdL.Parameters.AddWithValue("lote", loteId.Value);
+                    await cmdUpdL.ExecuteNonQueryAsync();
+                }
+
+                if (cerrarLotePrincipal)
+                {
+                    await using (var cmdBajaCerdos = new NpgsqlCommand(@"
+                        UPDATE cerdos_individuales
+                        SET activo = false,
+                            estatus_sanitario = 'Vendido',
+                            observaciones = TRIM(COALESCE(observaciones, '') || ' · Vendido a ' || @comp),
+                            updated_at = NOW()
+                        WHERE lote_id = @lote AND activo = true;", conn, tx))
+                    {
+                        cmdBajaCerdos.Parameters.AddWithValue("lote", loteId.Value);
+                        cmdBajaCerdos.Parameters.AddWithValue("comp", comprador);
+                        await cmdBajaCerdos.ExecuteNonQueryAsync();
+                    }
+                    huboBajaCerdos = true;
+                }
+            }
+
+            if (huboBajaCerdos)
+            {
+                await using var cmdRecalcJ = new NpgsqlCommand(@"
                     UPDATE jaulas_corrales j
                     SET ocupacion_actual = COALESCE((
                         SELECT COUNT(*) FROM cerdos_individuales c WHERE c.jaula_corral_id = j.id AND c.activo = true
-                    ), 0);", conn, tx))
-                {
-                    await cmdRecalcJ.ExecuteNonQueryAsync();
-                }
+                    ), 0);", conn, tx);
+                await cmdRecalcJ.ExecuteNonQueryAsync();
             }
 
             await tx.CommitAsync();
             InvalidarCachesOperativos();
-            var sufijoCierre = cerrarLote ? " Lote cerrado y marcado como vendido." : $" Quedan {nuevasCabezas} cab. activas.";
-            return (true, $"Venta de {input.CabezasVendidas} cab. ({pesoTotalKg:N1} kg) de {codigoLote} registrada por ${netoUsd:N2} USD neto.{sufijoCierre}");
+            var sufijoChapas = !string.IsNullOrWhiteSpace(chapasTexto) ? $" · Chapas: {chapasTexto}" : "";
+            var sufijoCierre = loteId.HasValue
+                ? (cerrarLotePrincipal ? " Lote cerrado y marcado como vendido." : $" Quedan {nuevasCabezasLotePrincipal} cab. activas en {codigoLote}.")
+                : " Venta individual registrada.";
+            return (true, $"Venta [{modLabel}] de {cabezasEfectivas} cab. ({pesoTotalKg:N1} kg) registrada por ${netoUsd:N2} USD neto.{sufijoChapas}{sufijoCierre}");
         }
         catch (Exception ex)
         {
@@ -363,15 +586,19 @@ public partial class AgroPigDataService
         {
             Guid? loteId = null;
             int cabezas = 0;
+            string cerdoIdsJson = "";
             await using (var cmdGet = new NpgsqlCommand(@"
-                SELECT lote_id, COALESCE(NULLIF(cantidad_cabezas, 0), cabezas_vendidas, 0)
+                SELECT lote_id,
+                       COALESCE(NULLIF(cantidad_cabezas, 0), cabezas_vendidas, 0),
+                       COALESCE(cerdo_ids_json, '')
                 FROM liquidaciones_ventas WHERE id = @id LIMIT 1;", conn, tx))
             {
                 cmdGet.Parameters.AddWithValue("id", id);
                 await using var r = await cmdGet.ExecuteReaderAsync();
                 if (!await r.ReadAsync()) return (false, "Liquidación no encontrada.");
-                loteId = r.GetGuid(0);
+                loteId = r.IsDBNull(0) ? null : r.GetGuid(0);
                 cabezas = r.GetInt32(1);
+                cerdoIdsJson = r.GetString(2);
             }
 
             await using (var cmdDel = new NpgsqlCommand("DELETE FROM liquidaciones_ventas WHERE id = @id;", conn, tx))
@@ -380,7 +607,64 @@ public partial class AgroPigDataService
                 await cmdDel.ExecuteNonQueryAsync();
             }
 
-            if (loteId.HasValue && cabezas > 0)
+            var cerdoIds = new List<Guid>();
+            if (!string.IsNullOrWhiteSpace(cerdoIdsJson))
+            {
+                try { cerdoIds = System.Text.Json.JsonSerializer.Deserialize<List<Guid>>(cerdoIdsJson) ?? new(); }
+                catch { /* Resiliente */ }
+            }
+
+            if (cerdoIds.Count > 0)
+            {
+                var lotesAfectados = new Dictionary<Guid, int>();
+                await using (var cmdCerdosL = new NpgsqlCommand(
+                    "SELECT lote_id FROM cerdos_individuales WHERE id = ANY(@ids) AND lote_id IS NOT NULL;", conn, tx))
+                {
+                    cmdCerdosL.Parameters.AddWithValue("ids", cerdoIds.ToArray());
+                    await using var rCL = await cmdCerdosL.ExecuteReaderAsync();
+                    while (await rCL.ReadAsync())
+                    {
+                        var lid = rCL.GetGuid(0);
+                        lotesAfectados[lid] = lotesAfectados.TryGetValue(lid, out var c) ? c + 1 : 1;
+                    }
+                }
+
+                await using (var cmdReact = new NpgsqlCommand(@"
+                    UPDATE cerdos_individuales
+                    SET activo = TRUE,
+                        estatus_sanitario = 'Sano',
+                        updated_at = NOW()
+                    WHERE id = ANY(@ids);", conn, tx))
+                {
+                    cmdReact.Parameters.AddWithValue("ids", cerdoIds.ToArray());
+                    await cmdReact.ExecuteNonQueryAsync();
+                }
+
+                await using (var cmdRecalcJ = new NpgsqlCommand(@"
+                    UPDATE jaulas_corrales j
+                    SET ocupacion_actual = COALESCE((
+                        SELECT COUNT(*) FROM cerdos_individuales c WHERE c.jaula_corral_id = j.id AND c.activo = true
+                    ), 0);", conn, tx))
+                {
+                    await cmdRecalcJ.ExecuteNonQueryAsync();
+                }
+
+                foreach (var kv in lotesAfectados)
+                {
+                    await using var cmdRevGrp = new NpgsqlCommand(@"
+                        UPDATE lotes_produccion
+                        SET cantidad_actual_cabezas = COALESCE(cantidad_actual_cabezas, 0) + @cab,
+                            cantidad_actual = COALESCE(cantidad_actual, 0) + @cab,
+                            estado = CASE WHEN estado = 'vendido' THEN 'activo' ELSE estado END,
+                            fecha_cierre_real = CASE WHEN estado = 'vendido' THEN NULL ELSE fecha_cierre_real END,
+                            updated_at = NOW()
+                        WHERE id = @lote;", conn, tx);
+                    cmdRevGrp.Parameters.AddWithValue("cab", kv.Value);
+                    cmdRevGrp.Parameters.AddWithValue("lote", kv.Key);
+                    await cmdRevGrp.ExecuteNonQueryAsync();
+                }
+            }
+            else if (loteId.HasValue && cabezas > 0)
             {
                 await using var cmdRev = new NpgsqlCommand(@"
                     UPDATE lotes_produccion
@@ -397,7 +681,7 @@ public partial class AgroPigDataService
 
             await tx.CommitAsync();
             InvalidarCachesOperativos();
-            return (true, "Liquidación eliminada y cabezas restauradas en el lote.");
+            return (true, "Liquidación eliminada y cabezas/chapas restauradas en inventario.");
         }
         catch (Exception ex)
         {
@@ -1802,7 +2086,7 @@ public partial class AgroPigDataService
         if (liquidacionId.HasValue && liquidacionId != Guid.Empty)
         {
             await using var cmdLv = new NpgsqlCommand(@"
-                SELECT lv.id, lv.lote_id, COALESCE(l.codigo_lote, 'Lote'),
+                SELECT lv.id, lv.lote_id, COALESCE(l.codigo_lote, 'Individual'),
                        COALESCE(lv.fecha_venta, lv.fecha_liquidacion, CURRENT_DATE),
                        COALESCE(lv.cliente_comprador, lv.comprador_frigorifico, 'Comprador'),
                        COALESCE(lv.comprador_identificacion, ''),
@@ -1820,7 +2104,9 @@ public partial class AgroPigDataService
                        COALESCE(lv.precio_original_unitario, COALESCE(NULLIF(lv.precio_kg_usd, 0), lv.precio_por_kg_en_pie_usd, 0)),
                        COALESCE(lv.unidad_peso_venta, 'kg'),
                        COALESCE(lv.observaciones, ''),
-                       COALESCE(lv.cerdo_ids_json, '')
+                       COALESCE(lv.cerdo_ids_json, ''),
+                       COALESCE(NULLIF(lv.modalidad_venta, ''), 'peso_vivo'),
+                       COALESCE(lv.chapas_vendidas, '')
                 FROM liquidaciones_ventas lv
                 LEFT JOIN lotes_produccion l ON l.id = lv.lote_id
                 WHERE lv.id = @id LIMIT 1;", conn);
@@ -1850,6 +2136,8 @@ public partial class AgroPigDataService
             dto.UnidadPesoVenta = r.GetString(18);
             dto.Observaciones = r.GetString(19);
             cerdoIdsJson = r.GetString(20);
+            dto.ModalidadVenta = r.GetString(21);
+            dto.ChapasVendidas = r.GetString(22);
         }
         else if (cerdoId.HasValue && cerdoId != Guid.Empty)
         {
@@ -1986,7 +2274,21 @@ public class VentasPageViewModel
     public decimal MargenPctGlobal => TotalIngresosNetosUsd > 0 ? Math.Round((TotalMargenBrutoUsd / TotalIngresosNetosUsd) * 100m, 1) : 0m;
     public List<LiquidacionVentaItem> Liquidaciones { get; set; } = new();
     public List<LoteDisponibleVentaItem> LotesActivos { get; set; } = new();
+    public List<CerdoDisponibleVentaItem> CerdosActivos { get; set; } = new();
     public List<string> LotesFiltro { get; set; } = new();
+}
+
+public class CerdoDisponibleVentaItem
+{
+    public Guid Id { get; set; }
+    public string Crotal { get; set; } = "";
+    public Guid? LoteId { get; set; }
+    public string CodigoLote { get; set; } = "";
+    public string Sexo { get; set; } = "";
+    public decimal PesoActualKg { get; set; }
+    public string Etapa { get; set; } = "";
+    public string JaulaCodigo { get; set; } = "";
+    public int DiasVida { get; set; }
 }
 
 public class LoteDisponibleVentaItem
@@ -2026,6 +2328,15 @@ public class LiquidacionVentaItem
     public string CompradorIdentificacion { get; set; } = "";
     public string CompradorTelefono { get; set; } = "";
     public string CompradorDireccion { get; set; } = "";
+    public string ModalidadVenta { get; set; } = "peso_vivo";
+    public string ChapasVendidas { get; set; } = "";
+    public string ModalidadVentaLabel => ModalidadVenta switch
+    {
+        "en_pie" => "En Pie (por cabeza)",
+        "en_canal" => "En Canal",
+        "precio_lote" => "Precio Global",
+        _ => "Peso Vivo"
+    };
 }
 
 public class LiquidacionVentaInput
@@ -2034,6 +2345,7 @@ public class LiquidacionVentaInput
     public string? CodigoLote { get; set; }
     public string ClienteComprador { get; set; } = "";
     public DateTime FechaVenta { get; set; } = DateTime.Today;
+    public string ModalidadVenta { get; set; } = "peso_vivo";
     public int CabezasVendidas { get; set; }
     public decimal PesoTotal { get; set; }
     public string UnidadPeso { get; set; } = "kg";
@@ -2168,6 +2480,8 @@ public class CartaVentaDto
     public string MonedaOriginal { get; set; } = "USD";
     public decimal PrecioOriginalUnitario { get; set; }
     public string UnidadPesoVenta { get; set; } = "kg";
+    public string ModalidadVenta { get; set; } = "peso_vivo";
+    public string ChapasVendidas { get; set; } = "";
     public decimal? RendimientoCanalPct { get; set; }
     public string Observaciones { get; set; } = "";
 

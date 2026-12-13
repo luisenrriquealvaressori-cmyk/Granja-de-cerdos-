@@ -984,15 +984,35 @@
         </div>
         <form onsubmit="guardarPesajeLote(event)" class="space-y-3">
             <input type="hidden" id="pl-lote-id" />
+            <input type="hidden" id="pl-lote-cab-tot" value="0" />
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold mb-1">Forma de Pesar</label>
+                    <select id="pl-modo" onchange="recalcularPreviewPesajeLote()" class="w-full h-9 px-2.5 rounded-xl border border-outline-variant font-bold bg-surface">
+                        <option value="total">Peso Total de la Muestra</option>
+                        <option value="promedio">Peso Promedio por Cerdo</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold mb-1">Unidad de Báscula</label>
+                    <select id="pl-unidad" onchange="recalcularPreviewPesajeLote()" class="w-full h-9 px-2.5 rounded-xl border border-outline-variant font-bold bg-surface">
+                        <option value="lb">Libras (lb)</option>
+                        <option value="kg" selected>Kilogramos (kg)</option>
+                    </select>
+                </div>
+            </div>
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold mb-1">Muestra (Cabezas pesadas)</label>
-                    <input type="number" id="pl-cab" min="1" required class="w-full h-9 px-3 rounded-xl border border-outline-variant font-bold" />
+                    <input type="number" id="pl-cab" min="1" required oninput="recalcularPreviewPesajeLote()" class="w-full h-9 px-3 rounded-xl border border-outline-variant font-bold" />
                 </div>
                 <div>
-                    <label class="block font-bold mb-1">Peso Promedio (kg) *</label>
-                    <input type="number" id="pl-peso-prom" step="0.01" min="0.5" required class="w-full h-9 px-3 rounded-xl border border-outline-variant font-bold" />
+                    <label id="pl-lbl-peso" class="block font-bold mb-1">Peso Total Muestra (kg) *</label>
+                    <input type="number" id="pl-peso-val" step="0.01" min="0.5" required oninput="recalcularPreviewPesajeLote()" class="w-full h-9 px-3 rounded-xl border border-outline-variant font-bold" />
                 </div>
+            </div>
+            <div id="pl-preview" class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold text-[11px]">
+                Ingresa el peso para ver el promedio real por cabeza.
             </div>
             <div>
                 <label class="block font-bold mb-1">Observaciones</label>
@@ -1437,25 +1457,64 @@
 
         function abrirModalPesajeLote(loteId, codigo, cabezas, pesoProm) {
             document.getElementById('pl-lote-id').value = loteId;
+            document.getElementById('pl-lote-cab-tot').value = cabezas || 0;
             document.getElementById('pl-subtitulo').textContent = `Lote ${codigo} (${cabezas} cab. activas)`;
-            document.getElementById('pl-cab').value = Math.min(Math.max(1, cabezas || 10), 10);
-            document.getElementById('pl-peso-prom').value = pesoProm > 0 ? Number(pesoProm).toFixed(2) : '';
+            const muestra = Math.min(Math.max(1, cabezas || 10), 10);
+            document.getElementById('pl-cab').value = muestra;
+            document.getElementById('pl-modo').value = 'promedio';
+            document.getElementById('pl-unidad').value = 'kg';
+            document.getElementById('pl-peso-val').value = pesoProm > 0 ? Number(pesoProm).toFixed(2) : '';
             document.getElementById('pl-obs').value = '';
+            recalcularPreviewPesajeLote();
             document.getElementById('modal-pesaje-lote').style.display = 'flex';
+        }
+
+        function calcularPesajeLoteMetrics() {
+            const modo = document.getElementById('pl-modo')?.value || 'promedio';
+            const uni = document.getElementById('pl-unidad')?.value || 'kg';
+            const cab = Math.max(1, parseInt(document.getElementById('pl-cab')?.value || '1', 10) || 1);
+            const val = parseFloat(document.getElementById('pl-peso-val')?.value || '0') || 0;
+            const kgIngresado = uni === 'lb' ? val / 2.20462 : val;
+            const promKg = modo === 'total' ? (kgIngresado / cab) : kgIngresado;
+            return { modo, uni, cab, val, promKg };
+        }
+
+        function recalcularPreviewPesajeLote() {
+            const m = calcularPesajeLoteMetrics();
+            const lbl = document.getElementById('pl-lbl-peso');
+            if (lbl) {
+                lbl.textContent = m.modo === 'total'
+                    ? `Peso Total Muestra (${m.uni}) *`
+                    : `Peso Promedio / Cerdo (${m.uni}) *`;
+            }
+            const prev = document.getElementById('pl-preview');
+            if (!prev) return;
+            if (m.promKg > 0) {
+                const promLb = m.promKg * 2.20462;
+                const cabTot = parseInt(document.getElementById('pl-lote-cab-tot')?.value || '0', 10) || m.cab;
+                const bioKg = m.promKg * cabTot;
+                prev.textContent = `Promedio real: ${m.promKg.toFixed(2)} kg (${promLb.toFixed(1)} lb) · Biomasa del lote (${cabTot} cab.): ${bioKg.toFixed(0)} kg`;
+            } else {
+                prev.textContent = 'Ingresa el peso para ver el promedio real por cabeza.';
+            }
         }
 
         async function guardarPesajeLote(e) {
             e.preventDefault();
             const loteId = document.getElementById('pl-lote-id').value;
-            const cabezasPesadas = parseInt(document.getElementById('pl-cab').value || '1', 10) || 1;
-            const pesoPromedioKg = parseFloat(document.getElementById('pl-peso-prom').value || '0') || 0;
-            const observaciones = document.getElementById('pl-obs').value;
+            const m = calcularPesajeLoteMetrics();
+            const pesoPromedioKg = Math.round(m.promKg * 100) / 100;
+            let observaciones = (document.getElementById('pl-obs').value || '').trim();
+            if (m.modo === 'total' || m.uni === 'lb') {
+                const notaAuto = `Báscula: ${m.val} ${m.uni} (${m.modo === 'total' ? `total de ${m.cab} cab.` : 'promedio'})`;
+                observaciones = observaciones ? `${observaciones} · ${notaAuto}` : notaAuto;
+            }
             if (!loteId || pesoPromedioKg <= 0) return;
             try {
                 const res = await fetch('/api/v1/pesajes', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ loteId, cabezasPesadas, pesoPromedioKg, observaciones })
+                    body: JSON.stringify({ loteId, cabezasPesadas: m.cab, pesoPromedioKg, observaciones })
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Error registrando pesaje.');
