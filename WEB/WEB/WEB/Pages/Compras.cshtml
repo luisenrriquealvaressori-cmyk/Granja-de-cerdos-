@@ -190,6 +190,13 @@
             <span>Catálogo &amp; Precios Mayoristas</span>
             <span class="px-1.5 py-0.2 rounded-full bg-primary/10 text-primary text-[10px]">@Model.Data.ProductosCatalogo.Count</span>
         </button>
+        @if (verCostos)
+        {
+            <button type="button" onclick="cambiarTab('comparar')" id="tab-btn-comparar" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-on-surface-variant hover:text-on-surface flex items-center gap-2 transition-all whitespace-nowrap">
+                <span class="material-symbols-outlined text-[16px]">compare_arrows</span>
+                <span>Comparar Precios</span>
+            </button>
+        }
         <button type="button" onclick="cambiarTab('nueva-orden')" id="tab-btn-nueva-orden" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-on-surface-variant hover:text-on-surface flex items-center gap-2 transition-all whitespace-nowrap">
             <span class="material-symbols-outlined text-[16px]">add_shopping_cart</span>
             <span>Emitir Orden a Proveedor</span>
@@ -538,22 +545,57 @@
             </div>
         }
 
+        @{
+            var marcasCatalogo = Model.Data.ProductosCatalogo
+                .Select(p => !string.IsNullOrWhiteSpace(p.Marca) ? p.Marca.Trim() : p.ProveedorMarcaPrincipal.Trim())
+                .Concat(Model.Data.Proveedores.Select(prv => prv.MarcaPrincipal.Trim()))
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(m => m)
+                .ToList();
+        }
         <!-- Filter bar -->
-        <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div class="p-3.5 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span class="text-[11px] font-bold text-outline uppercase tracking-wider mr-1">Rubro:</span>
+                    <button type="button" onclick="setFiltroRubroCatalogo('', this)" class="cat-rubro-btn px-3 py-1 rounded-full font-bold bg-primary text-on-primary">Todos</button>
+                    <button type="button" onclick="setFiltroRubroCatalogo('alimento', this)" class="cat-rubro-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-700"></span>Alimento</button>
+                    <button type="button" onclick="setFiltroRubroCatalogo('insumos', this)" class="cat-rubro-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-600"></span>Insumos / Medicinas</button>
+                    <button type="button" onclick="setFiltroRubroCatalogo('herramientas', this)" class="cat-rubro-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-600"></span>Herramientas</button>
+                    <button type="button" onclick="setFiltroRubroCatalogo('genetica', this)" class="cat-rubro-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-violet-600"></span>Genética / Cerdos</button>
+                    <button type="button" onclick="setFiltroRubroCatalogo('mixto', this)" class="cat-rubro-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant hover:bg-surface-container flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-slate-600"></span>Mixto</button>
+                </div>
+                <div class="text-xs text-on-surface-variant">
+                    Mostrando <strong id="contador-productos" class="text-primary font-bold">@Model.Data.ProductosCatalogo.Count</strong> productos homologados
+                </div>
+            </div>
             <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs font-bold text-outline uppercase tracking-wider">Filtrar:</span>
                 <select id="filtro-catalogo-proveedor" onchange="filtrarCatalogo()" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-outline-variant bg-surface text-on-surface focus:ring-1 focus:ring-primary">
                     <option value="">Todos los proveedores (@Model.Data.Proveedores.Count)</option>
                     @foreach (var prv in Model.Data.Proveedores)
                     {
-                        <option value="@prv.Id">@prv.NombreComercial</option>
+                        <option value="@prv.Id">@prv.NombreComercial (@prv.TipoProveedorLabel)</option>
                     }
                 </select>
-                <input type="text" id="filtro-catalogo-texto" oninput="filtrarCatalogo()" placeholder="Buscar producto, marca o SKU..."
-                       class="text-xs px-3 py-1.5 rounded-lg border border-outline-variant bg-surface text-on-surface w-56 focus:ring-1 focus:ring-primary" />
-            </div>
-            <div class="text-xs text-on-surface-variant">
-                Mostrando <strong id="contador-productos" class="text-primary font-bold">@Model.Data.ProductosCatalogo.Count</strong> productos homologados
+                <select id="filtro-catalogo-marca" onchange="filtrarCatalogo()" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-outline-variant bg-surface text-on-surface focus:ring-1 focus:ring-primary">
+                    <option value="">Todas las marcas (@marcasCatalogo.Count)</option>
+                    @foreach (var mk in marcasCatalogo)
+                    {
+                        <option value="@mk.ToLowerInvariant()">@mk</option>
+                    }
+                </select>
+                @if (verCostos)
+                {
+                    <select id="orden-catalogo-precio" onchange="filtrarCatalogo()" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-outline-variant bg-surface text-on-surface focus:ring-1 focus:ring-primary">
+                        <option value="barato">Orden: Más barato primero</option>
+                        <option value="caro">Orden: Más caro primero</option>
+                        <option value="nombre">Orden: Nombre A-Z</option>
+                        <option value="proveedor">Orden: Proveedor</option>
+                    </select>
+                }
+                <input type="text" id="filtro-catalogo-texto" oninput="filtrarCatalogo()" placeholder="Buscar producto, marca, etapa o SKU..."
+                       class="text-xs px-3 py-1.5 rounded-lg border border-outline-variant bg-surface text-on-surface w-64 focus:ring-1 focus:ring-primary" />
             </div>
         </div>
 
@@ -561,24 +603,38 @@
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="grid-productos-catalogo">
             @foreach (var prod in Model.Data.ProductosCatalogo)
             {
+                var marcaEfectiva = !string.IsNullOrWhiteSpace(prod.Marca) ? prod.Marca : prod.ProveedorMarcaPrincipal;
                 <div class="producto-card p-4 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
+                     style="border-top: 3px solid @prod.ProveedorColorHex;"
                      data-proveedor-id="@prod.ProveedorId"
-                     data-search="@($"{prod.NombreProducto} {prod.CodigoProducto} {prod.Marca} {prod.ProveedorNombre}".ToLowerInvariant())">
+                     data-tipo="@prod.ProveedorTipo"
+                     data-marca="@marcaEfectiva.ToLowerInvariant()"
+                     data-precio="@prod.PrecioEfectivoConDescuentoUsd.ToString("0.00", inv)"
+                     data-nombre="@prod.NombreProducto.ToLowerInvariant()"
+                     data-prov-nom="@prod.ProveedorNombre.ToLowerInvariant()"
+                     data-search="@($"{prod.NombreProducto} {prod.CodigoProducto} {marcaEfectiva} {prod.ProveedorNombre} {prod.ProveedorTipoLabel} {prod.EtapaDestino} {prod.CalidadAlimento}".ToLowerInvariant())">
                     <div>
-                        <!-- Header & Supplier Badge with Distributor Logo & Geo Pin -->
+                        <!-- Header & Supplier Badge with Color, Rubro, Distributor Logo & Geo Pin -->
                         <div class="flex items-start justify-between gap-2">
                             <div>
                                 <div class="flex items-center gap-1.5 flex-wrap">
-                                    <span class="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant border border-outline-variant">
+                                    <span class="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-md border"
+                                          style="background-color: @(prod.ProveedorColorHex)15; border-color: @(prod.ProveedorColorHex)55; color: @prod.ProveedorColorHex;">
                                         @if (!string.IsNullOrWhiteSpace(prod.ProveedorLogoUrl))
                                         {
                                             <img src="@prod.ProveedorLogoUrl" alt="@prod.ProveedorNombre" class="w-4 h-4 rounded object-contain bg-white border border-outline-variant/50 shrink-0" />
                                         }
                                         else
                                         {
-                                            <span class="material-symbols-outlined text-[12px]">store</span>
+                                            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: @prod.ProveedorColorHex;"></span>
                                         }
                                         <span>@prod.ProveedorNombre</span>
+                                    </span>
+                                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant">
+                                        @prod.ProveedorTipoLabel
+                                    </span>
+                                    <span class="badge-mas-barato hidden text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-2xs">
+                                        ★ Más Barato
                                     </span>
                                     @if ((prod.ProveedorLatitud.HasValue && prod.ProveedorLongitud.HasValue) || !string.IsNullOrWhiteSpace(prod.ProveedorUbicacionMapaUrl))
                                     {
@@ -592,9 +648,17 @@
                                 </div>
                                 <div class="flex items-center gap-1.5 flex-wrap mt-1">
                                     <span class="text-[11px] font-mono text-outline font-semibold">@prod.CodigoProducto</span>
-                                    @if (!string.IsNullOrWhiteSpace(prod.Marca))
+                                    @if (!string.IsNullOrWhiteSpace(marcaEfectiva))
                                     {
-                                        <span class="px-1.5 py-0.2 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-bold">Marca: @prod.Marca</span>
+                                        <span class="px-1.5 py-0.2 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-bold">Marca: @marcaEfectiva</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(prod.CalidadAlimento))
+                                    {
+                                        <span class="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-900 border border-emerald-200 text-[10px] font-bold">@prod.CalidadAlimento</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(prod.EtapaDestino))
+                                    {
+                                        <span class="px-1.5 py-0.2 rounded bg-sky-50 text-sky-900 border border-sky-200 text-[10px] font-semibold">@prod.EtapaDestino</span>
                                     }
                                 </div>
                             </div>
@@ -709,6 +773,77 @@
             }
         </div>
     </div>
+
+    <!-- TAB 1B: COMPARADOR DE PRECIOS ENTRE PROVEEDORES Y MARCAS -->
+    @if (verCostos)
+    {
+        <div id="tab-panel-comparar" class="hidden flex flex-col gap-4">
+            <div class="p-4 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-col gap-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-sm font-bold font-headline text-on-surface flex items-center gap-1.5">
+                            <span class="material-symbols-outlined text-primary text-[18px]">compare_arrows</span>
+                            <span>Comparador de Precios por Rubro, Marca y Proveedor</span>
+                        </h2>
+                        <p class="text-xs text-on-surface-variant">Ordena automáticamente del más barato al más caro para decidir dónde conviene comprar.</p>
+                    </div>
+                    <div class="flex items-center gap-3 text-xs">
+                        <label class="inline-flex items-center gap-1.5 font-semibold text-on-surface cursor-pointer">
+                            <input type="checkbox" id="cmp-aplicar-dto" checked onchange="renderizarComparadorPrecios()" class="w-4 h-4 rounded text-primary" />
+                            <span>Incluir descuento por volumen</span>
+                        </label>
+                        <select id="cmp-moneda" onchange="renderizarComparadorPrecios()" class="px-2.5 py-1 rounded-lg border border-outline-variant bg-surface font-bold text-primary text-xs">
+                            <option value="USD">Dólares ($ USD)</option>
+                            <option value="NIO">Córdobas (C$ NIO)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <button type="button" onclick="setRubroComparador('', this)" class="cmp-rubro-btn px-3 py-1 rounded-full font-bold bg-primary text-on-primary">Todos</button>
+                    <button type="button" onclick="setRubroComparador('alimento', this)" class="cmp-rubro-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Alimento</button>
+                    <button type="button" onclick="setRubroComparador('insumos', this)" class="cmp-rubro-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Insumos / Medicinas</button>
+                    <button type="button" onclick="setRubroComparador('herramientas', this)" class="cmp-rubro-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Herramientas</button>
+                    <button type="button" onclick="setRubroComparador('genetica', this)" class="cmp-rubro-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Genética</button>
+                    <select id="cmp-marca" onchange="renderizarComparadorPrecios()" class="px-3 py-1.5 rounded-lg border border-outline-variant bg-surface font-semibold">
+                        <option value="">Todas las marcas</option>
+                    </select>
+                    <input type="text" id="cmp-buscar" oninput="renderizarComparadorPrecios()" placeholder="Ej: Pre Inicio, Ivermectina, Alambre..."
+                           class="px-3 py-1.5 rounded-lg border border-outline-variant bg-surface w-64" />
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="p-4 rounded-xl border border-emerald-300 bg-emerald-50/70">
+                    <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-800">★ Opción Más Barata en esta búsqueda</div>
+                    <div id="cmp-kpi-barato-titulo" class="text-base font-bold text-on-surface mt-1">—</div>
+                    <div id="cmp-kpi-barato-meta" class="text-xs text-emerald-900 mt-0.5">Selecciona un rubro o busca un producto para comparar</div>
+                </div>
+                <div class="p-4 rounded-xl border border-amber-300 bg-amber-50/70">
+                    <div class="text-[11px] font-bold uppercase tracking-wider text-amber-900">Diferencia vs Opción Más Cara</div>
+                    <div id="cmp-kpi-ahorro-monto" class="text-base font-bold text-on-surface mt-1">—</div>
+                    <div id="cmp-kpi-ahorro-meta" class="text-xs text-amber-900 mt-0.5">Ahorro potencial por unidad elegida</div>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-surface-container-low border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                            <th class="p-3"># Ranking</th>
+                            <th class="p-3">Producto / Etapa</th>
+                            <th class="p-3">Marca</th>
+                            <th class="p-3">Proveedor &amp; Rubro</th>
+                            <th class="p-3">Presentación</th>
+                            <th class="p-3 text-right">Precio Comparado</th>
+                            <th class="p-3 text-right">Diferencia vs #1</th>
+                            <th class="p-3 text-right">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody id="cmp-tbody" class="divide-y divide-outline-variant/60"></tbody>
+                </table>
+            </div>
+        </div>
+    }
 
     <!-- TAB 2: EMITIR NUEVA ORDEN DE COMPRA (REACTIVA CON DESCUENTOS EN VIVO) -->
     <div id="tab-panel-nueva-orden" class="hidden flex flex-col gap-5">
@@ -964,10 +1099,26 @@
 
     <!-- TAB 4: DIRECTORIO DE PROVEEDORES -->
     <div id="tab-panel-proveedores" class="hidden flex flex-col gap-4">
+        <div class="p-3.5 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                <span class="text-[11px] font-bold text-outline uppercase tracking-wider mr-1">Tipo:</span>
+                <button type="button" onclick="filtrarProveedoresTipo('', this)" class="prv-tipo-btn px-3 py-1 rounded-full font-bold bg-primary text-on-primary">Todos (@Model.Data.Proveedores.Count)</button>
+                <button type="button" onclick="filtrarProveedoresTipo('alimento', this)" class="prv-tipo-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Alimento</button>
+                <button type="button" onclick="filtrarProveedoresTipo('insumos', this)" class="prv-tipo-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Insumos / Medicinas</button>
+                <button type="button" onclick="filtrarProveedoresTipo('herramientas', this)" class="prv-tipo-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Herramientas</button>
+                <button type="button" onclick="filtrarProveedoresTipo('genetica', this)" class="prv-tipo-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Genética</button>
+                <button type="button" onclick="filtrarProveedoresTipo('mixto', this)" class="prv-tipo-btn px-3 py-1 rounded-full font-semibold bg-surface-container-low text-on-surface-variant">Mixto</button>
+            </div>
+            <input type="text" id="filtro-proveedores-texto" oninput="filtrarProveedoresGrid()" placeholder="Buscar proveedor o marca..."
+                   class="text-xs px-3 py-1.5 rounded-lg border border-outline-variant bg-surface w-60" />
+        </div>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             @foreach (var prv in Model.Data.Proveedores)
             {
-                <div class="p-4 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-col justify-between">
+                <div class="proveedor-card p-4 rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs flex flex-col justify-between"
+                     style="border-top: 4px solid @prv.ColorHex;"
+                     data-tipo="@prv.TipoProveedor"
+                     data-search="@($"{prv.NombreComercial} {prv.Codigo} {prv.MarcaPrincipal} {prv.TipoProveedorLabel}".ToLowerInvariant())">
                     <div>
                         <div class="flex items-start justify-between gap-2">
                             <div class="flex items-center gap-2.5 min-w-0">
@@ -977,7 +1128,8 @@
                                 }
                                 else
                                 {
-                                    <div class="w-11 h-11 rounded-xl bg-primary-fixed/40 border border-primary/20 text-primary font-headline font-extrabold text-sm flex items-center justify-center shrink-0">
+                                    <div class="w-11 h-11 rounded-xl font-headline font-extrabold text-sm flex items-center justify-center shrink-0 text-white shadow-2xs"
+                                         style="background-color: @prv.ColorHex;">
                                         @(string.IsNullOrWhiteSpace(prv.NombreComercial) ? "PR" : prv.NombreComercial.Trim().Substring(0, Math.Min(2, prv.NombreComercial.Trim().Length)).ToUpperInvariant())
                                     </div>
                                 }
@@ -989,6 +1141,19 @@
                             <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
                                 @prv.CondicionesPago
                             </span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                            <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border"
+                                  style="background-color: @(prv.ColorHex)15; border-color: @(prv.ColorHex)55; color: @prv.ColorHex;">
+                                <span class="w-2 h-2 rounded-full" style="background-color: @prv.ColorHex;"></span>
+                                <span>@prv.TipoProveedorLabel</span>
+                            </span>
+                            @if (!string.IsNullOrWhiteSpace(prv.MarcaPrincipal))
+                            {
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
+                                    Marca: @prv.MarcaPrincipal
+                                </span>
+                            }
                         </div>
                         @if (!string.IsNullOrWhiteSpace(prv.RazonSocial))
                         {
@@ -1075,6 +1240,9 @@
                                         data-lat="@(prv.Latitud?.ToString("0.#######", inv) ?? "")"
                                         data-lng="@(prv.Longitud?.ToString("0.#######", inv) ?? "")"
                                         data-mapa="@prv.UbicacionMapaUrl"
+                                        data-tipo="@prv.TipoProveedor"
+                                        data-color="@prv.ColorHex"
+                                        data-marca="@prv.MarcaPrincipal"
                                         class="px-2 py-1 rounded-lg border border-outline-variant text-[11px] font-bold text-primary hover:bg-primary-fixed/40">
                                     Editar
                                 </button>
@@ -1125,6 +1293,45 @@
                 <div class="col-span-2">
                     <label class="block font-bold text-on-surface mb-1">Nombre Comercial *</label>
                     <input type="text" name="NombreComercial" id="prov-nombre" required placeholder="Ej: Nutrición Animal S.A." class="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface text-on-surface" />
+                </div>
+            </div>
+
+            <!-- Rubro, Marca y Color del Proveedor -->
+            <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-low/70 space-y-2.5">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block font-bold text-on-surface mb-1">Tipo / Rubro *</label>
+                        <select name="TipoProveedor" id="prov-tipo" onchange="onCambiarTipoProveedor()" class="w-full px-2.5 py-2 rounded-lg border border-outline-variant bg-white text-on-surface font-semibold">
+                            <option value="alimento">Alimento</option>
+                            <option value="insumos">Insumos / Medicinas</option>
+                            <option value="herramientas">Herramientas</option>
+                            <option value="genetica">Genética / Cerdos</option>
+                            <option value="mixto">Mixto / Varios</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-on-surface mb-1">Marca Principal</label>
+                        <input type="text" name="MarcaPrincipal" id="prov-marca" oninput="actualizarColorPreviewProveedor(document.getElementById('prov-color').value)" placeholder="Ej: CAPASA, Bayer, Truper" class="w-full px-2.5 py-2 rounded-lg border border-outline-variant bg-white text-on-surface font-semibold" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-on-surface mb-1">Color Identificativo</label>
+                        <div class="flex items-center gap-2">
+                            <input type="color" name="ColorHex" id="prov-color" value="#15803d" oninput="seleccionarColorRapidoProveedor(this.value)"
+                                   class="h-9 w-12 p-0.5 rounded-lg border border-outline-variant bg-white cursor-pointer" />
+                            <span id="prov-color-badge" class="px-2 py-1 rounded-full text-[10px] font-bold border" style="background-color: #15803d15; border-color: #15803d55; color: #15803d;">
+                                Alimento
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[10px] font-bold text-outline mr-1">Paleta rápida:</span>
+                    @foreach (var hex in new[] { "#15803d", "#059669", "#0284c7", "#0f766e", "#d97706", "#dc2626", "#7c3aed", "#334155" })
+                    {
+                        <button type="button" onclick="seleccionarColorRapidoProveedor('@hex')"
+                                class="w-5 h-5 rounded-full border border-white shadow-xs hover:scale-110 transition"
+                                style="background-color: @hex;" title="@hex"></button>
+                    }
                 </div>
             </div>
 
@@ -1622,7 +1829,7 @@
     let ordenActualFactura = null;
 
     function cambiarTab(tab) {
-        ['compra-directa', 'catalogo', 'nueva-orden', 'ordenes', 'proveedores'].forEach(t => {
+        ['compra-directa', 'catalogo', 'comparar', 'nueva-orden', 'ordenes', 'proveedores'].forEach(t => {
             const panel = document.getElementById('tab-panel-' + t);
             const btn = document.getElementById('tab-btn-' + t);
             if (panel) panel.classList.toggle('hidden', t !== tab);
@@ -1636,6 +1843,9 @@
                 }
             }
         });
+        if (tab === 'comparar') {
+            renderizarComparadorPrecios();
+        }
     }
 
     function seleccionarTipoCompraDirecta(tipo) {
@@ -1732,19 +1942,230 @@
         });
     }
 
+    let rubroCatalogoActivo = '';
+    function setFiltroRubroCatalogo(rubro, btn) {
+        rubroCatalogoActivo = rubro || '';
+        document.querySelectorAll('.cat-rubro-btn').forEach(b => {
+            b.classList.remove('bg-primary', 'text-on-primary', 'font-bold');
+            b.classList.add('bg-surface-container-low', 'text-on-surface-variant', 'font-semibold');
+        });
+        if (btn) {
+            btn.classList.add('bg-primary', 'text-on-primary', 'font-bold');
+            btn.classList.remove('bg-surface-container-low', 'text-on-surface-variant', 'font-semibold');
+        }
+        filtrarCatalogo();
+    }
+
     function filtrarCatalogo() {
-        const provId = document.getElementById('filtro-catalogo-proveedor').value;
+        const provId = document.getElementById('filtro-catalogo-proveedor')?.value || '';
+        const marcaSel = (document.getElementById('filtro-catalogo-marca')?.value || '').trim().toLowerCase();
+        const ordenSel = document.getElementById('orden-catalogo-precio')?.value || 'barato';
         const q = (document.getElementById('filtro-catalogo-texto')?.value || '').trim().toLowerCase();
-        const cards = document.querySelectorAll('.producto-card');
-        let visibles = 0;
+        const grid = document.getElementById('grid-productos-catalogo');
+        const cards = Array.from(document.querySelectorAll('.producto-card'));
+        const visibles = [];
+
         cards.forEach(c => {
             const matchProv = !provId || c.getAttribute('data-proveedor-id') === provId;
+            const matchTipo = !rubroCatalogoActivo || c.getAttribute('data-tipo') === rubroCatalogoActivo;
+            const matchMarca = !marcaSel || (c.getAttribute('data-marca') || '') === marcaSel;
             const matchQ = !q || (c.getAttribute('data-search') || '').includes(q);
-            const match = matchProv && matchQ;
+            const match = matchProv && matchTipo && matchMarca && matchQ;
             c.style.display = match ? 'flex' : 'none';
-            if (match) visibles++;
+            const badge = c.querySelector('.badge-mas-barato');
+            if (badge) badge.classList.add('hidden');
+            if (match) visibles.push(c);
         });
-        document.getElementById('contador-productos').textContent = visibles;
+
+        if (grid && visibles.length > 0) {
+            visibles.sort((a, b) => {
+                const pa = parseFloat(a.getAttribute('data-precio') || '0') || 0;
+                const pb = parseFloat(b.getAttribute('data-precio') || '0') || 0;
+                if (VER_COSTOS_COMPRAS && ordenSel === 'barato') return pa - pb;
+                if (VER_COSTOS_COMPRAS && ordenSel === 'caro') return pb - pa;
+                if (ordenSel === 'proveedor') {
+                    return (a.getAttribute('data-prov-nom') || '').localeCompare(b.getAttribute('data-prov-nom') || '');
+                }
+                return (a.getAttribute('data-nombre') || '').localeCompare(b.getAttribute('data-nombre') || '');
+            });
+            visibles.forEach(c => grid.appendChild(c));
+
+            if (VER_COSTOS_COMPRAS && visibles.length > 1) {
+                let minPrecio = Infinity;
+                visibles.forEach(c => {
+                    const p = parseFloat(c.getAttribute('data-precio') || '0') || 0;
+                    if (p > 0 && p < minPrecio) minPrecio = p;
+                });
+                if (minPrecio < Infinity) {
+                    visibles.forEach(c => {
+                        const p = parseFloat(c.getAttribute('data-precio') || '0') || 0;
+                        if (Math.abs(p - minPrecio) < 0.005) {
+                            c.querySelector('.badge-mas-barato')?.classList.remove('hidden');
+                        }
+                    });
+                }
+            }
+        }
+        const cnt = document.getElementById('contador-productos');
+        if (cnt) cnt.textContent = visibles.length;
+    }
+
+    let provTipoFiltroActivo = '';
+    function filtrarProveedoresTipo(tipo, btn) {
+        provTipoFiltroActivo = tipo || '';
+        document.querySelectorAll('.prv-tipo-btn').forEach(b => {
+            b.classList.remove('bg-primary', 'text-on-primary', 'font-bold');
+            b.classList.add('bg-surface-container-low', 'text-on-surface-variant', 'font-semibold');
+        });
+        if (btn) {
+            btn.classList.add('bg-primary', 'text-on-primary', 'font-bold');
+            btn.classList.remove('bg-surface-container-low', 'text-on-surface-variant', 'font-semibold');
+        }
+        filtrarProveedoresGrid();
+    }
+    function filtrarProveedoresGrid() {
+        const q = (document.getElementById('filtro-proveedores-texto')?.value || '').trim().toLowerCase();
+        document.querySelectorAll('.proveedor-card').forEach(card => {
+            const matchTipo = !provTipoFiltroActivo || card.dataset.tipo === provTipoFiltroActivo;
+            const matchQ = !q || (card.dataset.search || '').includes(q);
+            card.style.display = (matchTipo && matchQ) ? 'flex' : 'none';
+        });
+    }
+
+    let rubroComparadorActivo = '';
+    function setRubroComparador(rubro, btn) {
+        rubroComparadorActivo = rubro || '';
+        document.querySelectorAll('.cmp-rubro-btn').forEach(b => {
+            b.classList.remove('bg-primary', 'text-on-primary', 'font-bold');
+            b.classList.add('bg-surface-container-low', 'text-on-surface-variant', 'font-semibold');
+        });
+        if (btn) {
+            btn.classList.add('bg-primary', 'text-on-primary', 'font-bold');
+            btn.classList.remove('bg-surface-container-low', 'text-on-surface-variant', 'font-semibold');
+        }
+        renderizarComparadorPrecios();
+    }
+
+    function poblarMarcasComparador() {
+        const sel = document.getElementById('cmp-marca');
+        if (!sel || sel.options.length > 1) return;
+        const set = new Set();
+        CATALOGO_JSON.forEach(p => {
+            const mk = (p.Marca || p.ProveedorMarcaPrincipal || '').trim();
+            if (mk) set.add(mk);
+        });
+        Array.from(set).sort((a, b) => a.localeCompare(b)).forEach(mk => {
+            const opt = document.createElement('option');
+            opt.value = mk.toLowerCase();
+            opt.textContent = mk;
+            sel.appendChild(opt);
+        });
+    }
+
+    function renderizarComparadorPrecios() {
+        if (!VER_COSTOS_COMPRAS) return;
+        poblarMarcasComparador();
+        const tbody = document.getElementById('cmp-tbody');
+        if (!tbody) return;
+
+        const aplicarDto = !!document.getElementById('cmp-aplicar-dto')?.checked;
+        const moneda = document.getElementById('cmp-moneda')?.value || 'USD';
+        const marcaSel = (document.getElementById('cmp-marca')?.value || '').trim().toLowerCase();
+        const q = (document.getElementById('cmp-buscar')?.value || '').trim().toLowerCase();
+
+        const rows = CATALOGO_JSON
+            .filter(p => {
+                const matchRubro = !rubroComparadorActivo || (p.ProveedorTipo || 'alimento') === rubroComparadorActivo;
+                const mk = (p.Marca || p.ProveedorMarcaPrincipal || '').trim().toLowerCase();
+                const matchMarca = !marcaSel || mk === marcaSel;
+                const txt = `${p.NombreProducto || ''} ${p.CodigoProducto || ''} ${mk} ${p.ProveedorNombre || ''} ${p.EtapaDestino || ''} ${p.CalidadAlimento || ''}`.toLowerCase();
+                const matchQ = !q || txt.includes(q);
+                return matchRubro && matchMarca && matchQ;
+            })
+            .map(p => {
+                const usdBase = Number(p.PrecioUnitarioUsd) || 0;
+                const usdEfectivo = aplicarDto
+                    ? (Number(p.PrecioEfectivoConDescuentoUsd) || usdBase)
+                    : usdBase;
+                const precioCmp = moneda === 'NIO' ? usdEfectivo * TASA_CAMBIO : usdEfectivo;
+                return { p, usdBase, usdEfectivo, precioCmp };
+            })
+            .sort((a, b) => a.precioCmp - b.precioCmp);
+
+        const sym = moneda === 'NIO' ? 'C$ ' : '$';
+        const kBarTit = document.getElementById('cmp-kpi-barato-titulo');
+        const kBarMet = document.getElementById('cmp-kpi-barato-meta');
+        const kAhMon = document.getElementById('cmp-kpi-ahorro-monto');
+        const kAhMet = document.getElementById('cmp-kpi-ahorro-meta');
+
+        if (rows.length === 0) {
+            if (kBarTit) kBarTit.textContent = 'Sin coincidencias';
+            if (kBarMet) kBarMet.textContent = 'Prueba otro filtro o limpia el buscador.';
+            if (kAhMon) kAhMon.textContent = '—';
+            if (kAhMet) kAhMet.textContent = '—';
+            tbody.innerHTML = '<tr><td colspan="8" class="p-8 text-center text-on-surface-variant">No hay productos que coincidan con este filtro.</td></tr>';
+            return;
+        }
+
+        const minRow = rows[0];
+        const maxRow = rows[rows.length - 1];
+        const diffMax = Math.max(0, maxRow.precioCmp - minRow.precioCmp);
+        const pctDiff = minRow.precioCmp > 0 ? Math.round((diffMax / maxRow.precioCmp) * 100) : 0;
+
+        if (kBarTit) kBarTit.textContent = `${minRow.p.NombreProducto} · ${sym}${minRow.precioCmp.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ${minRow.p.UnidadMedida}`;
+        if (kBarMet) kBarMet.textContent = `Proveedor: ${minRow.p.ProveedorNombre} (${minRow.p.Marca || minRow.p.ProveedorMarcaPrincipal || 'Sin marca'})`;
+        if (kAhMon) kAhMon.textContent = rows.length > 1
+            ? `Ahorras ${sym}${diffMax.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${pctDiff}%)`
+            : 'Única opción en este filtro';
+        if (kAhMet) kAhMet.textContent = rows.length > 1
+            ? `Comparando ${rows.length} producto(s): de ${sym}${minRow.precioCmp.toFixed(2)} hasta ${sym}${maxRow.precioCmp.toFixed(2)}`
+            : 'Agrega más proveedores para comparar';
+
+        const html = rows.map((r, idx) => {
+            const p = r.p;
+            const col = p.ProveedorColorHex || '#15803d';
+            const mk = p.Marca || p.ProveedorMarcaPrincipal || '—';
+            const diff = r.precioCmp - minRow.precioCmp;
+            const diffPct = minRow.precioCmp > 0 ? ((diff / minRow.precioCmp) * 100) : 0;
+            const rankBadge = idx === 0
+                ? '<span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold text-[10px]">#1 ★ Más Barato</span>'
+                : `<span class="font-mono font-bold text-outline">#${idx + 1}</span>`;
+            const diffHtml = idx === 0
+                ? '<span class="text-emerald-700 font-bold">Mejor precio</span>'
+                : `<span class="text-amber-800 font-semibold">+${sym}${diff.toFixed(2)} (+${diffPct.toFixed(1)}%)</span>`;
+            const metaAlim = [p.CalidadAlimento, p.EtapaDestino].filter(Boolean).join(' · ');
+
+            return `
+                <tr class="${idx === 0 ? 'bg-emerald-50/45' : 'hover:bg-surface-container-low/60'}">
+                    <td class="p-3 whitespace-nowrap">${rankBadge}</td>
+                    <td class="p-3">
+                        <div class="font-bold text-on-surface">${p.NombreProducto}</div>
+                        <div class="text-[10px] font-mono text-outline">${p.CodigoProducto}${metaAlim ? ' · ' + metaAlim : ''}</div>
+                    </td>
+                    <td class="p-3 font-semibold text-on-surface">${mk}</td>
+                    <td class="p-3">
+                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-bold"
+                              style="background-color: ${col}15; border-color: ${col}55; color: ${col};">
+                            <span class="w-2 h-2 rounded-full" style="background-color: ${col};"></span>
+                            <span>${p.ProveedorNombre}</span>
+                        </span>
+                        <div class="text-[10px] text-outline mt-0.5">${p.ProveedorTipoLabel || p.ProveedorTipo || 'Alimento'}</div>
+                    </td>
+                    <td class="p-3 text-on-surface-variant">${p.UnidadMedida}</td>
+                    <td class="p-3 text-right font-mono font-bold text-primary">
+                        ${sym}${r.precioCmp.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        ${aplicarDto && p.AplicaDescuento ? '<div class="text-[10px] text-emerald-700 font-sans">Con dto. vol.</div>' : ''}
+                    </td>
+                    <td class="p-3 text-right whitespace-nowrap">${diffHtml}</td>
+                    <td class="p-3 text-right whitespace-nowrap">
+                        <button type="button" onclick="agregarAOrdenDirecta('${p.Id}', '${p.ProveedorId}')"
+                                class="px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary text-primary hover:text-white font-bold text-[11px] transition">
+                            Crear Orden
+                        </button>
+                    </td>
+                </tr>`;
+        }).join('');
+        tbody.innerHTML = html;
     }
 
     function filtrarCatalogoPorProveedorYVer(provId) {
@@ -2213,13 +2634,54 @@
         document.getElementById('modal-ver-mapa-proveedor').style.display = 'none';
     }
 
+    const COLOR_DEFAULT_POR_TIPO = {
+        alimento: '#15803d',
+        insumos: '#0284c7',
+        herramientas: '#d97706',
+        genetica: '#7c3aed',
+        mixto: '#475569'
+    };
+    let colorProveedorManual = false;
+    function actualizarColorPreviewProveedor(hex) {
+        const badge = document.getElementById('prov-color-badge');
+        if (!badge || !hex) return;
+        badge.style.backgroundColor = hex + '15';
+        badge.style.borderColor = hex + '55';
+        badge.style.color = hex;
+        const tipoTxt = document.getElementById('prov-tipo')?.selectedOptions?.[0]?.text || 'Proveedor';
+        const marcaTxt = (document.getElementById('prov-marca')?.value || '').trim();
+        badge.textContent = marcaTxt ? `${tipoTxt} · ${marcaTxt}` : tipoTxt;
+    }
+    function seleccionarColorRapidoProveedor(hex) {
+        colorProveedorManual = true;
+        const inp = document.getElementById('prov-color');
+        if (inp) inp.value = hex;
+        actualizarColorPreviewProveedor(hex);
+    }
+    function onCambiarTipoProveedor() {
+        const tipo = document.getElementById('prov-tipo')?.value || 'alimento';
+        if (!colorProveedorManual) {
+            const def = COLOR_DEFAULT_POR_TIPO[tipo] || '#15803d';
+            const inp = document.getElementById('prov-color');
+            if (inp) inp.value = def;
+            actualizarColorPreviewProveedor(def);
+        } else {
+            actualizarColorPreviewProveedor(document.getElementById('prov-color')?.value || '#15803d');
+        }
+    }
+
     // Modal Helpers
     function abrirModalNuevoProveedor() {
+        colorProveedorManual = false;
         document.getElementById('modal-prov-titulo').textContent = 'Registrar Nuevo Proveedor';
         document.getElementById('prov-id').value = '';
         document.getElementById('prov-eliminar-logo').value = 'false';
         document.getElementById('prov-codigo').value = '';
         document.getElementById('prov-nombre').value = '';
+        document.getElementById('prov-tipo').value = 'alimento';
+        document.getElementById('prov-marca').value = '';
+        document.getElementById('prov-color').value = '#15803d';
+        actualizarColorPreviewProveedor('#15803d');
         document.getElementById('prov-razon').value = '';
         document.getElementById('prov-ruc').value = '';
         document.getElementById('prov-contacto').value = '';
@@ -2239,11 +2701,17 @@
     }
     function editarProveedorModal(btn) {
         const d = btn.dataset;
+        colorProveedorManual = true;
         document.getElementById('modal-prov-titulo').textContent = 'Editar Proveedor: ' + d.codigo;
         document.getElementById('prov-id').value = d.id || '';
         document.getElementById('prov-eliminar-logo').value = 'false';
         document.getElementById('prov-codigo').value = d.codigo || '';
         document.getElementById('prov-nombre').value = d.nombre || '';
+        document.getElementById('prov-tipo').value = d.tipo || 'alimento';
+        document.getElementById('prov-marca').value = d.marca || '';
+        const col = d.color || COLOR_DEFAULT_POR_TIPO[d.tipo || 'alimento'] || '#15803d';
+        document.getElementById('prov-color').value = col;
+        actualizarColorPreviewProveedor(col);
         document.getElementById('prov-razon').value = d.razon || '';
         document.getElementById('prov-ruc').value = d.ruc || '';
         document.getElementById('prov-contacto').value = d.contacto || '';
@@ -2803,6 +3271,7 @@
         const defTab = VER_COSTOS_COMPRAS ? 'compra-directa' : 'catalogo';
         const tab = urlParams.get('tab') || defTab;
         cambiarTab(tab);
+        filtrarCatalogo();
         onCambiarSexoCompra();
         actualizarEdadEtapaCompra();
         actualizarEstadoSiloCompra();

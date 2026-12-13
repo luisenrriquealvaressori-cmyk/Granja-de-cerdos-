@@ -19,7 +19,10 @@ public partial class AgroPigDataService
             "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS etapa_destino VARCHAR(100) NOT NULL DEFAULT '';",
             "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS fin_alimentacion VARCHAR(40) NOT NULL DEFAULT '';",
             "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS dia_inicio_vida INT NULL;",
-            "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS dia_fin_vida INT NULL;"
+            "ALTER TABLE catalogo_proveedores_productos ADD COLUMN IF NOT EXISTS dia_fin_vida INT NULL;",
+            "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS tipo_proveedor VARCHAR(40) NOT NULL DEFAULT 'alimento';",
+            "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS color_hex VARCHAR(16) NOT NULL DEFAULT '#15803d';",
+            "ALTER TABLE proveedores ADD COLUMN IF NOT EXISTS marca_principal VARCHAR(100) NOT NULL DEFAULT '';"
         };
 
         for (int i = 0; i < alterSqls.Length; i++)
@@ -80,15 +83,25 @@ public partial class AgroPigDataService
             if (res != null && res != DBNull.Value)
             {
                 velacsaId = (Guid)res;
+                await using var cmdUpdV = new NpgsqlCommand(@"
+                    UPDATE proveedores
+                    SET tipo_proveedor = CASE WHEN COALESCE(tipo_proveedor,'') = '' THEN 'alimento' ELSE tipo_proveedor END,
+                        color_hex = CASE WHEN COALESCE(color_hex,'') = '' THEN '#15803d' ELSE color_hex END,
+                        marca_principal = CASE WHEN COALESCE(marca_principal,'') = '' THEN 'CAPASA' ELSE marca_principal END
+                    WHERE id = @id;", conn);
+                cmdUpdV.Parameters.AddWithValue("id", velacsaId);
+                await cmdUpdV.ExecuteNonQueryAsync();
             }
             else
             {
                 velacsaId = Guid.NewGuid();
                 await using var cmdInsProv = new NpgsqlCommand(@"
                     INSERT INTO proveedores (
-                        id, granja_id, codigo, nombre_comercial, razon_social, condiciones_pago, activo
+                        id, granja_id, codigo, nombre_comercial, razon_social, condiciones_pago,
+                        tipo_proveedor, color_hex, marca_principal, activo
                     ) VALUES (
-                        @id, @granja, 'PROV-VELACSA', 'VELACSA', 'VELACSA - Distribuidor Oficial Alimentos CAPASA', 'Contado / Crédito 15 días', TRUE
+                        @id, @granja, 'PROV-VELACSA', 'VELACSA', 'VELACSA - Distribuidor Oficial Alimentos CAPASA', 'Contado / Crédito 15 días',
+                        'alimento', '#15803d', 'CAPASA', TRUE
                     );", conn);
                 cmdInsProv.Parameters.AddWithValue("id", velacsaId);
                 cmdInsProv.Parameters.AddWithValue("granja", DefaultGranjaId);

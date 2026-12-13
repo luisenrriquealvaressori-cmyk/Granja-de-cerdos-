@@ -8447,18 +8447,22 @@ public partial class AgroPigDataService
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
-        // 1. Proveedores activos
+        // 1. Proveedores activos (con tipo/rubro, color identificativo y marca principal)
         string sqlProv = @"
             SELECT p.id, p.codigo, p.nombre_comercial, p.razon_social, p.ruc, p.contacto_nombre, 
                    p.telefono, p.email, p.direccion, p.condiciones_pago, p.activo,
                    COALESCE(COUNT(c.id), 0) AS total_productos,
-                   COALESCE(p.logo_url, ''), p.latitud, p.longitud, COALESCE(p.ubicacion_mapa_url, '')
+                   COALESCE(p.logo_url, ''), p.latitud, p.longitud, COALESCE(p.ubicacion_mapa_url, ''),
+                   COALESCE(NULLIF(p.tipo_proveedor, ''), 'alimento'),
+                   COALESCE(NULLIF(p.color_hex, ''), '#15803d'),
+                   COALESCE(p.marca_principal, '')
             FROM proveedores p
             LEFT JOIN catalogo_proveedores_productos c ON c.proveedor_id = p.id AND c.activo = true
             WHERE p.activo = true
             GROUP BY p.id, p.codigo, p.nombre_comercial, p.razon_social, p.ruc, p.contacto_nombre, 
                      p.telefono, p.email, p.direccion, p.condiciones_pago, p.activo,
-                     p.logo_url, p.latitud, p.longitud, p.ubicacion_mapa_url
+                     p.logo_url, p.latitud, p.longitud, p.ubicacion_mapa_url,
+                     p.tipo_proveedor, p.color_hex, p.marca_principal
             ORDER BY p.nombre_comercial;";
 
         await using (var cmd = new NpgsqlCommand(sqlProv, conn))
@@ -8483,19 +8487,27 @@ public partial class AgroPigDataService
                     LogoUrl = r.IsDBNull(12) ? "" : r.GetString(12),
                     Latitud = r.IsDBNull(13) ? null : r.GetDecimal(13),
                     Longitud = r.IsDBNull(14) ? null : r.GetDecimal(14),
-                    UbicacionMapaUrl = r.IsDBNull(15) ? "" : r.GetString(15)
+                    UbicacionMapaUrl = r.IsDBNull(15) ? "" : r.GetString(15),
+                    TipoProveedor = r.GetString(16),
+                    ColorHex = r.GetString(17),
+                    MarcaPrincipal = r.GetString(18)
                 });
             }
         }
 
-        // 2. Catálogo de productos activos con reglas de descuento
+        // 2. Catálogo de productos activos con reglas de descuento, color/rubro y marca
         string sqlProd = @"
             SELECT cp.id, cp.proveedor_id, p.nombre_comercial, cp.codigo_producto, cp.nombre_producto,
                    cp.unidad_medida, cp.precio_unitario_usd, cp.precio_unitario_nio, cp.aplica_descuento,
                    cp.unidades_minimas_descuento, cp.tipo_descuento, cp.descuento_porcentaje,
                    cp.descuento_monetario_usd, cp.descuento_monetario_nio, cp.notas_promocion, cp.activo,
-                   cp.insumo_id, COALESCE(cp.marca, ''), COALESCE(p.logo_url, ''),
-                   p.latitud, p.longitud, COALESCE(p.ubicacion_mapa_url, '')
+                   cp.insumo_id, COALESCE(NULLIF(cp.marca, ''), p.marca_principal, ''), COALESCE(p.logo_url, ''),
+                   p.latitud, p.longitud, COALESCE(p.ubicacion_mapa_url, ''),
+                   COALESCE(NULLIF(p.tipo_proveedor, ''), 'alimento'),
+                   COALESCE(NULLIF(p.color_hex, ''), '#15803d'),
+                   COALESCE(p.marca_principal, ''),
+                   COALESCE(cp.calidad_alimento, ''), COALESCE(cp.etapa_destino, ''),
+                   cp.dia_inicio_vida, cp.dia_fin_vida
             FROM catalogo_proveedores_productos cp
             JOIN proveedores p ON p.id = cp.proveedor_id
             WHERE cp.activo = true AND p.activo = true
@@ -8514,14 +8526,14 @@ public partial class AgroPigDataService
                     CodigoProducto = r.GetString(3),
                     NombreProducto = r.GetString(4),
                     UnidadMedida = r.GetString(5),
-                    PrecioUnitarioUsd = r.GetDecimal(6),
-                    PrecioUnitarioNio = r.GetDecimal(7),
+                    PrecioUnitarioUsd = incluirCostos ? r.GetDecimal(6) : 0m,
+                    PrecioUnitarioNio = incluirCostos ? r.GetDecimal(7) : 0m,
                     AplicaDescuento = r.GetBoolean(8),
                     UnidadesMinimasDescuento = r.GetInt32(9),
                     TipoDescuento = r.GetString(10),
                     DescuentoPorcentaje = r.GetDecimal(11),
-                    DescuentoMonetarioUsd = r.GetDecimal(12),
-                    DescuentoMonetarioNio = r.GetDecimal(13),
+                    DescuentoMonetarioUsd = incluirCostos ? r.GetDecimal(12) : 0m,
+                    DescuentoMonetarioNio = incluirCostos ? r.GetDecimal(13) : 0m,
                     NotasPromocion = r.IsDBNull(14) ? "" : r.GetString(14),
                     Activo = r.GetBoolean(15),
                     InsumoId = r.IsDBNull(16) ? null : r.GetGuid(16),
@@ -8529,7 +8541,14 @@ public partial class AgroPigDataService
                     ProveedorLogoUrl = r.IsDBNull(18) ? "" : r.GetString(18),
                     ProveedorLatitud = r.IsDBNull(19) ? null : r.GetDecimal(19),
                     ProveedorLongitud = r.IsDBNull(20) ? null : r.GetDecimal(20),
-                    ProveedorUbicacionMapaUrl = r.IsDBNull(21) ? "" : r.GetString(21)
+                    ProveedorUbicacionMapaUrl = r.IsDBNull(21) ? "" : r.GetString(21),
+                    ProveedorTipo = r.GetString(22),
+                    ProveedorColorHex = r.GetString(23),
+                    ProveedorMarcaPrincipal = r.GetString(24),
+                    CalidadAlimento = r.GetString(25),
+                    EtapaDestino = r.GetString(26),
+                    DiaInicioVida = r.IsDBNull(27) ? null : r.GetInt32(27),
+                    DiaFinVida = r.IsDBNull(28) ? null : r.GetInt32(28)
                 });
             }
         }
@@ -8793,6 +8812,28 @@ public partial class AgroPigDataService
                 : null)
             : input.UbicacionMapaUrl.Trim();
 
+        string tipoClean = (input.TipoProveedor ?? "alimento").Trim().ToLowerInvariant() switch
+        {
+            "insumos" or "medicinas" => "insumos",
+            "herramientas" or "ferreteria" => "herramientas",
+            "genetica" or "cerdos" => "genetica",
+            "mixto" or "varios" => "mixto",
+            _ => "alimento"
+        };
+        string defaultColorByTipo = tipoClean switch
+        {
+            "insumos" => "#0284c7",
+            "herramientas" => "#d97706",
+            "genetica" => "#7c3aed",
+            "mixto" => "#475569",
+            _ => "#15803d"
+        };
+        string colorRaw = (input.ColorHex ?? "").Trim();
+        string colorClean = System.Text.RegularExpressions.Regex.IsMatch(colorRaw, "^#[0-9A-Fa-f]{6}$")
+            ? colorRaw.ToLowerInvariant()
+            : defaultColorByTipo;
+        string marcaClean = (input.MarcaPrincipal ?? "").Trim();
+
         try
         {
             if (input.Id.HasValue && input.Id.Value != Guid.Empty)
@@ -8812,6 +8853,9 @@ public partial class AgroPigDataService
                         latitud = @lat,
                         longitud = @lng,
                         ubicacion_mapa_url = @mapa,
+                        tipo_proveedor = @tipo,
+                        color_hex = @color,
+                        marca_principal = @marca,
                         activo = TRUE
                     WHERE id = @id;";
                 await using var cmdUp = new NpgsqlCommand(sqlUp, conn);
@@ -8829,6 +8873,9 @@ public partial class AgroPigDataService
                 cmdUp.Parameters.Add(new NpgsqlParameter("lat", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = (object?)latClean ?? DBNull.Value });
                 cmdUp.Parameters.Add(new NpgsqlParameter("lng", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = (object?)lngClean ?? DBNull.Value });
                 cmdUp.Parameters.AddWithValue("mapa", (object?)mapaUrlClean ?? DBNull.Value);
+                cmdUp.Parameters.AddWithValue("tipo", tipoClean);
+                cmdUp.Parameters.AddWithValue("color", colorClean);
+                cmdUp.Parameters.AddWithValue("marca", marcaClean);
                 var okUp = await cmdUp.ExecuteNonQueryAsync() > 0;
                 if (okUp) InvalidarCachesOperativos();
                 return (okUp, okUp ? $"Proveedor '{input.NombreComercial}' actualizado con éxito." : "Proveedor no encontrado.");
@@ -8836,8 +8883,8 @@ public partial class AgroPigDataService
             else
             {
                 string sql = @"
-                    INSERT INTO proveedores (granja_id, codigo, nombre_comercial, razon_social, ruc, contacto_nombre, telefono, email, direccion, condiciones_pago, logo_url, latitud, longitud, ubicacion_mapa_url, activo)
-                    VALUES (@granja, @codigo, @nombre, @razon, @ruc, @contacto, @tel, @email, @dir, @cond, @logo, @lat, @lng, @mapa, true);";
+                    INSERT INTO proveedores (granja_id, codigo, nombre_comercial, razon_social, ruc, contacto_nombre, telefono, email, direccion, condiciones_pago, logo_url, latitud, longitud, ubicacion_mapa_url, tipo_proveedor, color_hex, marca_principal, activo)
+                    VALUES (@granja, @codigo, @nombre, @razon, @ruc, @contacto, @tel, @email, @dir, @cond, @logo, @lat, @lng, @mapa, @tipo, @color, @marca, true);";
 
                 await using var cmd = new NpgsqlCommand(sql, conn);
                 cmd.Parameters.AddWithValue("granja", granjaId);
@@ -8854,6 +8901,9 @@ public partial class AgroPigDataService
                 cmd.Parameters.Add(new NpgsqlParameter("lat", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = (object?)latClean ?? DBNull.Value });
                 cmd.Parameters.Add(new NpgsqlParameter("lng", NpgsqlTypes.NpgsqlDbType.Numeric) { Value = (object?)lngClean ?? DBNull.Value });
                 cmd.Parameters.AddWithValue("mapa", (object?)mapaUrlClean ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("tipo", tipoClean);
+                cmd.Parameters.AddWithValue("color", colorClean);
+                cmd.Parameters.AddWithValue("marca", marcaClean);
 
                 var ok = await cmd.ExecuteNonQueryAsync() > 0;
                 if (ok) InvalidarCachesOperativos();
@@ -11647,8 +11697,20 @@ public class ProveedorItem
     public decimal? Longitud { get; set; }
     public string UbicacionMapaUrl { get; set; } = "";
     public bool TieneGeoreferencia => Latitud.HasValue && Longitud.HasValue;
+    public string TipoProveedor { get; set; } = "alimento";
+    public string ColorHex { get; set; } = "#15803d";
+    public string MarcaPrincipal { get; set; } = "";
     public bool Activo { get; set; } = true;
     public int TotalProductosOfrecidos { get; set; }
+
+    public string TipoProveedorLabel => TipoProveedor switch
+    {
+        "insumos" => "Insumos / Medicinas",
+        "herramientas" => "Herramientas",
+        "genetica" => "Genética / Cerdos",
+        "mixto" => "Mixto / Varios",
+        _ => "Alimento"
+    };
 }
 
 public class ProductoCatalogoCompraItem
@@ -11660,9 +11722,16 @@ public class ProductoCatalogoCompraItem
     public decimal? ProveedorLatitud { get; set; }
     public decimal? ProveedorLongitud { get; set; }
     public string ProveedorUbicacionMapaUrl { get; set; } = "";
+    public string ProveedorTipo { get; set; } = "alimento";
+    public string ProveedorColorHex { get; set; } = "#15803d";
+    public string ProveedorMarcaPrincipal { get; set; } = "";
     public string CodigoProducto { get; set; } = "";
     public string NombreProducto { get; set; } = "";
     public string Marca { get; set; } = "";
+    public string CalidadAlimento { get; set; } = "";
+    public string EtapaDestino { get; set; } = "";
+    public int? DiaInicioVida { get; set; }
+    public int? DiaFinVida { get; set; }
     public string UnidadMedida { get; set; } = "qq (100 lbs)";
     public decimal PrecioUnitarioUsd { get; set; }
     public decimal PrecioUnitarioNio { get; set; }
@@ -11675,6 +11744,26 @@ public class ProductoCatalogoCompraItem
     public string NotasPromocion { get; set; } = "";
     public bool Activo { get; set; } = true;
     public Guid? InsumoId { get; set; }
+
+    public string ProveedorTipoLabel => ProveedorTipo switch
+    {
+        "insumos" => "Insumos / Medicinas",
+        "herramientas" => "Herramientas",
+        "genetica" => "Genética / Cerdos",
+        "mixto" => "Mixto / Varios",
+        _ => "Alimento"
+    };
+
+    public decimal PrecioEfectivoConDescuentoUsd
+    {
+        get
+        {
+            if (!AplicaDescuento) return PrecioUnitarioUsd;
+            if (TipoDescuento == "porcentaje")
+                return Math.Max(0m, Math.Round(PrecioUnitarioUsd * (1m - DescuentoPorcentaje / 100m), 2));
+            return Math.Max(0m, Math.Round(PrecioUnitarioUsd - DescuentoMonetarioUsd, 2));
+        }
+    }
 
     public string ReglaDescuentoResumen => AplicaDescuento
         ? (TipoDescuento == "porcentaje"
@@ -11794,6 +11883,9 @@ public class CrearProveedorInput
     public decimal? Latitud { get; set; }
     public decimal? Longitud { get; set; }
     public string? UbicacionMapaUrl { get; set; }
+    public string? TipoProveedor { get; set; }
+    public string? ColorHex { get; set; }
+    public string? MarcaPrincipal { get; set; }
 }
 
 public class GuardarProductoCatalogoInput
