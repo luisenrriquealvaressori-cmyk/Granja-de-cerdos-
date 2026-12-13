@@ -1779,7 +1779,7 @@ public partial class AgroPigDataService
     // 16. FICHA TÉCNICA COMPLETA (PEDIGRÍ + HISTORIAL VACUNAL) & CARTA DE VENTA
     // =========================================================================
 
-    public async Task<FichaTecnicaCerdoDto?> GetFichaTecnicaCerdoAsync(Guid cerdoId)
+    public async Task<FichaTecnicaCerdoDto?> GetFichaTecnicaCerdoAsync(Guid cerdoId, bool incluirCostos = true)
     {
         if (cerdoId == Guid.Empty) return null;
         await EnsureBaseEntitiesAsync();
@@ -1976,6 +1976,8 @@ public partial class AgroPigDataService
 
         var protocolosDb = await GetProtocolosSanitariosCacheadosAsync();
         var calc = CalcularPlanZootecnico(fechaNac, pesoKg, protocolosDb);
+        var proyeccion = await CalcularProyeccionEconomicaCerdoAsync(
+            conn, calc.DiasVida, pesoKg, costoCompraUsd, origenIng, historialVacunas, incluirCostos);
 
         return new FichaTecnicaCerdoDto
         {
@@ -1997,7 +1999,7 @@ public partial class AgroPigDataService
             Observaciones = obs,
             OrigenIngreso = origenIng,
             ProveedorCompra = provComp,
-            CostoCompraUsd = costoCompraUsd,
+            CostoCompraUsd = incluirCostos ? costoCompraUsd : 0m,
             NumeroFacturaCompra = factComp,
 
             GranjaNombre = granjaNombre,
@@ -2028,7 +2030,8 @@ public partial class AgroPigDataService
             PlanVacunacion = calc.PlanVacunacion,
 
             HistorialVacunas = historialVacunas,
-            HistorialPesajes = historialPesajes
+            HistorialPesajes = historialPesajes,
+            ProyeccionEconomica = proyeccion
         };
     }
 
@@ -2439,6 +2442,7 @@ public class FichaTecnicaCerdoDto
 
     public List<VacunaHistorialAplicadaDto> HistorialVacunas { get; set; } = new();
     public List<PesajeHistorialItemDto> HistorialPesajes { get; set; } = new();
+    public ProyeccionEconomicaCerdoDto? ProyeccionEconomica { get; set; }
 }
 
 public record CartaVentaAnimalDto(

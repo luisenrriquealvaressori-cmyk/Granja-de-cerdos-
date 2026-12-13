@@ -636,10 +636,10 @@ app.MapPost("/api/v1/ventas", async (WEB.Services.LiquidacionVentaInput input, W
                   : Results.BadRequest(new { error = res.Message });
 }).RequireAuthorization(WEB.Security.Policies.PresupuestosGestionar);
 
-// Ficha técnica zootécnica y sanitaria completa (pedigrí + vacunas reales)
-app.MapGet("/api/v1/cerdos/{cerdoId:guid}/ficha", async (Guid cerdoId, WEB.Services.AgroPigDataService dataService) =>
+// Ficha técnica zootécnica y sanitaria completa (pedigrí + vacunas reales + proyección por cerdo)
+app.MapGet("/api/v1/cerdos/{cerdoId:guid}/ficha", async (Guid cerdoId, WEB.Services.AgroPigDataService dataService, WEB.Services.UserRoleService roleService) =>
 {
-    var ficha = await dataService.GetFichaTecnicaCerdoAsync(cerdoId);
+    var ficha = await dataService.GetFichaTecnicaCerdoAsync(cerdoId, roleService.EsAdmin);
     return ficha != null ? Results.Ok(new { status = "success", ficha })
                          : Results.NotFound(new { error = "Cerdo no encontrado." });
 }).RequireAuthorization();

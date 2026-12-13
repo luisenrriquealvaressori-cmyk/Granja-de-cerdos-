@@ -26,6 +26,7 @@ public class CerdosModel : PageModel
     public List<ProtocoloSanitarioCrudItem> Protocolos { get; set; } = new();
     public List<(string Codigo, string Raza)> MadresDisponibles { get; set; } = new();
     public List<(string Codigo, string Nombre, string Raza)> PadresDisponibles { get; set; } = new();
+    public ResumenEconomicoHatoDto? ResumenEconomico { get; set; }
 
     [BindProperty(SupportsGet = true)]
     public string? EtapaFiltro { get; set; }
@@ -52,6 +53,10 @@ public class CerdosModel : PageModel
         var (madres, padres) = await _dataService.GetReproductoresPedigriOpcionesAsync();
         MadresDisponibles = madres;
         PadresDisponibles = padres;
+        if (_roleService.EsAdmin)
+        {
+            ResumenEconomico = await _dataService.GetResumenEconomicoHatoAsync();
+        }
     }
 
     [RequierePolitica(Policies.CerdosEditar)]

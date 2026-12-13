@@ -228,6 +228,48 @@
             </div>
         </div>
 
+        @if (RoleService.EsAdmin && Model.ResumenEconomico != null)
+        {
+            var re = Model.ResumenEconomico;
+            const decimal tcCerdos = 36.80m;
+            var costoFijoMensualNio = Math.Round((re.ManoObraMensualUsd + re.OtrosFijosMensualUsd) * tcCerdos, 2);
+            var fijoDiarioNio = Math.Round((re.ManoObraDiariaPorCerdoUsd + re.OtrosFijosDiarioPorCerdoUsd) * tcCerdos, 2);
+            var invCicloNio = Math.Round(re.InversionCicloRefUsd * tcCerdos, 0);
+            var ganVivoNio = Math.Round(re.GananciaVivoRefUsd * tcCerdos, 0);
+            var ganCarneNio = Math.Round(re.GananciaCarneRefUsd * tcCerdos, 0);
+            <div class="p-3.5 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50/70 via-white to-sky-50/60 shadow-2xs space-y-2.5 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="font-bold text-emerald-950 flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[18px] text-emerald-700">analytics</span>
+                        <span>Economía por Cerdo desde Nacimiento (Ciclo 154d · Prorrateo entre @re.TotalCerdosActivos cerdos activos)</span>
+                    </div>
+                    <span class="text-[11px] text-outline">Fuente fijos/planilla: <strong>@re.FuenteGastosFijos</strong> · Haz clic en <strong>Ficha &amp; Rentab.</strong> de cualquier cerdo para ver su proyección exacta</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div class="p-2.5 rounded-xl bg-white border border-outline-variant">
+                        <div class="text-[10px] font-bold uppercase text-outline">Mano de Obra &amp; Fijos Prorrateados</div>
+                        <div class="text-sm font-extrabold text-on-surface mt-0.5 tabular-nums">C$ @fijoDiarioNio.ToString("N2") <span class="text-[10px] font-normal text-outline">/ cerdo / día</span></div>
+                        <div class="text-[10px] text-on-surface-variant">C$ @costoFijoMensualNio.ToString("N0")/mes ÷ @re.TotalCerdosActivos cab. · Ciclo: $@re.CostoFijoTotalCicloPorCerdoUsd.ToString("N2")</div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-white border border-outline-variant">
+                        <div class="text-[10px] font-bold uppercase text-outline">Inversión Total Ciclo (154 días)</div>
+                        <div class="text-sm font-extrabold text-primary mt-0.5 tabular-nums">C$ @invCicloNio.ToString("N0") <span class="text-[10px] font-mono text-outline">($@re.InversionCicloRefUsd.ToString("N2"))</span></div>
+                        <div class="text-[10px] text-on-surface-variant">Alim: $@re.CostoAlimentoCicloRefUsd.ToString("N0") + Sanidad: $@re.CostoSanidadCicloRefUsd.ToString("N2") + Fijos/Cría</div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-white border border-emerald-200">
+                        <div class="text-[10px] font-bold uppercase text-emerald-800">Ganancia Est. Peso Vivo (C$ @re.PrecioMercadoLbVivoNio.ToString("N0")/lb)</div>
+                        <div class="text-sm font-extrabold @(re.GananciaVivoRefUsd >= 0 ? "text-emerald-700" : "text-error") mt-0.5 tabular-nums">C$ @ganVivoNio.ToString("N0") <span class="text-[10px] font-mono">($@re.GananciaVivoRefUsd.ToString("N2"))</span></div>
+                        <div class="text-[10px] text-outline">Meta 231 lb en pie (105 kg) al día 154</div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-white border border-indigo-200">
+                        <div class="text-[10px] font-bold uppercase text-indigo-800">Ganancia Est. Carne / Canal (C$ @re.PrecioMercadoLbCarneNio.ToString("N0")/lb)</div>
+                        <div class="text-sm font-extrabold @(re.GananciaCarneRefUsd >= 0 ? "text-indigo-800" : "text-error") mt-0.5 tabular-nums">C$ @ganCarneNio.ToString("N0") <span class="text-[10px] font-mono">($@re.GananciaCarneRefUsd.ToString("N2"))</span></div>
+                        <div class="text-[10px] text-outline">Rendimiento canal 76.5% (desc. destace C$ 450)</div>
+                    </div>
+                </div>
+            </div>
+        }
+
         <!-- Tabla de Cerdos con Clasificación de Edad, Alimento Dividido y Vacunas -->
         <div class="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xs">
             <table class="w-full text-left border-collapse text-xs">
@@ -371,8 +413,9 @@
                                     <button type="button" onclick="abrirModalPesajeCerdo('@cerdo.Id', '@cerdo.Crotal', @cerdo.PesoActualKg.ToString(invCulture))" title="Registrar Pesaje Rápido" class="p-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 transition-colors">
                                         <span class="material-symbols-outlined text-16px">monitor_weight</span>
                                     </button>
-                                    <button type="button" onclick="verFichaCerdo('@cerdo.Id')" title="Ver Ficha Zootécnica y Sanitaria" class="p-1.5 rounded-lg border border-outline-variant hover:bg-surface-container text-primary transition-colors">
-                                        <span class="material-symbols-outlined text-16px">clinical_notes</span>
+                                    <button type="button" onclick="verFichaCerdo('@cerdo.Id')" title="Ver Ficha Zootécnica, Dieta e Inversión/Rentabilidad" class="px-2 py-1 rounded-lg border border-primary/30 bg-primary/5 hover:bg-primary hover:text-white text-primary transition-colors inline-flex items-center gap-1 text-[11px] font-bold">
+                                        <span class="material-symbols-outlined text-14px">clinical_notes</span>
+                                        <span class="hidden 2xl:inline">@(RoleService.EsAdmin ? "Ficha & Rentab." : "Ficha & Dieta")</span>
                                     </button>
                                     @if ((RoleService.EsAdmin || RoleService.EsVeterinario) && cerdo.Sexo.Contains("Hembra", StringComparison.OrdinalIgnoreCase) && !cerdo.CerdaReproductoraId.HasValue)
                                     {
@@ -2004,6 +2047,272 @@
         const historialVacunas = g("HistorialVacunas", "historialVacunas") || [];
         const historialPesajes = g("HistorialPesajes", "historialPesajes") || [];
         const planVac = g("PlanVacunacion", "planVacunacion") || [];
+        const pe = g("ProyeccionEconomica", "proyeccionEconomica");
+        const verCostosPe = !!(pe && (pe.incluyeCostos ?? pe.IncluyeCostos));
+        const tcPe = 36.80;
+
+        let proyAlimHtml = "";
+        let proyFinancieraHtml = "";
+        if (pe) {
+            const pGet = (pascal, camel, def = 0) => pe[camel] ?? pe[pascal] ?? def;
+            const recNom = pGet("AlimentoRecomendadoHoyNombre", "alimentoRecomendadoHoyNombre", alimentoTipo);
+            const recCal = pGet("AlimentoRecomendadoHoyCalidad", "alimentoRecomendadoHoyCalidad", "");
+            const recMarcaProv = pGet("AlimentoRecomendadoHoyMarcaProv", "alimentoRecomendadoHoyMarcaProv", "");
+            const recStock = Number(pGet("AlimentoRecomendadoHoyStock", "alimentoRecomendadoHoyStock", 0));
+            const recUni = pGet("AlimentoRecomendadoHoyUnidad", "alimentoRecomendadoHoyUnidad", "Sacos");
+            const diasRestMerc = Number(pGet("DiasRestantesMercado", "diasRestantesMercado", 0));
+            const fechaSalida = String(pGet("FechaEstimadaVenta", "fechaEstimadaVenta", "")).split("T")[0];
+            const pesoMetaKg = Number(pGet("PesoMetaMercadoKg", "pesoMetaMercadoKg", 105));
+            const pesoMetaLb = Number(pGet("PesoMetaMercadoLb", "pesoMetaMercadoLb", 231));
+            const kgRestCiclo = Number(pGet("TotalKgAlimentoRestante", "totalKgAlimentoRestante", 0));
+            const icaProy = Number(pGet("IcaProyectado", "icaProyectado", 2.15));
+            const etapasProy = pGet("PlanAlimentacionEtapas", "planAlimentacionEtapas", []);
+            const sanidadProy = pGet("PlanSanitarioCostos", "planSanitarioCostos", []);
+
+            const etapasRows = etapasProy.map(ep => {
+                const est = ep.estadoEtapa ?? ep.EstadoEtapa ?? "Pendiente";
+                const pill = est === "ACTUAL"
+                    ? '<span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold text-[10px]">ACTUAL</span>'
+                    : (est === "Completada"
+                        ? '<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold text-[10px]">Completada</span>'
+                        : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold text-[10px]">Pendiente</span>');
+                const invTotUsd = Number(ep.inversionTotalEtapaUsd ?? ep.InversionTotalEtapaUsd ?? 0);
+                const invRestUsd = Number(ep.inversionRestanteEtapaUsd ?? ep.InversionRestanteEtapaUsd ?? 0);
+                return `
+                    <tr class="${est === 'ACTUAL' ? 'bg-emerald-50/70' : 'hover:bg-surface-container-low/40'}">
+                        <td class="p-2">${pill}</td>
+                        <td class="p-2">
+                            <div class="font-bold text-on-surface">${escHtmlRaza(ep.etapa ?? ep.Etapa ?? "")}</div>
+                            <div class="text-[10px] text-outline">${escHtmlRaza(ep.rangoDias ?? ep.RangoDias ?? "")}</div>
+                        </td>
+                        <td class="p-2">
+                            <div class="font-bold text-primary">${escHtmlRaza(ep.productoInventario ?? ep.ProductoInventario ?? "")}</div>
+                            <div class="text-[10px] text-outline">${escHtmlRaza(ep.marcaProveedor ?? ep.MarcaProveedor ?? "")}</div>
+                        </td>
+                        <td class="p-2 text-right font-mono">${Number(ep.consumoDiarioKg ?? ep.ConsumoDiarioKg ?? 0).toFixed(2)} kg/d</td>
+                        <td class="p-2 text-right font-mono">
+                            <div><strong>${Number(ep.kgRestantesEtapa ?? ep.KgRestantesEtapa ?? 0).toFixed(1)} kg</strong> (${Number(ep.sacosRestantes ?? ep.SacosRestantes ?? 0).toFixed(2)} sac.)</div>
+                            <div class="text-[10px] text-outline">Total etapa: ${Number(ep.kgTotalesEtapa ?? ep.KgTotalesEtapa ?? 0).toFixed(1)} kg</div>
+                        </td>
+                        ${verCostosPe ? `
+                            <td class="p-2 text-right font-mono font-bold text-on-surface">
+                                <div>C$ ${(invTotUsd * tcPe).toFixed(0)} <span class="text-[10px] text-outline">($${invTotUsd.toFixed(2)})</span></div>
+                                <div class="text-[10px] text-amber-800">Falta: C$ ${(invRestUsd * tcPe).toFixed(0)}</div>
+                            </td>` : ""}
+                    </tr>`;
+            }).join("");
+
+            const sanidadRows = sanidadProy.map(sp => {
+                const apl = !!(sp.aplicada ?? sp.Aplicada);
+                const cUsd = Number(sp.costoEstimadoUsd ?? sp.CostoEstimadoUsd ?? 0);
+                const matchInv = sp.insumoInventarioMatch ?? sp.InsumoInventarioMatch ?? "";
+                return `
+                    <tr class="hover:bg-surface-container-low/40">
+                        <td class="p-2 font-mono font-bold">Día ${sp.diaProgramado ?? sp.DiaProgramado}</td>
+                        <td class="p-2">
+                            <div class="font-bold text-on-surface">${escHtmlRaza(sp.nombreProducto ?? sp.NombreProducto ?? "")}</div>
+                            <div class="text-[10px] text-outline">${escHtmlRaza(sp.objetivo ?? sp.Objetivo ?? "")}${matchInv ? ` · Farmacia: <strong>${escHtmlRaza(matchInv)}</strong>` : ""}</div>
+                        </td>
+                        <td class="p-2">${escHtmlRaza(sp.dosisReferencia ?? sp.DosisReferencia ?? "")}</td>
+                        <td class="p-2">${apl ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Aplicada</span>' : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">Pendiente</span>'}</td>
+                        ${verCostosPe ? `<td class="p-2 text-right font-mono font-bold">C$ ${(cUsd * tcPe).toFixed(0)} <span class="text-[10px] text-outline">($${cUsd.toFixed(2)})</span></td>` : ""}
+                    </tr>`;
+            }).join("");
+
+            proyAlimHtml = `
+                <!-- Banner Alimento Recomendado del Inventario HOY -->
+                <div class="p-4 rounded-xl border-2 border-emerald-500/40 bg-emerald-50/70 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div class="space-y-1">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[15px]">recommend</span>
+                            <span>Alimento Recomendado del Inventario HOY (Edad ${diasVida} días)</span>
+                        </div>
+                        <div class="text-base font-extrabold text-on-surface flex flex-wrap items-center gap-2">
+                            <span>${escHtmlRaza(recNom)}</span>
+                            ${recCal ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">${escHtmlRaza(recCal)}</span>` : ""}
+                        </div>
+                        <div class="text-[11px] text-on-surface-variant">
+                            ${escHtmlRaza(recMarcaProv)} · Stock actual en bodega: <strong class="${recStock <= 0 ? 'text-error' : 'text-emerald-800'}">${recStock.toFixed(1)} ${escHtmlRaza(recUni)}</strong>
+                        </div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-white border border-emerald-200 text-right shrink-0">
+                        <div class="text-[10px] font-bold uppercase text-outline">Meta a Mercado (Día 154)</div>
+                        <div class="text-sm font-extrabold text-primary">${pesoMetaLb.toFixed(0)} lb (${pesoMetaKg.toFixed(1)} kg)</div>
+                        <div class="text-[10px] text-outline">${diasRestMerc > 0 ? `Faltan ${diasRestMerc}d · Salida: ${fechaSalida}` : "¡Listo para venta!"} · Faltan ${kgRestCiclo.toFixed(0)} kg · ICA ${icaProy.toFixed(2)}</div>
+                    </div>
+                </div>
+
+                <!-- Ruta de Alimentación por Etapas del Inventario -->
+                <div class="rounded-xl border border-outline-variant bg-surface-container-lowest overflow-hidden">
+                    <div class="p-3.5 bg-surface-container-low/60 border-b border-outline-variant flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="material-symbols-outlined text-emerald-700 text-18px">route</span>
+                            <h4 class="font-bold text-xs uppercase tracking-wider text-on-surface">Ruta Completa de Alimentación (Día 5 → Día 154)</h4>
+                        </div>
+                        <span class="text-[11px] text-outline">Según etapas nutricionales &amp; inventario de granja</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                                <tr class="border-b border-outline-variant text-outline bg-surface-container-low/30 font-bold">
+                                    <th class="p-2">Estado</th>
+                                    <th class="p-2">Etapa / Edad</th>
+                                    <th class="p-2">Fórmula Inventario</th>
+                                    <th class="p-2 text-right">Ración</th>
+                                    <th class="p-2 text-right">Por Consumir (Resta)</th>
+                                    ${verCostosPe ? '<th class="p-2 text-right">Inversión Etapa</th>' : ""}
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-outline-variant/40">${etapasRows}</tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Manejo Sanitario de Finca (Vacunas y Fármacos) -->
+                <div class="rounded-xl border border-rose-200 bg-surface-container-lowest overflow-hidden">
+                    <div class="p-3.5 bg-rose-50/50 border-b border-rose-200 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="material-symbols-outlined text-rose-700 text-18px">medication</span>
+                            <h4 class="font-bold text-xs uppercase tracking-wider text-rose-950">Manejo Estándar de Finca: Vacunas, Vitaminas y Fármacos</h4>
+                        </div>
+                        <span class="text-[11px] text-rose-900">Enlazado a fármacos de farmacia</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                                <tr class="border-b border-outline-variant text-outline bg-surface-container-low/30 font-bold">
+                                    <th class="p-2">Edad</th>
+                                    <th class="p-2">Protocolo / Fármaco</th>
+                                    <th class="p-2">Dosis</th>
+                                    <th class="p-2">Estado</th>
+                                    ${verCostosPe ? '<th class="p-2 text-right">Costo / Cerdo</th>' : ""}
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-outline-variant/40">${sanidadRows}</tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+
+            if (verCostosPe) {
+                const cOrigen = Number(pGet("CostoOrigenCerdoUsd", "costoOrigenCerdoUsd", 0));
+                const cAlimTot = Number(pGet("CostoAlimentoTotalUsd", "costoAlimentoTotalUsd", 0));
+                const cAlimRest = Number(pGet("CostoAlimentoRestanteUsd", "costoAlimentoRestanteUsd", 0));
+                const cSanTot = Number(pGet("CostoSanidadTotalCicloUsd", "costoSanidadTotalCicloUsd", 0));
+                const cSanPend = Number(pGet("CostoSanidadPendienteUsd", "costoSanidadPendienteUsd", 0));
+                const cMoTot = Number(pGet("CostoManoObraProrrateadaUsd", "costoManoObraProrrateadaUsd", 0));
+                const cOtrosTot = Number(pGet("CostoOtrosFijosProrrateadosUsd", "costoOtrosFijosProrrateadosUsd", 0));
+                const invTot = Number(pGet("InversionTotalCicloUsd", "inversionTotalCicloUsd", 0));
+                const invRest = Number(pGet("InversionRestanteHoyUsd", "inversionRestanteHoyUsd", 0));
+                const eqVivo = Number(pGet("PuntoEquilibrioLbVivoNio", "puntoEquilibrioLbVivoNio", 0));
+                const eqCarne = Number(pGet("PuntoEquilibrioLbCarneNio", "puntoEquilibrioLbCarneNio", 0));
+                const totalActivosFinca = Number(pGet("TotalCerdosActivosFinca", "totalCerdosActivosFinca", 1));
+                const moMesUsd = Number(pGet("ManoObraMensualFincaUsd", "manoObraMensualFincaUsd", 0));
+                const otrosMesUsd = Number(pGet("OtrosGastosFijosMensualFincaUsd", "otrosGastosFijosMensualFincaUsd", 0));
+                const fuenteGf = pGet("FuenteGastosFijos", "fuenteGastosFijos", "");
+                const pVivoNio = Number(pGet("PrecioMercadoLbVivoNio", "precioMercadoLbVivoNio", 65));
+                const pCarneNio = Number(pGet("PrecioMercadoLbCarneNio", "precioMercadoLbCarneNio", 95));
+                const rendPct = Number(pGet("RendimientoCanalPct", "rendimientoCanalPct", 76.5));
+                const destaceNio = Number(pGet("CostoDestaceNio", "costoDestaceNio", 450));
+
+                proyFinancieraHtml = `
+                    <!-- Panel Económico Integral & Simulador Peso Vivo vs Carne (Solo Admin) -->
+                    <div class="p-4 rounded-xl border-2 border-primary/30 bg-surface-container-low space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant pb-2.5">
+                            <div>
+                                <div class="font-bold text-xs uppercase tracking-wider text-primary flex items-center gap-1.5">
+                                    <span class="material-symbols-outlined text-[18px]">savings</span>
+                                    <span>Inversión Total, Prorrateo de Finca y Utilidad Proyectada</span>
+                                </div>
+                                <div class="text-[11px] text-outline">
+                                    Prorrateo real: Mano de obra (C$ ${(moMesUsd * tcPe).toFixed(0)}/mes) + Fijos (C$ ${(otrosMesUsd * tcPe).toFixed(0)}/mes) ÷ <strong>${totalActivosFinca} cerdos activos</strong> (${escHtmlRaza(fuenteGf)})
+                                </div>
+                            </div>
+                            <span class="px-2.5 py-1 rounded-full bg-white border border-outline-variant text-[10px] font-bold text-on-surface">
+                                Equilibrio: C$ ${eqVivo.toFixed(2)}/lb vivo · C$ ${eqCarne.toFixed(2)}/lb carne
+                            </span>
+                        </div>
+
+                        <!-- Desglose de Costos por Cerdo -->
+                        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+                            <div class="p-2.5 rounded-lg bg-white border border-outline-variant">
+                                <div class="text-[10px] text-outline font-bold uppercase">Lechón / Compra</div>
+                                <div class="font-extrabold text-on-surface mt-0.5">C$ ${(cOrigen * tcPe).toFixed(0)}</div>
+                                <div class="text-[10px] text-outline">$${cOrigen.toFixed(2)} USD</div>
+                            </div>
+                            <div class="p-2.5 rounded-lg bg-white border border-outline-variant">
+                                <div class="text-[10px] text-outline font-bold uppercase">Alimento (Ciclo)</div>
+                                <div class="font-extrabold text-on-surface mt-0.5">C$ ${(cAlimTot * tcPe).toFixed(0)}</div>
+                                <div class="text-[10px] text-amber-800">Falta: C$ ${(cAlimRest * tcPe).toFixed(0)}</div>
+                            </div>
+                            <div class="p-2.5 rounded-lg bg-white border border-outline-variant">
+                                <div class="text-[10px] text-outline font-bold uppercase">Vacunas / Fárm.</div>
+                                <div class="font-extrabold text-on-surface mt-0.5">C$ ${(cSanTot * tcPe).toFixed(0)}</div>
+                                <div class="text-[10px] text-amber-800">Pend: C$ ${(cSanPend * tcPe).toFixed(0)}</div>
+                            </div>
+                            <div class="p-2.5 rounded-lg bg-white border border-outline-variant">
+                                <div class="text-[10px] text-outline font-bold uppercase">Mano de Obra</div>
+                                <div class="font-extrabold text-on-surface mt-0.5">C$ ${(cMoTot * tcPe).toFixed(0)}</div>
+                                <div class="text-[10px] text-outline">$${cMoTot.toFixed(2)} / ciclo</div>
+                            </div>
+                            <div class="p-2.5 rounded-lg bg-white border border-outline-variant">
+                                <div class="text-[10px] text-outline font-bold uppercase">Fijos / Servicios</div>
+                                <div class="font-extrabold text-on-surface mt-0.5">C$ ${(cOtrosTot * tcPe).toFixed(0)}</div>
+                                <div class="text-[10px] text-outline">$${cOtrosTot.toFixed(2)} / ciclo</div>
+                            </div>
+                            <div class="p-2.5 rounded-lg bg-primary/10 border border-primary/30">
+                                <div class="text-[10px] text-primary font-bold uppercase">Inversión Total</div>
+                                <div class="font-extrabold text-primary mt-0.5">C$ ${(invTot * tcPe).toFixed(0)}</div>
+                                <div class="text-[10px] font-bold text-amber-900">Por invertir: C$ ${(invRest * tcPe).toFixed(0)}</div>
+                            </div>
+                        </div>
+
+                        <!-- Simulador de Ganancia en Tiempo Real: Peso Vivo vs Carne / Canal -->
+                        <div class="p-3 rounded-xl bg-white border border-outline-variant space-y-3">
+                            <input type="hidden" id="sim-ficha-inv-usd" value="${invTot.toFixed(2)}" />
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="font-bold text-xs text-on-surface">Simulador Interactivo de Venta (Ajusta precio de tu zona para recalcular)</span>
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+                                <div>
+                                    <label class="block font-bold text-outline mb-0.5">Peso Salida (lb)</label>
+                                    <input type="number" id="sim-ficha-lb" step="1" value="${pesoMetaLb.toFixed(0)}" oninput="recalcularSimuladorFichaCerdo()" class="w-full h-8 px-2 rounded-lg border border-outline-variant font-bold" />
+                                </div>
+                                <div>
+                                    <label class="block font-bold text-outline mb-0.5">Precio Vivo (C$/lb)</label>
+                                    <input type="number" id="sim-ficha-pvivo" step="1" value="${pVivoNio.toFixed(2)}" oninput="recalcularSimuladorFichaCerdo()" class="w-full h-8 px-2 rounded-lg border border-outline-variant font-bold text-emerald-800" />
+                                </div>
+                                <div>
+                                    <label class="block font-bold text-outline mb-0.5">Precio Carne (C$/lb)</label>
+                                    <input type="number" id="sim-ficha-pcarne" step="1" value="${pCarneNio.toFixed(2)}" oninput="recalcularSimuladorFichaCerdo()" class="w-full h-8 px-2 rounded-lg border border-outline-variant font-bold text-indigo-800" />
+                                </div>
+                                <div>
+                                    <label class="block font-bold text-outline mb-0.5">Rend. Canal %</label>
+                                    <input type="number" id="sim-ficha-rend" step="0.5" value="${rendPct.toFixed(1)}" oninput="recalcularSimuladorFichaCerdo()" class="w-full h-8 px-2 rounded-lg border border-outline-variant font-bold" />
+                                </div>
+                                <div>
+                                    <label class="block font-bold text-outline mb-0.5">Costo Destace (C$)</label>
+                                    <input type="number" id="sim-ficha-destace" step="10" value="${destaceNio.toFixed(0)}" oninput="recalcularSimuladorFichaCerdo()" class="w-full h-8 px-2 rounded-lg border border-outline-variant font-bold" />
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                                <div class="p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 space-y-1">
+                                    <div class="text-[10px] font-extrabold uppercase text-emerald-900">Escenario A · Venta en Peso Vivo (En Pie)</div>
+                                    <div id="sim-ficha-vivo-ing" class="text-xs text-on-surface-variant"></div>
+                                    <div id="sim-ficha-vivo-gan" class="text-base font-extrabold text-emerald-800"></div>
+                                </div>
+                                <div class="p-3 rounded-xl border border-indigo-200 bg-indigo-50/60 space-y-1">
+                                    <div class="text-[10px] font-extrabold uppercase text-indigo-900">Escenario B · Venta en Carne / Canal</div>
+                                    <div id="sim-ficha-carne-ing" class="text-xs text-on-surface-variant"></div>
+                                    <div id="sim-ficha-carne-gan" class="text-base font-extrabold text-indigo-900"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+        }
 
         let vacRealHtml = "";
         if (historialVacunas.length === 0) {
@@ -2160,6 +2469,10 @@
                 </div>
             </div>
 
+            ${proyAlimHtml}
+
+            ${proyFinancieraHtml}
+
             <!-- Desglose de Racionamiento Nutricional por Tomas -->
             <div class="p-4 rounded-xl border border-outline-variant bg-surface-container-lowest">
                 <div class="flex items-center justify-between pb-2 border-b border-outline-variant/60">
@@ -2250,6 +2563,51 @@
         `;
 
         document.getElementById("modal-ficha-body").innerHTML = html;
+        if (typeof recalcularSimuladorFichaCerdo === 'function') {
+            recalcularSimuladorFichaCerdo();
+        }
+    }
+
+    function recalcularSimuladorFichaCerdo() {
+        const invEl = document.getElementById("sim-ficha-inv-usd");
+        if (!invEl) return;
+        const tc = 36.80;
+        const invUsd = parseFloat(invEl.value || "0") || 0;
+        const invNio = invUsd * tc;
+        const pesoLb = parseFloat(document.getElementById("sim-ficha-lb")?.value || "0") || 0;
+        const pVivo = parseFloat(document.getElementById("sim-ficha-pvivo")?.value || "0") || 0;
+        const pCarne = parseFloat(document.getElementById("sim-ficha-pcarne")?.value || "0") || 0;
+        const rend = parseFloat(document.getElementById("sim-ficha-rend")?.value || "76.5") || 76.5;
+        const destaceNio = parseFloat(document.getElementById("sim-ficha-destace")?.value || "0") || 0;
+
+        const ingVivoNio = pesoLb * pVivo;
+        const ganVivoNio = ingVivoNio - invNio;
+        const ganVivoUsd = ganVivoNio / tc;
+        const roiVivo = invNio > 0 ? (ganVivoNio / invNio) * 100 : 0;
+
+        const lbCarne = pesoLb * (rend / 100);
+        const ingCarneNio = lbCarne * pCarne;
+        const ganCarneNio = ingCarneNio - (invNio + destaceNio);
+        const ganCarneUsd = ganCarneNio / tc;
+        const roiCarne = (invNio + destaceNio) > 0 ? (ganCarneNio / (invNio + destaceNio)) * 100 : 0;
+        const extraNio = ganCarneNio - ganVivoNio;
+
+        const vIngEl = document.getElementById("sim-ficha-vivo-ing");
+        const vGanEl = document.getElementById("sim-ficha-vivo-gan");
+        const cIngEl = document.getElementById("sim-ficha-carne-ing");
+        const cGanEl = document.getElementById("sim-ficha-carne-gan");
+
+        if (vIngEl) vIngEl.textContent = `Ingreso: C$ ${ingVivoNio.toLocaleString("en-US", { maximumFractionDigits: 0 })} ($${(ingVivoNio / tc).toFixed(2)}) · Inversión: C$ ${invNio.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+        if (vGanEl) {
+            vGanEl.className = `text-base font-extrabold ${ganVivoNio >= 0 ? "text-emerald-800" : "text-error"}`;
+            vGanEl.textContent = `Ganancia: C$ ${ganVivoNio.toLocaleString("en-US", { maximumFractionDigits: 0 })} ($${ganVivoUsd.toFixed(2)}) · ROI ${roiVivo.toFixed(1)}%`;
+        }
+        if (cIngEl) cIngEl.textContent = `${lbCarne.toFixed(1)} lb carne × C$ ${pCarne.toFixed(0)} = C$ ${ingCarneNio.toLocaleString("en-US", { maximumFractionDigits: 0 })} (Destace C$ ${destaceNio.toFixed(0)})`;
+        if (cGanEl) {
+            cGanEl.className = `text-base font-extrabold ${ganCarneNio >= 0 ? "text-indigo-900" : "text-error"}`;
+            const diffTxt = extraNio >= 0 ? `+C$ ${extraNio.toFixed(0)} más vs vivo` : `C$ ${extraNio.toFixed(0)} vs vivo`;
+            cGanEl.textContent = `Ganancia: C$ ${ganCarneNio.toLocaleString("en-US", { maximumFractionDigits: 0 })} ($${ganCarneUsd.toFixed(2)}) · ROI ${roiCarne.toFixed(1)}% · ${diffTxt}`;
+        }
     }
 
     function imprimirFichaTecnica() {
