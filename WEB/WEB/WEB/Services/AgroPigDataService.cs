@@ -3415,6 +3415,7 @@ public partial class AgroPigDataService
     // CRUD: Crear Insumo / Alimento en Catálogo
     public async Task<bool> CrearInsumoAsync(string sku, string nombre, string categoriaNombre, string unidad, decimal stockMinimo, decimal costoUnitario, string? siloNombre, decimal stockInicial, string? descripcion, string? calidadAlimento = null, string? etapaDestino = null, string? finAlimentacion = null, int? diaInicioVida = null, int? diaFinVida = null, string? marca = null, string? proveedorNombre = null, string? estadoFisico = null, string? presentacion = null, string? logoUrl = null)
     {
+        await EnsureBaseEntitiesAsync();
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 
@@ -3518,6 +3519,7 @@ public partial class AgroPigDataService
     // CRUD: Actualizar Insumo
     public async Task<bool> ActualizarInsumoAsync(Guid id, string nombre, string categoriaNombre, string unidad, decimal stockMinimo, decimal costoUnitario, string? siloNombre, decimal stockActual, string? calidadAlimento = null, string? etapaDestino = null, string? finAlimentacion = null, int? diaInicioVida = null, int? diaFinVida = null, string? marca = null, string? proveedorNombre = null, string? estadoFisico = null, string? presentacion = null, string? logoUrl = null, bool eliminarLogo = false)
     {
+        await EnsureBaseEntitiesAsync();
         await using var conn = CreateConnection();
         await conn.OpenAsync();
 

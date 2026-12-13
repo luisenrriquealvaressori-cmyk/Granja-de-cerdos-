@@ -1720,6 +1720,19 @@
         }
         function cerrarModal(id) { document.getElementById(id).style.display = 'none'; }
 
+        function sincronizarRubroNombre(sel) {
+            const inp = document.getElementById('input-rubro-nombre');
+            if (!sel || !inp) return;
+            if (sel.value === '__CUSTOM__') {
+                inp.classList.remove('hidden');
+                inp.value = '';
+                inp.focus();
+            } else {
+                inp.classList.add('hidden');
+                inp.value = sel.value || '';
+            }
+        }
+
         function abrirModalGasto(naturaleza) {
             const nat = naturaleza === 'fijo' ? 'fijo' : 'variable';
             const rF = document.getElementById('gasto-nat-fijo');

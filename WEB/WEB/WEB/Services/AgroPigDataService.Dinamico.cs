@@ -1702,15 +1702,19 @@ public partial class AgroPigDataService
     {
         var data = await GetVentasPageDataAsync(loteFiltro);
         var sb = new StringBuilder();
-        sb.AppendLine("Fecha,Lote,Comprador,Cabezas,Peso Total Kg,Precio Kg USD,Ingreso Bruto USD,Descuentos USD,Ingreso Neto USD,Costo Producido USD,Margen Bruto USD,Observaciones");
+        sb.AppendLine("Fecha,Lote,Modalidad,Chapas/Aretes,Comprador,Cabezas,Peso Total Kg,Precio Pactado,Precio Kg USD,Ingreso Bruto USD,Descuentos USD,Ingreso Neto USD,Costo Producido USD,Margen Bruto USD,Observaciones");
         foreach (var v in data.Liquidaciones)
         {
+            var precioPactado = $"{(v.MonedaOriginal == "NIO" ? "C$" : "$")} {v.PrecioOriginalUnitario.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)} / {v.UnidadPesoVenta}";
             sb.AppendLine(string.Join(",",
                 CsvEscape(v.FechaVenta.ToString("yyyy-MM-dd")),
                 CsvEscape(v.CodigoLote),
+                CsvEscape(v.ModalidadVentaLabel),
+                CsvEscape(v.ChapasVendidas),
                 CsvEscape(v.ClienteComprador),
                 CsvEscape(v.CabezasVendidas),
                 CsvEscape(v.PesoTotalKg.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)),
+                CsvEscape(precioPactado),
                 CsvEscape(v.PrecioKgUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)),
                 CsvEscape(v.MontoBrutoUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)),
                 CsvEscape(v.DescuentosTransporteUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)),
