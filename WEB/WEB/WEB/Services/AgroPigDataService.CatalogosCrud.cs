@@ -1970,7 +1970,8 @@ public partial class AgroPigDataService
                        COALESCE(c.peso_actual_kg, 0), COALESCE(c.etapa_actual, ''),
                        COALESCE(c.linea_genetica, ''), c.jaula_corral_id,
                        c.lote_id, COALESCE(l.codigo_lote, ''),
-                       COALESCE(c.origen_ingreso, 'nacimiento_granja')
+                       COALESCE(c.origen_ingreso, 'nacimiento_granja'),
+                       COALESCE(NULLIF(c.fin_productivo, ''), COALESCE(l.fin_productivo, 'engorde'))
                 FROM cerdos_individuales c
                 LEFT JOIN lotes_produccion l ON l.id = c.lote_id
                 WHERE c.activo = TRUE AND c.jaula_corral_id IS NOT NULL
@@ -1989,6 +1990,7 @@ public partial class AgroPigDataService
                 Guid? loteId = rC.IsDBNull(8) ? null : rC.GetGuid(8);
                 var loteCod = rC.GetString(9);
                 var origen = rC.GetString(10);
+                var finRaw = rC.GetString(11).Trim().ToLowerInvariant();
 
                 if (loteId.HasValue)
                     totalActivosPorLote[loteId.Value] = totalActivosPorLote.GetValueOrDefault(loteId.Value) + 1;
@@ -1998,6 +2000,16 @@ public partial class AgroPigDataService
 
                 var plan = CalcularPlanZootecnico(fechaNac, pesoKg, protocolosDb);
                 var etapaEfectiva = string.IsNullOrWhiteSpace(etapaAct) ? plan.EtapaClasificada : etapaAct;
+                bool esRepro = finRaw == "reproduccion"
+                    || etapaEfectiva.Contains("Reemplazo", StringComparison.OrdinalIgnoreCase)
+                    || etapaEfectiva.Contains("Gestaci", StringComparison.OrdinalIgnoreCase)
+                    || etapaEfectiva.Contains("Maternidad", StringComparison.OrdinalIgnoreCase)
+                    || etapaEfectiva.Contains("Verraco", StringComparison.OrdinalIgnoreCase);
+                string finEfectivo = esRepro ? "reproduccion" : "engorde";
+                int edadMeta = esRepro ? 240 : 154;
+                decimal pesoMeta = esRepro
+                    ? (sexo.Contains("Macho", StringComparison.OrdinalIgnoreCase) ? 145m : 135m)
+                    : 105m;
 
                 jaula.Cerdos.Add(new CerdoEnJaulaStatsItem
                 {
@@ -2011,6 +2023,9 @@ public partial class AgroPigDataService
                     LoteId = loteId,
                     LoteCodigo = loteCod,
                     OrigenIngreso = origen,
+                    FinProductivo = finEfectivo,
+                    EdadMetaDias = edadMeta,
+                    PesoMetaKg = pesoMeta,
                     AlimentoFormula = plan.AlimentoTipo,
                     ConsumoDiarioRecKg = plan.ConsumoDiarioKg,
                     TomasAlDia = plan.TomasAlDia,
@@ -2104,6 +2119,32 @@ public partial class AgroPigDataService
                     .Where(s => !string.IsNullOrWhiteSpace(s))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
+
+                bool todosRepro = j.Cerdos.All(c => c.FinProductivo == "reproduccion");
+                bool todosEngorde = j.Cerdos.All(c => c.FinProductivo == "engorde");
+                j.PropositoGrupo = todosRepro ? "reproduccion" : (todosEngorde ? "engorde" : "mixto");
+                j.PropositoGrupoLabel = j.PropositoGrupo switch
+                {
+                    "reproduccion" => "Reproducción / Cría",
+                    "mixto" => "Mixto (Engorde + Cría)",
+                    _ => "Engorde / Carne"
+                };
+                j.EdadMetaPromedioDias = Math.Max(1, (int)Math.Round(j.Cerdos.Average(c => (double)c.EdadMetaDias)));
+                j.DiasRestantesMetaPromedio = Math.Max(0, (int)Math.Round(j.Cerdos.Average(c => (double)c.DiasRestantesMeta)));
+                j.ProgresoMetaGrupoPct = Math.Clamp((int)Math.Round(j.EdadPromedioDias * 100.0 / j.EdadMetaPromedioDias), 0, 100);
+                j.FechaMetaGrupoEstimada = DateTime.Today.AddDays(j.DiasRestantesMetaPromedio);
+                j.PesoMetaPromedioKg = Math.Round(j.Cerdos.Average(c => c.PesoMetaKg), 1);
+                j.AlimentoRestanteMetaKg = Math.Round(j.Cerdos.Sum(c =>
+                    c.DiasRestantesMeta * Math.Max(c.ConsumoDiarioRecKg, 1.85m)), 1);
+                j.AlimentoInventarioSugerido = j.EdadPromedioDias <= 28
+                    ? "Pre Inicio 1"
+                    : (j.EdadPromedioDias <= 70
+                        ? "Pre Inicio 2"
+                        : (j.EdadPromedioDias <= 98
+                            ? "Inicio Cerdos"
+                            : (j.PropositoGrupo == "reproduccion"
+                                ? (j.EdadPromedioDias <= 240 ? "Reemplazo" : "Gestación")
+                                : (j.EdadPromedioDias <= 126 ? "Superdesarrollo" : "Finalizador"))));
             }
 
             if (loteCabezasPorJaula.TryGetValue(j.Id, out var lotesEnJaula) && lotesEnJaula.Count > 0)
@@ -5631,6 +5672,29 @@ public class JaulaInfraCrudItem
     public Guid? LotePrincipalId { get; set; }
     public List<string> LotesPresentes { get; set; } = new();
     public List<CerdoEnJaulaStatsItem> Cerdos { get; set; } = new();
+
+    public decimal PesoPromedioLb => Math.Round(PesoPromedioKg * 2.20462m, 1);
+    public decimal PesoTotalLb => Math.Round(PesoTotalKg * 2.20462m, 1);
+    public decimal AlimentoDiarioRecLb => Math.Round(AlimentoDiarioRecKg * 2.20462m, 2);
+    public decimal AlimentoSemanalRecLb => Math.Round(AlimentoSemanalRecKg * 2.20462m, 1);
+    public decimal AlimentoMensualRecLb => Math.Round(AlimentoMensualRecKg * 2.20462m, 1);
+    public decimal CantidadPorTomaRecLb => Math.Round(CantidadPorTomaRecKg * 2.20462m, 2);
+    public decimal AlimentoConsumidoHoyLb => Math.Round(AlimentoConsumidoHoyKg * 2.20462m, 2);
+    public decimal AlimentoConsumido7DiasLb => Math.Round(AlimentoConsumido7DiasKg * 2.20462m, 1);
+    public decimal AlimentoPromedioDiarioReal7DiasLb => Math.Round(AlimentoPromedioDiarioReal7DiasKg * 2.20462m, 2);
+
+    public string PropositoGrupo { get; set; } = "engorde";
+    public string PropositoGrupoLabel { get; set; } = "Engorde / Carne";
+    public int EdadMetaPromedioDias { get; set; } = 154;
+    public int DiasRestantesMetaPromedio { get; set; }
+    public int ProgresoMetaGrupoPct { get; set; }
+    public DateTime? FechaMetaGrupoEstimada { get; set; }
+    public decimal PesoMetaPromedioKg { get; set; } = 105m;
+    public decimal PesoMetaPromedioLb => Math.Round(PesoMetaPromedioKg * 2.20462m, 1);
+    public decimal AlimentoRestanteMetaKg { get; set; }
+    public decimal AlimentoRestanteMetaLb => Math.Round(AlimentoRestanteMetaKg * 2.20462m, 1);
+    public decimal AlimentoRestanteMetaQq => Math.Round(AlimentoRestanteMetaKg / 45.3592m, 1);
+    public string AlimentoInventarioSugerido { get; set; } = "";
 }
 
 public class CerdoEnJaulaStatsItem
@@ -5645,8 +5709,17 @@ public class CerdoEnJaulaStatsItem
     public Guid? LoteId { get; set; }
     public string LoteCodigo { get; set; } = "";
     public string OrigenIngreso { get; set; } = "nacimiento_granja";
+    public string FinProductivo { get; set; } = "engorde";
+    public string FinProductivoLabel => FinProductivo == "reproduccion" ? "Reproducción / Cría" : "Engorde / Carne";
+    public int EdadMetaDias { get; set; } = 154;
+    public int DiasRestantesMeta => Math.Max(0, EdadMetaDias - EdadDias);
+    public int ProgresoMetaPct => EdadMetaDias > 0 ? Math.Clamp((int)Math.Round(EdadDias * 100.0 / EdadMetaDias), 0, 100) : 100;
+    public decimal PesoMetaKg { get; set; } = 105m;
+    public decimal PesoMetaLb => Math.Round(PesoMetaKg * 2.20462m, 1);
+    public decimal PesoActualLb => Math.Round(PesoActualKg * 2.20462m, 1);
     public string AlimentoFormula { get; set; } = "";
     public decimal ConsumoDiarioRecKg { get; set; }
+    public decimal ConsumoDiarioRecLb => Math.Round(ConsumoDiarioRecKg * 2.20462m, 2);
     public int TomasAlDia { get; set; }
     public decimal CantidadPorTomaKg { get; set; }
     public string HorariosSugeridos { get; set; } = "";

@@ -42,6 +42,15 @@ public partial class AgroPigDataService
         new("Finalizador (Engorde a mercado)", 127, 154, 2.85m, "finalizador|engorde", 35.08m, "CAPASA Finalizador")
     };
 
+    private static readonly EtapaNutricionalDefinicion[] EtapasReproduccionEstandar =
+    {
+        new("Pre-Inicio 1 (Lactancia / Destete temprano)", 5, 28, 0.16m, "pre inicio 1|pre-inicio 1|preiniciador 1", 50.15m, "CAPASA Pre Inicio 1"),
+        new("Pre-Inicio 2 (Precebo)", 29, 70, 0.68m, "pre inicio 2|pre-inicio 2|precebo", 41.75m, "CAPASA Pre Inicio 2"),
+        new("Inicio Cerdos (Desarrollo temprano)", 71, 98, 1.45m, "inicio cerdos|inicio", 37.95m, "CAPASA Inicio Cerdos"),
+        new("Reemplazo / Primerizas (Semana 15 a Monta)", 99, 240, 2.40m, "reemplazo|genexus|primeriza", 34.23m, "CAPASA Reemplazo Genexus"),
+        new("Gestación / Reproducción Activa (Adulto)", 241, 300, 2.60m, "gestaci|verralacsa|lactogenesus", 31.99m, "CAPASA Gestación Genesus")
+    };
+
     private static decimal ConvertirPrecioUnidadAKg(decimal costoUnitarioUsd, string? unidad)
     {
         if (costoUnitarioUsd <= 0m) return 0m;
@@ -353,7 +362,9 @@ public partial class AgroPigDataService
         decimal costoCompraUsd,
         string origenIngreso,
         List<VacunaHistorialAplicadaDto> historialVacunas,
-        bool incluirCostos)
+        bool incluirCostos,
+        string finProductivo = "engorde",
+        string sexo = "")
     {
         var (totalActivos, moMesUsd, otrosMesUsd, fuenteGastos) = await ObtenerContextoHatoYGastosFijosAsync(conn);
         var (alimentos, farmacia) = await ObtenerInsumosProyeccionAsync(conn);
@@ -362,12 +373,25 @@ public partial class AgroPigDataService
         decimal moDiaria = Math.Round(moMesUsd / totalActivos / 30m, 4);
         decimal otrosDiaria = Math.Round(otrosMesUsd / totalActivos / 30m, 4);
 
-        int diasCicloTotal = Math.Max(154, diasVida);
-        int diasRestantes = Math.Max(0, 154 - diasVida);
+        bool esRepro = string.Equals(finProductivo?.Trim(), "reproduccion", StringComparison.OrdinalIgnoreCase);
+        bool esMacho = !string.IsNullOrWhiteSpace(sexo) && sexo.Contains("Macho", StringComparison.OrdinalIgnoreCase);
+        string propositoLabel = esRepro ? (esMacho ? "Reproducción / Verraco" : "Reproducción / Cerda") : "Engorde / Carne";
+        int diasMetaObjetivo = esRepro ? 240 : 154;
+        int diasCicloTotal = Math.Max(diasMetaObjetivo, diasVida);
+        int diasRestantes = Math.Max(0, diasMetaObjetivo - diasVida);
+        int progresoCicloPct = diasMetaObjetivo > 0 ? Math.Clamp((int)Math.Round(diasVida * 100.0 / diasMetaObjetivo), 0, 100) : 100;
+
+        decimal pesoObjetivoBaseKg = esRepro ? (esMacho ? 145m : 135m) : 105m;
+        decimal pesoTechoKg = esRepro ? (esMacho ? 175m : 160m) : 125m;
         decimal pesoMetaKg = diasRestantes > 0
-            ? Math.Clamp(Math.Round(pesoActualKg + (diasRestantes * 0.72m), 1), Math.Max(105m, pesoActualKg), 125m)
-            : Math.Max(pesoActualKg, 105m);
+            ? Math.Clamp(Math.Round(pesoActualKg + (diasRestantes * 0.72m), 1), Math.Max(pesoObjetivoBaseKg, pesoActualKg), pesoTechoKg)
+            : Math.Max(pesoActualKg, pesoObjetivoBaseKg);
         decimal pesoMetaLb = Math.Round(pesoMetaKg * LbsPorKg, 1);
+        string metaDesc = esRepro
+            ? (esMacho
+                ? $"Madurez Reproductiva / Servicio (Día {diasMetaObjetivo} · {pesoMetaKg:0} kg / {pesoMetaLb:0} lb)"
+                : $"1ra Monta / Madurez Reproductiva (Día {diasMetaObjetivo} · {pesoMetaKg:0} kg / {pesoMetaLb:0} lb)")
+            : $"Salida a Mercado / Carne (Día {diasMetaObjetivo} · {pesoMetaKg:0} kg / {pesoMetaLb:0} lb)";
 
         var etapasDto = new List<EtapaAlimentoProyeccionDto>();
         decimal totalKgCiclo = 0m;
@@ -382,7 +406,8 @@ public partial class AgroPigDataService
         string recHoyUnidad = "Sacos";
         decimal recHoyCostoKg = 0m;
 
-        foreach (var def in EtapasEngordeEstandar)
+        var plantillaEtapas = esRepro ? EtapasReproduccionEstandar : EtapasEngordeEstandar;
+        foreach (var def in plantillaEtapas)
         {
             var match = SeleccionarAlimentoPorEtapa(alimentos, def);
             string prodNom = match?.Nombre ?? def.AlimentoFallbackNombre;
@@ -494,6 +519,10 @@ public partial class AgroPigDataService
             return new ProyeccionEconomicaCerdoDto
             {
                 IncluyeCostos = false,
+                FinProductivo = esRepro ? "reproduccion" : "engorde",
+                PropositoLabel = propositoLabel,
+                MetaDescripcion = metaDesc,
+                ProgresoCicloPct = progresoCicloPct,
                 TotalCerdosActivosFinca = totalActivos,
                 AlimentoRecomendadoHoyNombre = recHoyNom,
                 AlimentoRecomendadoHoyCalidad = recHoyCal,
@@ -518,6 +547,10 @@ public partial class AgroPigDataService
         return new ProyeccionEconomicaCerdoDto
         {
             IncluyeCostos = true,
+            FinProductivo = esRepro ? "reproduccion" : "engorde",
+            PropositoLabel = propositoLabel,
+            MetaDescripcion = metaDesc,
+            ProgresoCicloPct = progresoCicloPct,
             TotalCerdosActivosFinca = totalActivos,
             ManoObraMensualFincaUsd = moMesUsd,
             OtrosGastosFijosMensualFincaUsd = otrosMesUsd,
@@ -610,9 +643,12 @@ public class EtapaAlimentoProyeccionDto
     public string MarcaProveedor { get; set; } = "";
     public string EstadoEtapa { get; set; } = "";
     public decimal ConsumoDiarioKg { get; set; }
+    public decimal ConsumoDiarioLb => Math.Round(ConsumoDiarioKg * 2.20462m, 2);
     public decimal KgTotalesEtapa { get; set; }
+    public decimal KgTotalesLb => Math.Round(KgTotalesEtapa * 2.20462m, 1);
     public decimal KgConsumidosEtapa { get; set; }
     public decimal KgRestantesEtapa { get; set; }
+    public decimal KgRestantesLb => Math.Round(KgRestantesEtapa * 2.20462m, 1);
     public decimal SacosRestantes { get; set; }
     public decimal PrecioSacoUsd { get; set; }
     public decimal CostoKgUsd { get; set; }
@@ -635,6 +671,10 @@ public class VacunaCostoProyeccionDto
 public class ProyeccionEconomicaCerdoDto
 {
     public bool IncluyeCostos { get; set; }
+    public string FinProductivo { get; set; } = "engorde";
+    public string PropositoLabel { get; set; } = "Engorde / Carne";
+    public string MetaDescripcion { get; set; } = "";
+    public int ProgresoCicloPct { get; set; }
     public int TotalCerdosActivosFinca { get; set; }
     public decimal ManoObraMensualFincaUsd { get; set; }
     public decimal OtrosGastosFijosMensualFincaUsd { get; set; }
@@ -657,7 +697,9 @@ public class ProyeccionEconomicaCerdoDto
     public decimal PesoMetaMercadoKg { get; set; }
     public decimal PesoMetaMercadoLb { get; set; }
     public decimal TotalKgAlimentoCiclo { get; set; }
+    public decimal TotalLbAlimentoCiclo => Math.Round(TotalKgAlimentoCiclo * 2.20462m, 1);
     public decimal TotalKgAlimentoRestante { get; set; }
+    public decimal TotalLbAlimentoRestante => Math.Round(TotalKgAlimentoRestante * 2.20462m, 1);
     public decimal IcaProyectado { get; set; }
 
     public decimal CostoOrigenCerdoUsd { get; set; }

@@ -365,7 +365,7 @@
 
                             <!-- Peso & Etapa Clasificada -->
                             <td class="p-3">
-                                <div class="font-bold text-on-surface tabular-nums">@cerdo.PesoActualKg.ToString("N2") kg</div>
+                                <div class="font-bold text-on-surface tabular-nums">@cerdo.PesoActualKg.ToString("N2") kg <span class="text-[11px] font-semibold text-outline">(@((cerdo.PesoActualKg * 2.20462m).ToString("N1")) lb)</span></div>
                                 <span class="inline-flex items-center gap-1 text-10px font-bold px-2 py-0.5 rounded-full mt-0.5 
                                     @(cerdo.EtapaActual.Contains("Lactancia") ? "bg-pink-100 text-pink-800 border border-pink-200" :
                                       cerdo.EtapaActual.Contains("Precebo") ? "bg-amber-100 text-amber-900 border border-amber-300" :
@@ -388,8 +388,8 @@
                             <!-- Plan de Alimentación Dividido por Tomas -->
                             <td class="p-3">
                                 <div class="font-bold text-on-surface tabular-nums">
-                                    @cerdo.ConsumoDiarioKg.ToString("N2") kg/día 
-                                    <span class="text-primary font-bold">(@cerdo.TomasAlDia tomas de @cerdo.CantidadPorTomaGramos g)</span>
+                                    @cerdo.ConsumoDiarioKg.ToString("N2") kg/d · @((cerdo.ConsumoDiarioKg * 2.20462m).ToString("N2")) lb/d
+                                    <span class="text-primary font-bold">(@cerdo.TomasAlDia t de @cerdo.CantidadPorTomaGramos g)</span>
                                 </div>
                                 <div class="text-10px text-on-surface-variant truncate max-w-xs" title="@cerdo.AlimentoTipo - Horarios: @cerdo.HorariosSugeridos">
                                     @cerdo.AlimentoTipo | <span class="font-semibold text-outline">@cerdo.HorariosSugeridos</span>
@@ -2065,6 +2065,14 @@
             const pesoMetaKg = Number(pGet("PesoMetaMercadoKg", "pesoMetaMercadoKg", 105));
             const pesoMetaLb = Number(pGet("PesoMetaMercadoLb", "pesoMetaMercadoLb", 231));
             const kgRestCiclo = Number(pGet("TotalKgAlimentoRestante", "totalKgAlimentoRestante", 0));
+            const lbRestCiclo = Number(pGet("TotalLbAlimentoRestante", "totalLbAlimentoRestante", kgRestCiclo * 2.20462));
+            const kgTotCiclo = Number(pGet("TotalKgAlimentoCiclo", "totalKgAlimentoCiclo", 0));
+            const lbTotCiclo = Number(pGet("TotalLbAlimentoCiclo", "totalLbAlimentoCiclo", kgTotCiclo * 2.20462));
+            const diasMetaTot = Number(pGet("DiasCicloTotal", "diasCicloTotal", 154));
+            const progCicloPct = Number(pGet("ProgresoCicloPct", "progresoCicloPct", 0));
+            const finProd = pGet("FinProductivo", "finProductivo", "engorde");
+            const propLbl = pGet("PropositoLabel", "propositoLabel", "Engorde / Carne");
+            const metaDesc = pGet("MetaDescripcion", "metaDescripcion", `Salida a Mercado (Día ${diasMetaTot})`);
             const icaProy = Number(pGet("IcaProyectado", "icaProyectado", 2.15));
             const etapasProy = pGet("PlanAlimentacionEtapas", "planAlimentacionEtapas", []);
             const sanidadProy = pGet("PlanSanitarioCostos", "planSanitarioCostos", []);
@@ -2078,6 +2086,12 @@
                         : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold text-[10px]">Pendiente</span>');
                 const invTotUsd = Number(ep.inversionTotalEtapaUsd ?? ep.InversionTotalEtapaUsd ?? 0);
                 const invRestUsd = Number(ep.inversionRestanteEtapaUsd ?? ep.InversionRestanteEtapaUsd ?? 0);
+                const cDiarioKg = Number(ep.consumoDiarioKg ?? ep.ConsumoDiarioKg ?? 0);
+                const cDiarioLb = Number(ep.consumoDiarioLb ?? ep.ConsumoDiarioLb ?? cDiarioKg * 2.20462);
+                const kRestEt = Number(ep.kgRestantesEtapa ?? ep.KgRestantesEtapa ?? 0);
+                const lRestEt = Number(ep.kgRestantesLb ?? ep.KgRestantesLb ?? kRestEt * 2.20462);
+                const kTotEt = Number(ep.kgTotalesEtapa ?? ep.KgTotalesEtapa ?? 0);
+                const lTotEt = Number(ep.kgTotalesLb ?? ep.KgTotalesLb ?? kTotEt * 2.20462);
                 return `
                     <tr class="${est === 'ACTUAL' ? 'bg-emerald-50/70' : 'hover:bg-surface-container-low/40'}">
                         <td class="p-2">${pill}</td>
@@ -2089,10 +2103,13 @@
                             <div class="font-bold text-primary">${escHtmlRaza(ep.productoInventario ?? ep.ProductoInventario ?? "")}</div>
                             <div class="text-[10px] text-outline">${escHtmlRaza(ep.marcaProveedor ?? ep.MarcaProveedor ?? "")}</div>
                         </td>
-                        <td class="p-2 text-right font-mono">${Number(ep.consumoDiarioKg ?? ep.ConsumoDiarioKg ?? 0).toFixed(2)} kg/d</td>
                         <td class="p-2 text-right font-mono">
-                            <div><strong>${Number(ep.kgRestantesEtapa ?? ep.KgRestantesEtapa ?? 0).toFixed(1)} kg</strong> (${Number(ep.sacosRestantes ?? ep.SacosRestantes ?? 0).toFixed(2)} sac.)</div>
-                            <div class="text-[10px] text-outline">Total etapa: ${Number(ep.kgTotalesEtapa ?? ep.KgTotalesEtapa ?? 0).toFixed(1)} kg</div>
+                            <div class="font-bold">${cDiarioKg.toFixed(2)} kg/d</div>
+                            <div class="text-[10px] text-emerald-800 font-semibold">${cDiarioLb.toFixed(2)} lb/d</div>
+                        </td>
+                        <td class="p-2 text-right font-mono">
+                            <div><strong>${kRestEt.toFixed(1)} kg · ${lRestEt.toFixed(0)} lb</strong> (${Number(ep.sacosRestantes ?? ep.SacosRestantes ?? 0).toFixed(2)} sac.)</div>
+                            <div class="text-[10px] text-outline">Total etapa: ${kTotEt.toFixed(1)} kg (${lTotEt.toFixed(0)} lb)</div>
                         </td>
                         ${verCostosPe ? `
                             <td class="p-2 text-right font-mono font-bold text-on-surface">
@@ -2120,25 +2137,37 @@
             }).join("");
 
             proyAlimHtml = `
-                <!-- Banner Alimento Recomendado del Inventario HOY -->
-                <div class="p-4 rounded-xl border-2 border-emerald-500/40 bg-emerald-50/70 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                    <div class="space-y-1">
-                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
-                            <span class="material-symbols-outlined text-[15px]">recommend</span>
-                            <span>Alimento Recomendado del Inventario HOY (Edad ${diasVida} días)</span>
+                <!-- Banner Alimento Recomendado del Inventario HOY + Meta según Propósito -->
+                <div class="p-4 rounded-xl border-2 border-emerald-500/40 bg-emerald-50/70 space-y-3">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div class="space-y-1">
+                            <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 flex flex-wrap items-center gap-1.5">
+                                <span class="material-symbols-outlined text-[15px]">recommend</span>
+                                <span>Alimento Recomendado del Inventario HOY (Edad ${diasVida} días)</span>
+                                <span class="px-2 py-0.5 rounded-full ${finProd === 'reproduccion' ? 'bg-pink-100 text-pink-900 border border-pink-300' : 'bg-emerald-100 text-emerald-900 border border-emerald-300'} font-bold">${escHtmlRaza(propLbl)}</span>
+                            </div>
+                            <div class="text-base font-extrabold text-on-surface flex flex-wrap items-center gap-2">
+                                <span>${escHtmlRaza(recNom)}</span>
+                                ${recCal ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">${escHtmlRaza(recCal)}</span>` : ""}
+                            </div>
+                            <div class="text-[11px] text-on-surface-variant">
+                                ${escHtmlRaza(recMarcaProv)} · Stock actual en bodega: <strong class="${recStock <= 0 ? 'text-error' : 'text-emerald-800'}">${recStock.toFixed(1)} ${escHtmlRaza(recUni)}</strong>
+                            </div>
                         </div>
-                        <div class="text-base font-extrabold text-on-surface flex flex-wrap items-center gap-2">
-                            <span>${escHtmlRaza(recNom)}</span>
-                            ${recCal ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">${escHtmlRaza(recCal)}</span>` : ""}
-                        </div>
-                        <div class="text-[11px] text-on-surface-variant">
-                            ${escHtmlRaza(recMarcaProv)} · Stock actual en bodega: <strong class="${recStock <= 0 ? 'text-error' : 'text-emerald-800'}">${recStock.toFixed(1)} ${escHtmlRaza(recUni)}</strong>
+                        <div class="p-2.5 rounded-xl bg-white border border-emerald-200 text-right shrink-0">
+                            <div class="text-[10px] font-bold uppercase text-outline">Meta (${escHtmlRaza(propLbl)})</div>
+                            <div class="text-sm font-extrabold text-primary">${pesoMetaLb.toFixed(0)} lb (${pesoMetaKg.toFixed(1)} kg)</div>
+                            <div class="text-[10px] text-outline">${diasRestMerc > 0 ? `Faltan ${diasRestMerc}d (${(diasRestMerc / 7).toFixed(1)} sem) · Salida: ${fechaSalida}` : "¡Meta de edad cumplida!"} · Faltan ${kgRestCiclo.toFixed(0)} kg (${lbRestCiclo.toFixed(0)} lb) · ICA ${icaProy.toFixed(2)}</div>
                         </div>
                     </div>
-                    <div class="p-2.5 rounded-xl bg-white border border-emerald-200 text-right shrink-0">
-                        <div class="text-[10px] font-bold uppercase text-outline">Meta a Mercado (Día 154)</div>
-                        <div class="text-sm font-extrabold text-primary">${pesoMetaLb.toFixed(0)} lb (${pesoMetaKg.toFixed(1)} kg)</div>
-                        <div class="text-[10px] text-outline">${diasRestMerc > 0 ? `Faltan ${diasRestMerc}d · Salida: ${fechaSalida}` : "¡Listo para venta!"} · Faltan ${kgRestCiclo.toFixed(0)} kg · ICA ${icaProy.toFixed(2)}</div>
+                    <div class="space-y-1">
+                        <div class="flex items-center justify-between text-[11px] font-bold text-on-surface">
+                            <span>Progreso hacia la meta: ${escHtmlRaza(metaDesc)}</span>
+                            <span class="font-mono text-primary">${diasVida} / ${diasMetaTot} días (${progCicloPct}%) · Ciclo total: ${kgTotCiclo.toFixed(0)} kg (${lbTotCiclo.toFixed(0)} lb)</span>
+                        </div>
+                        <div class="w-full h-2 rounded-full bg-white border border-outline-variant/60 overflow-hidden">
+                            <div class="h-full ${finProd === 'reproduccion' ? 'bg-pink-600' : 'bg-emerald-600'}" style="width: ${Math.min(100, Math.max(0, progCicloPct))}%"></div>
+                        </div>
                     </div>
                 </div>
 
@@ -2147,9 +2176,9 @@
                     <div class="p-3.5 bg-surface-container-low/60 border-b border-outline-variant flex items-center justify-between">
                         <div class="flex items-center gap-2">
                             <span class="material-symbols-outlined text-emerald-700 text-18px">route</span>
-                            <h4 class="font-bold text-xs uppercase tracking-wider text-on-surface">Ruta Completa de Alimentación (Día 5 → Día 154)</h4>
+                            <h4 class="font-bold text-xs uppercase tracking-wider text-on-surface">Ruta Completa de Alimentación (Día 5 → Día ${diasMetaTot} · kg y lb)</h4>
                         </div>
-                        <span class="text-[11px] text-outline">Según etapas nutricionales &amp; inventario de granja</span>
+                        <span class="text-[11px] text-outline">Según etapas nutricionales &amp; propósito (${escHtmlRaza(propLbl)})</span>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left border-collapse text-xs">
@@ -2158,8 +2187,8 @@
                                     <th class="p-2">Estado</th>
                                     <th class="p-2">Etapa / Edad</th>
                                     <th class="p-2">Fórmula Inventario</th>
-                                    <th class="p-2 text-right">Ración</th>
-                                    <th class="p-2 text-right">Por Consumir (Resta)</th>
+                                    <th class="p-2 text-right">Ración (kg / lb)</th>
+                                    <th class="p-2 text-right">Por Consumir (kg / lb / sacos)</th>
                                     ${verCostosPe ? '<th class="p-2 text-right">Inversión Etapa</th>' : ""}
                                 </tr>
                             </thead>
@@ -2454,7 +2483,7 @@
                 </div>
                 <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-lowest">
                     <span class="text-outline text-10px font-bold uppercase">Peso Actual</span>
-                    <div class="text-lg font-bold text-on-surface tabular-nums mt-0.5">${pesoKg.toFixed(2)} kg</div>
+                    <div class="text-lg font-bold text-on-surface tabular-nums mt-0.5">${pesoKg.toFixed(2)} kg · ${(pesoKg * 2.20462).toFixed(1)} lb</div>
                     <div class="text-10px text-primary font-semibold">${escHtmlRaza(subEtapa)}</div>
                 </div>
                 <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-lowest">
@@ -2464,7 +2493,7 @@
                 </div>
                 <div class="p-3 rounded-xl border border-outline-variant bg-surface-container-lowest">
                     <span class="text-outline text-10px font-bold uppercase">Ración Diaria Total</span>
-                    <div class="text-lg font-bold text-emerald-800 tabular-nums mt-0.5">${consumoDiarioKg.toFixed(2)} kg/día</div>
+                    <div class="text-lg font-bold text-emerald-800 tabular-nums mt-0.5">${consumoDiarioKg.toFixed(2)} kg/d · ${(consumoDiarioKg * 2.20462).toFixed(2)} lb/d</div>
                     <div class="text-10px text-outline">${consumoDiarioG} gramos al día</div>
                 </div>
             </div>
@@ -2489,7 +2518,7 @@
                         <div class="text-outline text-11px font-bold">Fórmula / Tipo de Alimento:</div>
                         <div class="font-bold text-on-surface mt-0.5">${escHtmlRaza(alimentoTipo)}</div>
                         <div class="text-outline text-11px font-bold mt-2">Dosis por Toma:</div>
-                        <div class="text-sm font-bold text-primary mt-0.5">${cantTomaG} gramos por servicio (${cantTomaKg.toFixed(3)} kg)</div>
+                        <div class="text-sm font-bold text-primary mt-0.5">${cantTomaG} g / toma (${cantTomaKg.toFixed(3)} kg · ${(cantTomaKg * 2.20462).toFixed(2)} lb)</div>
                     </div>
                     <div>
                         <div class="text-outline text-11px font-bold">Horarios de Alimentación Recomendados:</div>

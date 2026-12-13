@@ -180,13 +180,16 @@ public class InstalacionesModel : PageModel
 
         try
         {
+            bool esLibra = string.Equals(unidadMedida, "lb", StringComparison.OrdinalIgnoreCase);
+            decimal cantidadKg = esLibra ? Math.Round(cantidad / 2.20462m, 2) : cantidad;
+            var notaLb = esLibra ? $" ({cantidad:0.##} lb ≈ {cantidadKg:0.##} kg)" : "";
             var obsFinal = string.IsNullOrWhiteSpace(jaulaCodigo)
-                ? (observaciones ?? "Consumo registrado desde Jaula")
-                : $"[Jaula {jaulaCodigo}] {(string.IsNullOrWhiteSpace(observaciones) ? "Consumo diario" : observaciones)}";
+                ? $"{(observaciones ?? "Consumo registrado desde Jaula")}{notaLb}"
+                : $"[Jaula {jaulaCodigo}] {(string.IsNullOrWhiteSpace(observaciones) ? "Consumo diario" : observaciones)}{notaLb}";
             var ok = await _dataService.RegistrarConsumoAlimentoGastoAsync(
-                loteId, insumoId, cantidad, unidadMedida ?? "kg", fecha ?? DateTime.Today, obsFinal);
+                loteId, insumoId, cantidadKg, "kg", fecha ?? DateTime.Today, obsFinal);
             return Redirigir((ok, ok
-                ? $"Consumo de {cantidad:0.##} {unidadMedida ?? "kg"} registrado en Kardex y atribuido al lote."
+                ? $"Consumo de {cantidad:0.##} {(esLibra ? "lb" : "kg")} ({cantidadKg:0.##} kg) registrado en Kardex y atribuido al lote."
                 : "No se pudo registrar el consumo de alimento."), returnTab, "mapa");
         }
         catch (InvalidOperationException ex)

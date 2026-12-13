@@ -1808,6 +1808,7 @@ public partial class AgroPigDataService
         decimal? pesoNac = null;
         DateTime fechaNac = DateTime.Today;
         DateTime? fechaDest = null;
+        string finProductivo = "engorde";
 
         await using (var cmdC = new NpgsqlCommand(@"
             SELECT c.id, c.crotal, COALESCE(c.rfid, ''), c.sexo, c.fecha_nacimiento, c.peso_actual_kg,
@@ -1816,7 +1817,8 @@ public partial class AgroPigDataService
                    COALESCE(c.origen_ingreso, 'nacimiento_granja'), COALESCE(c.proveedor_compra, ''),
                    COALESCE(c.costo_compra_usd, 0), COALESCE(c.numero_factura_compra, ''),
                    COALESCE(c.madre_crotal, ''), COALESCE(c.padre_codigo, ''), COALESCE(c.madre_raza, ''),
-                   COALESCE(c.padre_raza, ''), COALESCE(c.numero_camada, ''), c.peso_nacimiento_kg, c.fecha_destete
+                   COALESCE(c.padre_raza, ''), COALESCE(c.numero_camada, ''), c.peso_nacimiento_kg, c.fecha_destete,
+                   COALESCE(NULLIF(c.fin_productivo, ''), COALESCE(l.fin_productivo, 'engorde'))
             FROM cerdos_individuales c
             LEFT JOIN jaulas_corrales j ON c.jaula_corral_id = j.id
             LEFT JOIN galpones_naves g ON COALESCE(c.galpon_id, j.galpon_id) = g.id
@@ -1851,6 +1853,7 @@ public partial class AgroPigDataService
             numCamada = r.GetString(22);
             pesoNac = r.IsDBNull(23) ? null : r.GetDecimal(23);
             fechaDest = r.IsDBNull(24) ? null : r.GetDateTime(24);
+            finProductivo = r.GetString(25);
         }
 
         int? madreParidad = null;
@@ -1977,7 +1980,7 @@ public partial class AgroPigDataService
         var protocolosDb = await GetProtocolosSanitariosCacheadosAsync();
         var calc = CalcularPlanZootecnico(fechaNac, pesoKg, protocolosDb);
         var proyeccion = await CalcularProyeccionEconomicaCerdoAsync(
-            conn, calc.DiasVida, pesoKg, costoCompraUsd, origenIng, historialVacunas, incluirCostos);
+            conn, calc.DiasVida, pesoKg, costoCompraUsd, origenIng, historialVacunas, incluirCostos, finProductivo, sexo);
 
         return new FichaTecnicaCerdoDto
         {

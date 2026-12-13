@@ -311,13 +311,14 @@
                                     <div class="h-full bg-secondary rounded-full" style="width: @pctJ%"></div>
                                 </div>
 
-                                <!-- Mini-panel estadístico de jaula: Peso, Densidad y Alimento Rec vs Real -->
+                                <!-- Mini-panel estadístico de jaula: Peso, Densidad, Alimento Rec vs Real en kg/lb y Meta -->
                                 @if (j.OcupacionReal > 0)
                                 {
                                     <div class="grid grid-cols-2 gap-1.5 px-2.5 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant/60 text-[10px]">
                                         <div>
                                             <span class="text-outline block">Peso Prom · Biomasa</span>
-                                            <strong class="font-mono text-on-surface">@j.PesoPromedioKg.ToString("0.0") kg · @j.PesoTotalKg.ToString("0.#") kg</strong>
+                                            <strong class="font-mono text-on-surface">@j.PesoPromedioKg.ToString("0.0") kg · @j.PesoPromedioLb.ToString("0") lb</strong>
+                                            <span class="block text-outline font-mono">Tot: @j.PesoTotalKg.ToString("0.#") kg (@j.PesoTotalLb.ToString("0") lb)</span>
                                         </div>
                                         <div>
                                             <span class="text-outline block">Densidad · Edad</span>
@@ -325,12 +326,26 @@
                                         </div>
                                         <div>
                                             <span class="text-outline block">Alim. Recomendado</span>
-                                            <strong class="font-mono text-emerald-800">@j.AlimentoDiarioRecKg.ToString("0.##") kg/día</strong>
-                                            <span class="text-outline">(@(j.TomasAlDiaRec)t × @j.CantidadPorTomaRecKg.ToString("0.##")kg)</span>
+                                            <strong class="font-mono text-emerald-800">@j.AlimentoDiarioRecKg.ToString("0.##") kg · @j.AlimentoDiarioRecLb.ToString("0.#") lb/d</strong>
+                                            <span class="text-outline">(@(j.TomasAlDiaRec)t × @j.CantidadPorTomaRecKg.ToString("0.##")kg / @j.CantidadPorTomaRecLb.ToString("0.#")lb)</span>
                                         </div>
                                         <div>
                                             <span class="text-outline block">Real (Hoy / 7 días)</span>
                                             <strong class="font-mono @(j.AlimentoConsumido7DiasKg > 0 ? "text-primary" : "text-outline")">@j.AlimentoConsumidoHoyKg.ToString("0.##") / @j.AlimentoConsumido7DiasKg.ToString("0.#") kg</strong>
+                                            <span class="block text-outline font-mono">(@j.AlimentoConsumidoHoyLb.ToString("0.#") / @j.AlimentoConsumido7DiasLb.ToString("0") lb)</span>
+                                        </div>
+                                    </div>
+                                    <div class="px-2.5 py-1.5 rounded-lg border @(j.PropositoGrupo == "reproduccion" ? "bg-pink-50/70 border-pink-200" : "bg-emerald-50/60 border-emerald-200") text-[10px] space-y-1">
+                                        <div class="flex items-center justify-between gap-1 font-bold">
+                                            <span class="@(j.PropositoGrupo == "reproduccion" ? "text-pink-900" : "text-emerald-900")">@j.PropositoGrupoLabel</span>
+                                            <span class="font-mono">@j.EdadPromedioDias / @(j.EdadMetaPromedioDias)d (@(j.ProgresoMetaGrupoPct)%)</span>
+                                        </div>
+                                        <div class="w-full h-1.5 rounded-full bg-white overflow-hidden border border-outline-variant/40">
+                                            <div class="h-full @(j.PropositoGrupo == "reproduccion" ? "bg-pink-600" : "bg-emerald-600")" style="width: @j.ProgresoMetaGrupoPct%"></div>
+                                        </div>
+                                        <div class="text-outline flex items-center justify-between gap-1">
+                                            <span>@(j.DiasRestantesMetaPromedio > 0 ? $"Faltan {j.DiasRestantesMetaPromedio}d" : "¡En meta!")</span>
+                                            <span>Meta: @j.PesoMetaPromedioKg.ToString("0") kg (@j.PesoMetaPromedioLb.ToString("0") lb)</span>
                                         </div>
                                     </div>
                                     @if (j.LotesPresentes.Count > 0)
@@ -1295,7 +1310,7 @@
             <div class="space-y-0.5">
                 <div><span class="font-bold text-on-surface">Fórmula sugerida:</span> <span id="st-formula" class="font-semibold text-primary">—</span></div>
                 <div class="text-[11px] text-on-surface-variant">
-                    <strong>Proyección:</strong> <span id="st-proy">—</span> ·
+                    <strong>Proyección (kg / lb):</strong> <span id="st-proy">—</span> ·
                     <strong>Horarios:</strong> <span id="st-horarios">—</span>
                 </div>
             </div>
@@ -1316,6 +1331,35 @@
             </div>
         </div>
 
+        <!-- Tiempo, Progreso y Meta según Propósito de los Cerdos -->
+        <div id="st-meta-box" class="hidden p-3.5 rounded-xl border border-teal-200 bg-teal-50/40 space-y-2.5 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 font-bold text-on-surface">
+                    <span class="material-symbols-outlined text-[17px] text-primary">flag</span>
+                    <span>Tiempo y Meta según Propósito:</span>
+                    <span id="st-meta-proposito" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">—</span>
+                </div>
+                <span id="st-meta-progreso-lbl" class="font-mono font-bold text-primary text-[11px]">0%</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-white border border-outline-variant/60 overflow-hidden">
+                <div id="st-meta-bar" class="h-full bg-primary transition-all" style="width: 0%"></div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+                <div class="p-2 rounded-lg bg-white border border-outline-variant/70">
+                    <div class="text-[10px] font-bold uppercase text-outline">Tiempo Restante &amp; Fecha Meta</div>
+                    <div id="st-meta-tiempo" class="font-bold text-on-surface mt-0.5">—</div>
+                </div>
+                <div class="p-2 rounded-lg bg-white border border-outline-variant/70">
+                    <div class="text-[10px] font-bold uppercase text-outline">Peso Promedio Actual vs Meta</div>
+                    <div id="st-meta-peso" class="font-bold text-on-surface mt-0.5">—</div>
+                </div>
+                <div class="p-2 rounded-lg bg-white border border-outline-variant/70">
+                    <div class="text-[10px] font-bold uppercase text-outline">Alimento Proyectado hasta la Meta</div>
+                    <div id="st-meta-alim" class="font-bold text-emerald-800 mt-0.5">—</div>
+                </div>
+            </div>
+        </div>
+
         @if (puedeAlimentar && Model.Data.AlimentosDisponibles.Count > 0)
         {
             <!-- Registro rápido de alimento desde la jaula -->
@@ -1327,9 +1371,9 @@
                         <span class="material-symbols-outlined text-[16px]">restaurant</span>
                         <span>Registrar Suministro de Alimento a esta Jaula (Descuenta Kardex y Silo)</span>
                     </span>
-                    <span class="text-[10px] text-emerald-800">Prellenado con la ración diaria recomendada</span>
+                    <span class="text-[10px] text-emerald-800">Prellenado en kg y libras con la ración diaria recomendada</span>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
+                <div class="grid grid-cols-1 sm:grid-cols-6 gap-2 items-end">
                     <div>
                         <label class="block font-bold mb-1">Lote *</label>
                         <select name="loteId" id="st-alim-lote" required class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white font-semibold">
@@ -1349,9 +1393,16 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block font-bold mb-1">Cantidad (kg) *</label>
-                        <input type="number" step="0.01" min="0.01" name="cantidad" id="st-alim-cant" required class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white font-mono font-bold" />
-                        <input type="hidden" name="unidadMedida" value="kg" />
+                        <label class="block font-bold mb-1">Unidad *</label>
+                        <select name="unidadMedida" id="st-alim-unidad" onchange="onCambiarUnidadAlimJaula()" class="w-full px-2 py-1.5 rounded-lg border border-outline-variant bg-white font-bold">
+                            <option value="kg" selected>Kilogramos (kg)</option>
+                            <option value="lb">Libras (lb)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label id="st-alim-cant-lbl" class="block font-bold mb-1">Cantidad (kg) *</label>
+                        <input type="number" step="0.01" min="0.01" name="cantidad" id="st-alim-cant" oninput="actualizarEquivAlimJaula()" required class="w-full px-2.5 py-1.5 rounded-lg border border-outline-variant bg-white font-mono font-bold" />
+                        <div id="st-alim-equiv" class="text-[10px] text-emerald-900 font-semibold mt-0.5"></div>
                     </div>
                     <div>
                         <button type="submit" class="w-full px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold hover:bg-emerald-800">
@@ -1374,12 +1425,12 @@
                         <tr>
                             <th class="py-2 px-3">Crotal</th>
                             <th class="py-2 px-2">Sexo</th>
-                            <th class="py-2 px-2 text-right">Edad</th>
-                            <th class="py-2 px-2 text-right">Peso</th>
-                            <th class="py-2 px-2">Etapa</th>
+                            <th class="py-2 px-2 text-right">Edad / Meta</th>
+                            <th class="py-2 px-2 text-right">Peso (kg / lb)</th>
+                            <th class="py-2 px-2">Propósito &amp; Etapa</th>
                             <th class="py-2 px-2">Lote</th>
                             <th class="py-2 px-2">Origen</th>
-                            <th class="py-2 px-3 text-right">Alimento Rec.</th>
+                            <th class="py-2 px-3 text-right">Alimento Rec. (kg / lb)</th>
                         </tr>
                     </thead>
                     <tbody id="st-tabla-body" class="divide-y divide-surface-container">
@@ -1938,6 +1989,36 @@
             })[c]);
         }
 
+        let stAlimUniPrev = 'kg';
+        const LBS_KG_INST = 2.20462;
+
+        function actualizarEquivAlimJaula() {
+            const cant = parseFloat(document.getElementById('st-alim-cant')?.value || '0') || 0;
+            const uni = document.getElementById('st-alim-unidad')?.value || 'kg';
+            const eq = document.getElementById('st-alim-equiv');
+            const lbl = document.getElementById('st-alim-cant-lbl');
+            if (lbl) lbl.textContent = `Cantidad (${uni}) *`;
+            if (!eq) return;
+            if (cant <= 0) { eq.textContent = ''; return; }
+            eq.textContent = uni === 'lb'
+                ? `≈ ${(cant / LBS_KG_INST).toFixed(2)} kg (báscula en lb)`
+                : `≈ ${(cant * LBS_KG_INST).toFixed(1)} lb`;
+        }
+
+        function onCambiarUnidadAlimJaula() {
+            const sel = document.getElementById('st-alim-unidad');
+            const inp = document.getElementById('st-alim-cant');
+            const nueva = sel?.value || 'kg';
+            const actual = parseFloat(inp?.value || '0') || 0;
+            if (actual > 0 && stAlimUniPrev !== nueva) {
+                inp.value = nueva === 'lb'
+                    ? (actual * LBS_KG_INST).toFixed(1)
+                    : (actual / LBS_KG_INST).toFixed(2);
+            }
+            stAlimUniPrev = nueva;
+            actualizarEquivAlimJaula();
+        }
+
         function abrirStatsJaula(jaulaId) {
             const j = findJaulaData(jaulaId);
             if (!j) return;
@@ -1952,27 +2033,74 @@
                 ? `${Number(j.densidadM2PorCerdo).toFixed(2)} m²/cerdo · Área ${Number(j.areaM2).toFixed(1)} m²`
                 : `Área ${Number(j.areaM2).toFixed(1)} m² · ${j.capacidadLechones} L / ${j.capacidadAdultos} A`;
 
-            document.getElementById('st-peso-total').textContent = `${Number(j.pesoTotalKg).toFixed(1)} kg`;
+            document.getElementById('st-peso-total').textContent = `${Number(j.pesoTotalKg).toFixed(1)} kg (${Number(j.pesoTotalLb || j.pesoTotalKg * LBS_KG_INST).toFixed(0)} lb)`;
             document.getElementById('st-peso-edad').textContent = j.ocupacionReal > 0
-                ? `Prom: ${Number(j.pesoPromedioKg).toFixed(1)} kg/cerdo · Edad prom: ${j.edadPromedioDias} días`
+                ? `Prom: ${Number(j.pesoPromedioKg).toFixed(1)} kg (${Number(j.pesoPromedioLb || j.pesoPromedioKg * LBS_KG_INST).toFixed(1)} lb) · Edad: ${j.edadPromedioDias} d`
                 : 'Sin biomasa registrada';
 
-            document.getElementById('st-alim-dia').textContent = `${Number(j.alimentoDiarioRecKg).toFixed(2)} kg/día`;
+            document.getElementById('st-alim-dia').textContent = `${Number(j.alimentoDiarioRecKg).toFixed(2)} kg/día · ${Number(j.alimentoDiarioRecLb || j.alimentoDiarioRecKg * LBS_KG_INST).toFixed(1)} lb/d`;
             document.getElementById('st-alim-det').textContent = j.ocupacionReal > 0
-                ? `${j.tomasAlDiaRec} tomas × ${Number(j.cantidadPorTomaRecKg).toFixed(2)} kg`
+                ? `${j.tomasAlDiaRec} tomas × ${Number(j.cantidadPorTomaRecKg).toFixed(2)} kg (${Number(j.cantidadPorTomaRecLb || j.cantidadPorTomaRecKg * LBS_KG_INST).toFixed(1)} lb)`
                 : 'Sin cerdos alojados';
 
-            document.getElementById('st-alim-real').textContent = `Hoy: ${Number(j.alimentoConsumidoHoyKg).toFixed(2)} kg`;
+            document.getElementById('st-alim-real').textContent = `Hoy: ${Number(j.alimentoConsumidoHoyKg).toFixed(2)} kg (${Number(j.alimentoConsumidoHoyLb || j.alimentoConsumidoHoyKg * LBS_KG_INST).toFixed(1)} lb)`;
             const difTxt = j.alimentoDiarioRecKg > 0
                 ? ` · Hoy vs Rec: ${j.variacionConsumoHoyPct >= 0 ? '+' : ''}${Number(j.variacionConsumoHoyPct).toFixed(1)}%`
                 : '';
-            document.getElementById('st-alim-7d').textContent = `Últ. 7 días: ${Number(j.alimentoConsumido7DiasKg).toFixed(1)} kg (${Number(j.alimentoPromedioDiarioReal7DiasKg).toFixed(2)} kg/d)${difTxt}`;
+            document.getElementById('st-alim-7d').textContent = `Últ. 7 días: ${Number(j.alimentoConsumido7DiasKg).toFixed(1)} kg (${Number(j.alimentoConsumido7DiasLb || j.alimentoConsumido7DiasKg * LBS_KG_INST).toFixed(0)} lb)${difTxt}`;
 
-            document.getElementById('st-formula').textContent = j.formulaAlimentoRec || 'Sin ración asignada (jaula vacía)';
+            const formulaTxt = j.alimentoInventarioSugerido
+                ? `${j.formulaAlimentoRec || ''} · Inventario sugerido: ${j.alimentoInventarioSugerido}`
+                : (j.formulaAlimentoRec || 'Sin ración asignada (jaula vacía)');
+            document.getElementById('st-formula').textContent = formulaTxt;
+
+            const semKg = Number(j.alimentoSemanalRecKg || 0);
+            const mesKg = Number(j.alimentoMensualRecKg || 0);
+            const semLb = Number(j.alimentoSemanalRecLb || semKg * LBS_KG_INST);
+            const mesLb = Number(j.alimentoMensualRecLb || mesKg * LBS_KG_INST);
             document.getElementById('st-proy').textContent = j.ocupacionReal > 0
-                ? `${Number(j.alimentoSemanalRecKg).toFixed(1)} kg/sem · ${Number(j.alimentoMensualRecKg).toFixed(1)} kg/mes`
+                ? `${semKg.toFixed(1)} kg (${semLb.toFixed(0)} lb / ${(semKg / 45.3592).toFixed(1)} qq)/sem · ${mesKg.toFixed(1)} kg (${mesLb.toFixed(0)} lb / ${(mesKg / 45.3592).toFixed(1)} qq)/mes`
                 : '—';
             document.getElementById('st-horarios').textContent = j.horariosSugeridosRec || '—';
+
+            const metaBox = document.getElementById('st-meta-box');
+            if (metaBox) {
+                if ((j.ocupacionReal || 0) > 0) {
+                    metaBox.classList.remove('hidden');
+                    const propBadge = document.getElementById('st-meta-proposito');
+                    if (propBadge) {
+                        propBadge.textContent = j.propositoGrupoLabel || 'Engorde / Carne';
+                        propBadge.className = j.propositoGrupo === 'reproduccion'
+                            ? 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-pink-100 text-pink-900 border border-pink-300'
+                            : (j.propositoGrupo === 'mixto'
+                                ? 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300'
+                                : 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300');
+                    }
+                    const progPct = Number(j.progresoMetaGrupoPct || 0);
+                    document.getElementById('st-meta-progreso-lbl').textContent = `${j.edadPromedioDias} / ${j.edadMetaPromedioDias} días (${progPct}%)`;
+                    document.getElementById('st-meta-bar').style.width = `${Math.min(100, Math.max(0, progPct))}%`;
+
+                    const restD = Number(j.diasRestantesMetaPromedio || 0);
+                    const fMeta = j.fechaMetaGrupoEstimada ? String(j.fechaMetaGrupoEstimada).split('T')[0] : '';
+                    document.getElementById('st-meta-tiempo').textContent = restD > 0
+                        ? `Faltan ${restD} días (${(restD / 7).toFixed(1)} sem.) · Meta: ${fMeta}`
+                        : `¡Meta de ${j.edadMetaPromedioDias} días alcanzada!`;
+
+                    const pActKg = Number(j.pesoPromedioKg || 0);
+                    const pActLb = Number(j.pesoPromedioLb || pActKg * LBS_KG_INST);
+                    const pMetaKg = Number(j.pesoMetaPromedioKg || 105);
+                    const pMetaLb = Number(j.pesoMetaPromedioLb || pMetaKg * LBS_KG_INST);
+                    const faltaPesoKg = Math.max(0, pMetaKg - pActKg);
+                    document.getElementById('st-meta-peso').textContent = `${pActKg.toFixed(1)} kg (${pActLb.toFixed(0)} lb) → Meta: ${pMetaKg.toFixed(0)} kg (${pMetaLb.toFixed(0)} lb) · +${faltaPesoKg.toFixed(1)} kg/cab.`;
+
+                    const restKg = Number(j.alimentoRestanteMetaKg || 0);
+                    const restLb = Number(j.alimentoRestanteMetaLb || restKg * LBS_KG_INST);
+                    const restQq = Number(j.alimentoRestanteMetaQq || restKg / 45.3592);
+                    document.getElementById('st-meta-alim').textContent = `${restKg.toFixed(0)} kg · ${restLb.toFixed(0)} lb (${restQq.toFixed(1)} sacos/qq)`;
+                } else {
+                    metaBox.classList.add('hidden');
+                }
+            }
 
             const btnIng = document.getElementById('st-btn-ingresar');
             if (btnIng) btnIng.onclick = () => { cerrarModalInf('modal-stats-jaula'); abrirIngresarCerdosJaula(j.id, 'mapa'); };
@@ -1987,14 +2115,22 @@
 
             const alimJaulaCod = document.getElementById('st-alim-jaulacod');
             if (alimJaulaCod) alimJaulaCod.value = j.codigo || '';
+            const alimUni = document.getElementById('st-alim-unidad');
+            if (alimUni) alimUni.value = 'kg';
+            stAlimUniPrev = 'kg';
             const alimCant = document.getElementById('st-alim-cant');
             if (alimCant) alimCant.value = j.alimentoDiarioRecKg > 0 ? Number(j.alimentoDiarioRecKg).toFixed(2) : '';
+            actualizarEquivAlimJaula();
             const alimLote = document.getElementById('st-alim-lote');
             if (alimLote && j.lotePrincipalId) alimLote.value = j.lotePrincipalId;
             const alimIns = document.getElementById('st-alim-insumo');
-            if (alimIns && j.formulaAlimentoRec) {
-                const match = Array.from(alimIns.options).find(o => o.text.toLowerCase().includes(j.formulaAlimentoRec.toLowerCase()));
-                if (match) alimIns.value = match.value;
+            if (alimIns) {
+                const claveBusq = (j.alimentoInventarioSugerido || j.formulaAlimentoRec || '').toLowerCase();
+                if (claveBusq) {
+                    const match = Array.from(alimIns.options).find(o => o.text.toLowerCase().includes(claveBusq))
+                        || (j.formulaAlimentoRec ? Array.from(alimIns.options).find(o => o.text.toLowerCase().includes(j.formulaAlimentoRec.toLowerCase())) : null);
+                    if (match) alimIns.value = match.value;
+                }
             }
 
             const cerdos = Array.isArray(j.cerdos) ? j.cerdos : [];
@@ -2003,17 +2139,40 @@
             if (cerdos.length === 0) {
                 tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-outline">No hay cerdos activos alojados en esta jaula.</td></tr>';
             } else {
-                tbody.innerHTML = cerdos.map(c => `
+                tbody.innerHTML = cerdos.map(c => {
+                    const pKg = Number(c.pesoActualKg || 0);
+                    const pLb = Number(c.pesoActualLb || pKg * LBS_KG_INST);
+                    const recKg = Number(c.consumoDiarioRecKg || 0);
+                    const recLb = Number(c.consumoDiarioRecLb || recKg * LBS_KG_INST);
+                    const metaD = Number(c.edadMetaDias || 154);
+                    const restD = Math.max(0, metaD - Number(c.edadDias || 0));
+                    const propBadge = c.finProductivo === 'reproduccion'
+                        ? '<span class="px-1.5 py-0.2 rounded bg-pink-100 text-pink-900 text-[9px] font-bold">Reproducción</span>'
+                        : '<span class="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-900 text-[9px] font-bold">Engorde</span>';
+                    return `
                     <tr class="hover:bg-surface-container-low/40">
                         <td class="py-1.5 px-3 font-mono font-bold text-primary">${escHtml(c.crotal)}</td>
                         <td class="py-1.5 px-2">${escHtml(c.sexo)}</td>
-                        <td class="py-1.5 px-2 text-right font-mono">${c.edadDias} d</td>
-                        <td class="py-1.5 px-2 text-right font-mono font-bold">${Number(c.pesoActualKg).toFixed(1)} kg</td>
-                        <td class="py-1.5 px-2">${escHtml(c.etapaActual)}</td>
+                        <td class="py-1.5 px-2 text-right font-mono">
+                            <div class="font-bold">${c.edadDias} / ${metaD} d</div>
+                            <div class="text-[9px] text-outline">${restD > 0 ? `Faltan ${restD}d` : 'En meta'}</div>
+                        </td>
+                        <td class="py-1.5 px-2 text-right font-mono">
+                            <div class="font-bold">${pKg.toFixed(1)} kg</div>
+                            <div class="text-[9px] text-outline">${pLb.toFixed(1)} lb</div>
+                        </td>
+                        <td class="py-1.5 px-2">
+                            ${propBadge}
+                            <div class="text-[10px] text-on-surface-variant">${escHtml(c.etapaActual)}</div>
+                        </td>
                         <td class="py-1.5 px-2 font-mono">${escHtml(c.loteCodigo || '—')}</td>
                         <td class="py-1.5 px-2">${c.origenIngreso === 'compra_externa' ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">Compra</span>' : '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold">Nacimiento</span>'}</td>
-                        <td class="py-1.5 px-3 text-right font-mono text-emerald-800 font-bold">${Number(c.consumoDiarioRecKg).toFixed(2)} kg/d</td>
-                    </tr>`).join('');
+                        <td class="py-1.5 px-3 text-right font-mono text-emerald-800 font-bold">
+                            <div>${recKg.toFixed(2)} kg/d</div>
+                            <div class="text-[9px] text-emerald-700">${recLb.toFixed(2)} lb/d</div>
+                        </td>
+                    </tr>`;
+                }).join('');
             }
 
             abrirModalInf('modal-stats-jaula');
