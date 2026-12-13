@@ -123,7 +123,7 @@ fun AdminFinanzasScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Espejo PostgreSQL • ${resumen?.periodoMesActual?.ifBlank { "Mes actual" } ?: "Sincronizar"}",
+                            text = "Resumen de la granja • ${resumen?.periodoMesActual?.ifBlank { "Mes actual" } ?: "Actualizar"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = RoleAdminAccent,
                             maxLines = 1,

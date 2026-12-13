@@ -545,7 +545,7 @@ fun LoginScreen(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "Autenticación segura con cifrado AES-256 Keystore & SQLite Outbox",
+                    text = "Tus registros se guardan seguros en el teléfono aunque no haya señal",
                     style = MaterialTheme.typography.labelSmall,
                     color = FieldOnSurfaceVariant.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center

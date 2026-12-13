@@ -296,3 +296,21 @@ data class PreferenciaUiEntity(
     val modoCompacto: Boolean,
     val updatedAtMs: Long
 )
+
+@Entity(tableName = "asistencias_campo")
+data class AsistenciaEntity(
+    @PrimaryKey
+    val id: String = UUID.randomUUID().toString(),
+    val usuarioNombre: String,
+    val usuarioRol: String,
+    val tipoRegistro: String, // "ENTRADA", "SALIDA", "REPORTE_CAMPO"
+    val turno: String = "",
+    val galponArea: String = "",
+    val fechaHoraMs: Long = System.currentTimeMillis(),
+    val fechaHoraDisplay: String,
+    val latitud: Double? = null,
+    val longitud: Double? = null,
+    val precisionMetros: Double? = null,
+    val observaciones: String = "",
+    val sincronizado: Boolean = false
+)

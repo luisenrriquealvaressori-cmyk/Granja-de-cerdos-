@@ -667,7 +667,7 @@ fun FeedSupplyScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Supervisión Nutricional por Áreas: Monitoreo zootécnico de consumo de ración en Kg / Tn y calibración de tolvas en naves.",
+                                text = "Registra el alimento que se reparte en cada corral y revisa cuánto queda en cada silo.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = FieldOnSurface
                             )
@@ -771,7 +771,7 @@ fun FeedSupplyScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "ALIMENTO / MEZCLA (CATÁLOGO BD)",
+                                text = "ALIMENTO O MEZCLA",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = FieldOnSurface,
                                 maxLines = 1,
@@ -1464,8 +1464,8 @@ fun FeedSupplyScreen(
     // Hojas de Selección desde Base de Datos
     if (showGalponSheet) {
         SearchableCatalogBottomSheet(
-            title = "Filtrar por Galpón / Nave",
-            subtitle = "Catálogo de naves activas en Neon / SQLite",
+            title = "Elegir Galpón",
+            subtitle = "Galpones registrados en la granja",
             items = galponesList,
             selectedId = selectedGalponName,
             onSelect = { item ->

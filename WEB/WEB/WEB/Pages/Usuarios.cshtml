@@ -292,6 +292,114 @@
             </form>
         </div>
     </div>
+
+    <!-- 5. CONTROL DE ASISTENCIA DEL PERSONAL (GPS MÓVIL) -->
+    <section class="bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xs overflow-hidden">
+        <div class="px-5 py-4 border-b border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+                <h2 class="text-sm font-bold font-headline text-on-surface flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-[20px]">my_location</span>
+                    <span>Control de Asistencia del Personal (GPS Móvil)</span>
+                </h2>
+                <p class="text-[11px] text-on-surface-variant mt-0.5">
+                    Registros de entrada, salida y reportes en galpón enviados desde la aplicación móvil con ubicación GPS.
+                </p>
+            </div>
+            <span class="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-1 rounded-full self-start sm:self-auto">
+                @Model.AsistenciasRecientes.Count marca(s) recientes
+            </span>
+        </div>
+
+        @if (Model.AsistenciasRecientes.Count == 0)
+        {
+            <div class="p-8 text-center text-xs text-on-surface-variant">
+                Todavía no hay marcas de asistencia registradas desde la app móvil.
+            </div>
+        }
+        else
+        {
+            <div class="overflow-x-auto">
+                <table class="w-full text-xs text-left">
+                    <thead class="bg-surface-container-low text-on-surface-variant uppercase text-[10px] font-bold">
+                        <tr>
+                            <th class="px-4 py-3">Colaborador</th>
+                            <th class="px-4 py-3">Marca</th>
+                            <th class="px-4 py-3">Fecha y Hora</th>
+                            <th class="px-4 py-3">Galpón / Turno</th>
+                            <th class="px-4 py-3">Coordenadas GPS</th>
+                            <th class="px-4 py-3">Observaciones</th>
+                            <th class="px-4 py-3 text-right">Mapa</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-outline-variant/60">
+                        @foreach (var item in Model.AsistenciasRecientes)
+                        {
+                            var marcaBadge = item.TipoRegistro switch
+                            {
+                                "SALIDA" => ("Salida", "bg-amber-100 text-amber-900 border-amber-300"),
+                                "REPORTE_CAMPO" => ("En Galpón", "bg-sky-100 text-sky-900 border-sky-300"),
+                                _ => ("Entrada", "bg-emerald-100 text-emerald-900 border-emerald-300")
+                            };
+                            <tr class="hover:bg-surface-container-low/50 transition">
+                                <td class="px-4 py-3">
+                                    <div class="font-bold text-on-surface">@item.UsuarioNombre</div>
+                                    <div class="text-[11px] text-outline">@item.UsuarioRol</div>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border @marcaBadge.Item2">
+                                        @marcaBadge.Item1
+                                    </span>
+                                </td>
+                                <td class="px-4 py-3 font-medium text-on-surface whitespace-nowrap">@item.FechaHoraDisplay</td>
+                                <td class="px-4 py-3">
+                                    <div class="font-medium text-on-surface">@(string.IsNullOrWhiteSpace(item.GalponArea) ? "Toda la granja" : item.GalponArea)</div>
+                                    @if (!string.IsNullOrWhiteSpace(item.Turno))
+                                    {
+                                        <div class="text-[11px] text-outline">@item.Turno</div>
+                                    }
+                                </td>
+                                <td class="px-4 py-3 font-mono text-[11px]">
+                                    @if (item.Latitud.HasValue && item.Longitud.HasValue)
+                                    {
+                                        <div class="text-on-surface font-semibold">
+                                            @item.Latitud.Value.ToString("F6", System.Globalization.CultureInfo.InvariantCulture), @item.Longitud.Value.ToString("F6", System.Globalization.CultureInfo.InvariantCulture)
+                                        </div>
+                                        @if (item.PrecisionMetros.HasValue)
+                                        {
+                                            <div class="text-[10px] text-emerald-700">Precisión ±@Math.Round(item.PrecisionMetros.Value) m</div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="text-outline italic font-sans">Sin señal GPS</span>
+                                    }
+                                </td>
+                                <td class="px-4 py-3 text-on-surface-variant max-w-xs">
+                                    @(string.IsNullOrWhiteSpace(item.Observaciones) ? "—" : item.Observaciones)
+                                </td>
+                                <td class="px-4 py-3 text-right whitespace-nowrap">
+                                    @if (item.Latitud.HasValue && item.Longitud.HasValue)
+                                    {
+                                        var latStr = item.Latitud.Value.ToString("F6", System.Globalization.CultureInfo.InvariantCulture);
+                                        var lngStr = item.Longitud.Value.ToString("F6", System.Globalization.CultureInfo.InvariantCulture);
+                                        <a href="https://www.google.com/maps?q=@latStr,@lngStr" target="_blank" rel="noopener"
+                                           class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 font-bold text-[11px] transition">
+                                            <span class="material-symbols-outlined text-[15px]">location_on</span>
+                                            <span>Ver en Google Maps</span>
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-[11px] text-outline">—</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
 </div>
 
 <!-- MODAL: EDITAR USUARIO -->

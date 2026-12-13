@@ -122,6 +122,7 @@ fun DashboardScreen(
     onNavigateToMortality: () -> Unit = {},
     onNavigateToInventory: () -> Unit = {},
     onNavigateToAdminFinanzas: () -> Unit = {},
+    onNavigateToAsistencia: () -> Unit = {},
     onToggleTask: (id: String, completed: Boolean, observaciones: String) -> Unit = { _, _, _ -> },
     onMarcarNotificacionLeida: (String) -> Unit = {},
     onSyncNow: () -> Unit = {},
@@ -216,10 +217,18 @@ fun DashboardScreen(
         "ADMIN_FINANZAS" -> RoleActionItem(
             title = "Finanzas & Costos",
             subtitle = "Costos fijos, libro y ventas",
-            badge = if (catalogState.resumenAdmin != null) "Espejo Web" else "Admin",
+            badge = if (catalogState.resumenAdmin != null) "Al día" else "Admin",
             icon = Icons.Default.AccountBalance,
             isPrimaryEmphasis = isEmphasis,
             onClick = onNavigateToAdminFinanzas
+        )
+        "ASISTENCIA" -> RoleActionItem(
+            title = "Asistencia GPS",
+            subtitle = "Marcar entrada, salida o ubicación",
+            badge = "Ubicación",
+            icon = Icons.Default.MyLocation,
+            isPrimaryEmphasis = isEmphasis,
+            onClick = onNavigateToAsistencia
         )
         "INVENTORY" -> when (activeRole) {
             UserRole.OPERARIO -> RoleActionItem(
@@ -231,9 +240,9 @@ fun DashboardScreen(
                 onClick = onNavigateToInventory
             )
             UserRole.VETERINARIO -> RoleActionItem(
-                title = "Vademécum & Prot.",
-                subtitle = "Medicina, vacunas y protocolos",
-                badge = if (catalogState.protocolosVacunales.isNotEmpty()) "${catalogState.protocolosVacunales.size} prot." else "${visibleInsumosForRole.size} ítems",
+                title = "Medicinas y Vacunas",
+                subtitle = "Botiquín, vacunas y tratamientos",
+                badge = if (catalogState.protocolosVacunales.isNotEmpty()) "${catalogState.protocolosVacunales.size} planes" else "${visibleInsumosForRole.size} ítems",
                 icon = Icons.Default.MedicalInformation,
                 isPrimaryEmphasis = isEmphasis,
                 onClick = onNavigateToInventory
@@ -278,7 +287,7 @@ fun DashboardScreen(
                 UserRole.ADMINISTRADOR -> "Sanidad & Farmacia"
             },
             subtitle = if (activeRole == UserRole.VETERINARIO) "Dosis, vía y días retiro" else "Vacunas, dosis y retiro",
-            badge = if (tratamientosHoy > 0) "$tratamientosHoy aplic. hoy" else "Vademécum",
+            badge = if (tratamientosHoy > 0) "$tratamientosHoy aplic. hoy" else "Botiquín",
             icon = Icons.Default.Vaccines,
             isPrimaryEmphasis = isEmphasis,
             onClick = onNavigateToTreatment
@@ -459,7 +468,7 @@ fun DashboardScreen(
                         code = ins.nombre,
                         description = "$catTag (${ins.sku}) • ${ins.stockActual.roundToInt()} ${ins.unidadMedida}",
                         category = "Insumos",
-                        actionLabel = if (activeRole == UserRole.VETERINARIO) "Vademécum" else "Bodega",
+                        actionLabel = if (activeRole == UserRole.VETERINARIO) "Medicinas" else "Bodega",
                         onSelect = onNavigateToInventory
                     )
                 )
@@ -654,6 +663,71 @@ fun DashboardScreen(
                     onOpenInventory = onNavigateToInventory,
                     onOpenAgenda = onNavigateToTasksSchedule
                 )
+            }
+
+            // 1A-2. ACCESO DIRECTO A ASISTENCIA CON UBICACIÓN GPS (TODOS LOS ROLES)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = FieldSurfaceContainerLowest,
+                    border = BorderStroke(1.2.dp, FieldPrimary.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onNavigateToAsistencia() }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(FieldPrimary.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MyLocation,
+                                    contentDescription = null,
+                                    tint = FieldPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Marcar Asistencia (GPS)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = FieldOnSurface
+                                )
+                                Text(
+                                    text = if (activeRole == UserRole.ADMINISTRADOR)
+                                        "Registra tu entrada/salida o revisa ubicación del equipo"
+                                    else
+                                        "Toca aquí para marcar entrada, salida o ubicación en galpón",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = FieldOnSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = "Ir a Asistencia",
+                            tint = FieldPrimary
+                        )
+                    }
+                }
             }
 
             // 1B. FRANJA COMPACTA 1-TAP DE FILTRO POR GALPÓN
@@ -1397,7 +1471,7 @@ fun DashboardScreen(
                                 Text(
                                     text = when (activeRole) {
                                         UserRole.OPERARIO -> "BODEGA DE CAMPO ($categoriasCount cat.)"
-                                        UserRole.VETERINARIO -> "VADEMÉCUM & PROT. (${catalogState.protocolosVacunales.size})"
+                                        UserRole.VETERINARIO -> "MEDICINAS Y VACUNAS (${catalogState.protocolosVacunales.size})"
                                         UserRole.ADMINISTRADOR -> "INSUMOS WEB (${visibleInsumosForRole.size} ítems)"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
@@ -1824,7 +1898,7 @@ fun DashboardScreen(
                                         color = if (entry.sincronizado) FieldGreenPositive.copy(alpha = 0.14f) else FieldWarningContainer
                                     ) {
                                         Text(
-                                            text = if (entry.sincronizado) "Sync" else "Pendiente",
+                                            text = if (entry.sincronizado) "Enviado" else "Por enviar",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Black,
                                             color = if (entry.sincronizado) FieldGreenPositive else FieldOrangeWarning,
@@ -1850,14 +1924,14 @@ fun DashboardScreen(
             onDismissRequest = { showSyncQueueDialog = false },
             title = {
                 Text(
-                    "Cola de Sincronización (${syncQueueItems.size})",
+                    "Registros por enviar (${syncQueueItems.size})",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 if (syncQueueItems.isEmpty()) {
                     Text(
-                        "No hay registros pendientes ni con error en la cola local Outbox.",
+                        "Todo está enviado. No quedan registros pendientes en este teléfono.",
                         style = MaterialTheme.typography.bodySmall,
                         color = FieldOnSurfaceVariant
                     )
@@ -2235,13 +2309,13 @@ private fun RoleShiftHeaderCard(
 
         val syncStatusText = remember(isOnline, isSyncing, lastSyncAtMillis) {
             when {
-                isSyncing -> "Sincronizando con servidor..."
-                !isOnline -> "Sin internet · Modo local SQLite"
+                isSyncing -> "Actualizando datos..."
+                !isOnline -> "Sin internet · Guardado en celular"
                 lastSyncAtMillis > 0L -> {
                     val hora = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lastSyncAtMillis))
-                    "En línea · Sync $hora"
+                    "En línea · Al día $hora"
                 }
-                else -> "En línea · Servidor Neon"
+                else -> "En línea · Conectado a la granja"
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -2733,10 +2807,10 @@ private fun RoleDailyFocusCard(
         UserRole.VETERINARIO -> listOf(
             RoleVeterinarioAccent,
             RoleVeterinarioContainer,
-            "Radar Sanitario • $cerdasCount cerdas y $protocolosCount protocolos",
-            if (lowStockCount > 0) "$lowStockCount producto(s) clínicos bajo stock mínimo"
-            else "Vademécum al día • $rutinasActivasCount rutina(s) programadas",
-            "Vademécum",
+            "Salud de la Granja • $cerdasCount cerdas y $protocolosCount planes",
+            if (lowStockCount > 0) "$lowStockCount producto(s) bajos en bodega"
+            else "Medicinas al día • $rutinasActivasCount rutina(s) programadas",
+            "Medicinas",
             onOpenInventory
         )
         UserRole.ADMINISTRADOR -> listOf(
@@ -2837,9 +2911,9 @@ private fun RoleOnboardingTipCard(
 ) {
     val (titulo, cuerpo) = when (activeRole) {
         UserRole.OPERARIO -> "Guía rápida de Turno Operario" to
-            "Desliza hacia abajo en Inicio para traer insumos o rutinas de la Web. Todo lo que registres sin internet se guarda seguro en tu teléfono."
+            "Desliza hacia abajo en Inicio para traer insumos o rutinas nuevas. Todo lo que registres sin internet se guarda seguro en tu teléfono."
         UserRole.VETERINARIO -> "Guía rápida Veterinaria" to
-            "En Vademécum ves medicamentos y protocolos vacunales al día; en Calendario puedes deslizar a la izquierda cualquier tarea para completarla."
+            "En Medicinas ves el botiquín y vacunas al día; en Actividades puedes deslizar a la izquierda cualquier tarea para completarla."
         UserRole.ADMINISTRADOR -> "Guía rápida de Administración" to
             "Consulta tu valoración en Bodega, programa rutinas repetitivas en Agenda y ajusta Texto Grande o Moneda desde Personalizar."
     }

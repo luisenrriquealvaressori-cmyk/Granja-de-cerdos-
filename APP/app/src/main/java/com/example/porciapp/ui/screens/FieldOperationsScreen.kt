@@ -1169,7 +1169,7 @@ fun FieldOperationsScreen(
                             }
 
                             DatabaseSelectorField(
-                                label = "1. CONCEPTO DE GASTO (CATÁLOGO BD) *",
+                                label = "1. CONCEPTO DEL GASTO *",
                                 selectedTitle = if (!usarConceptoPersonalizado) selectedGastoObj?.nombre ?: conceptoGasto else "Otro concepto puntual",
                                 selectedSubtitle = if (!usarConceptoPersonalizado && selectedGastoObj != null) {
                                     "${selectedGastoObj.categoria} • CC: ${selectedGastoObj.centroCostoCodigo.ifBlank { "General" }}"
@@ -1578,7 +1578,7 @@ fun FieldOperationsScreen(
                                         .padding(horizontal = 5.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        text = if (reg.sincronizado) "Sincronizado" else "Outbox",
+                                        text = if (reg.sincronizado) "Enviado" else "Por enviar",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontSize = 10.sp,
                                         color = if (reg.sincronizado) FieldGreenPositive else FieldWarning,

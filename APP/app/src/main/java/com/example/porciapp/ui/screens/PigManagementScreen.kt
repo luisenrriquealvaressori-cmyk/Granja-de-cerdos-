@@ -249,7 +249,7 @@ fun PigManagementScreen(
                     jaula = c.jaula,
                     fechaNacimientoLong = c.fechaNacimiento,
                     pesoKg = if (c.sexo.equals("MACHO", true)) 35.0 else 28.0,
-                    estatusSanitario = if (c.sincronizado) "Sincronizado (API)" else "Pendiente Sync (SQLite)"
+                    estatusSanitario = if (c.sincronizado) "Enviado" else "Por enviar"
                 )
             )
         }
@@ -888,7 +888,7 @@ fun PigManagementScreen(
                                 jaula = lc.jaula,
                                 fechaNacimientoLong = lc.fechaNacimiento,
                                 pesoKg = payload.pesoPromedioKg,
-                                estatusSanitario = "Pendiente Sync (SQLite)"
+                                estatusSanitario = "Por enviar"
                             )
                         )
                     }
@@ -1628,7 +1628,7 @@ private fun CerdoEditDialog(
                 }
 
                 item {
-                    Text("Etapa Zootécnica Sugerida:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FieldTextPrimary)
+                    Text("Etapa recomendada:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FieldTextPrimary)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1795,7 +1795,7 @@ private fun CerdoEditDialog(
     if (showGalponSheet) {
         SearchableCatalogBottomSheet(
             title = "Seleccionar Galpón",
-            subtitle = "Infraestructura sincronizada desde PostgreSQL",
+            subtitle = "Galpones registrados en la granja",
             items = galponesOpciones,
             selectedId = galponSeleccionado,
             onSelect = { chosen ->
@@ -1857,7 +1857,7 @@ private fun FichaTecnicaModal(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Description, contentDescription = null, tint = FieldPrimary)
-                Text("Ficha Zootécnica ${cerdo.crotal}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Ficha del cerdo ${cerdo.crotal}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         },
         text = {

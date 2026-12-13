@@ -464,7 +464,7 @@ fun RoleSelectionDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (currentRole.puedeAplicarTratamientos) "Sanidad, Vademécum y Partos (Titular)" else "Apoyo en Partos y Sanidad (Asistencia en granja)",
+                            text = if (currentRole.puedeAplicarTratamientos) "Medicinas, Vacunas y Partos (Titular)" else "Apoyo en Partos y Sanidad (Asistencia en granja)",
                             style = MaterialTheme.typography.bodySmall,
                             color = FieldOnSurface
                         )
@@ -606,24 +606,25 @@ fun CustomizeWorkspaceDialog(
 
     fun moduleLabel(key: String) = when (key) {
         "ACCIONES_RAPIDAS" -> "Accesos Rápidos (2x2)"
-        "BODEGA_INSUMOS" -> "Bodega / Catálogo Web"
-        "TAREAS_HOY" -> "Agenda & Tareas de Hoy"
+        "BODEGA_INSUMOS" -> "Bodega y Medicinas"
+        "TAREAS_HOY" -> "Agenda y Tareas de Hoy"
         "METRICAS_VIVO" -> "Resumen de Granja"
-        "SILOS_NIVEL" -> "Nivel de Silos & Bodega"
+        "SILOS_NIVEL" -> "Nivel de Silos y Bodega"
         "BUSCADOR_CAMPO" -> "Buscador Rápido de Campo"
         "RESUMEN_FINANCIERO" -> "Resumen Financiero (Admin)"
         else -> key
     }
 
     fun actionLabel(key: String) = when (key) {
-        "ADMIN_FINANZAS" -> "Finanzas Web"
+        "ADMIN_FINANZAS" -> "Finanzas"
+        "ASISTENCIA" -> "Asistencia"
         "FEED_SUPPLY" -> "Alimento"
-        "REPRODUCTIVE_EVENT" -> "Partos & IA"
+        "REPRODUCTIVE_EVENT" -> "Partos y Montas"
         "TREATMENT" -> if (activeRole == UserRole.OPERARIO) "Medicamentos" else "Sanidad"
         "FIELD_OPERATIONS" -> if (activeRole == UserRole.ADMINISTRADOR) "Gastos/Labores" else "Labores"
         "INVENTORY" -> when (activeRole) {
             UserRole.OPERARIO -> "Bodega"
-            UserRole.VETERINARIO -> "Vademécum"
+            UserRole.VETERINARIO -> "Medicinas"
             UserRole.ADMINISTRADOR -> "Inventario"
         }
         "ANIMALS" -> "Lotes/Cerdos"
@@ -635,9 +636,10 @@ fun CustomizeWorkspaceDialog(
     fun navLabel(key: String) = when (key) {
         "DASHBOARD" -> "Inicio (Fijo)"
         "ADMIN_FINANZAS" -> "Finanzas"
+        "ASISTENCIA" -> "Asistencia"
         "INVENTORY" -> when (activeRole) {
             UserRole.OPERARIO -> "Bodega"
-            UserRole.VETERINARIO -> "Vademécum"
+            UserRole.VETERINARIO -> "Medicinas"
             UserRole.ADMINISTRADOR -> "Inventario"
         }
         "FEED_SUPPLY" -> "Alimento"
@@ -670,13 +672,13 @@ fun CustomizeWorkspaceDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Personalizar Vista (${activeRole.titulo})",
+                            text = "Personalizar mi pantalla (${activeRole.titulo})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = FieldOnSurface
                         )
                         Text(
-                            text = "Se guarda en SQLite y se sincroniza con tu cuenta.",
+                            text = "Tus preferencias se guardan en tu cuenta.",
                             style = MaterialTheme.typography.labelSmall,
                             color = FieldOnSurfaceVariant
                         )
@@ -690,7 +692,7 @@ fun CustomizeWorkspaceDialog(
 
                 // Galpón predeterminado
                 Text(
-                    text = "GALPÓN PREDETERMINADO",
+                    text = "GALPÓN DONDE TRABAJAS",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = FieldPrimary
@@ -715,7 +717,7 @@ fun CustomizeWorkspaceDialog(
                 // Turno predeterminado
                 if (turnos.isNotEmpty()) {
                     Text(
-                        text = "TURNO HABITUAL DE JORNADA",
+                        text = "HORARIO HABITUAL",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = FieldPrimary
@@ -733,7 +735,7 @@ fun CustomizeWorkspaceDialog(
 
                 // Secciones visibles
                 Text(
-                    text = "SECCIONES VISIBLES EN INICIO",
+                    text = "SECCIONES EN INICIO",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = FieldPrimary

@@ -39,6 +39,7 @@ class FarmRepository(private val context: Context) {
     private val bajaMortalidadDao = db.bajaMortalidadDao()
     private val notificacionDao = db.notificacionDao()
     private val masterCatalogDao = db.masterCatalogDao()
+    private val asistenciaDao = db.asistenciaDao()
     private val gson = Gson()
     private val listStringType = object : TypeToken<List<String>>() {}.type
 
@@ -90,6 +91,7 @@ class FarmRepository(private val context: Context) {
     val consumosFlow: Flow<List<ConsumoAlimentoEntity>> = consumoAlimentoDao.getAllFlow()
     val operacionesGastosFlow: Flow<List<OperacionGastoEntity>> = operacionGastoDao.getAllFlow()
     val bajasFlow: Flow<List<BajaMortalidadEntity>> = bajaMortalidadDao.getAllFlow()
+    val asistenciasFlow: Flow<List<AsistenciaEntity>> = asistenciaDao.getAllFlow()
     val notificacionesFlow: Flow<List<NotificacionEntity>> = notificacionDao.getAllFlow()
     val notificacionesNoLeidasCount: Flow<Int> = notificacionDao.countNoLeidasFlow()
     val tareasPendientesCount: Flow<Int> = tareaDao.countPendientesFlow()
@@ -131,6 +133,7 @@ class FarmRepository(private val context: Context) {
         tareaDao.deleteSynced()
         cerdoDao.deleteSynced()
         operacionGastoDao.deleteSynced()
+        asistenciaDao.deleteSynced()
     }
 
     /** Limpia cachés locales únicamente cuando cambia el usuario o rol respecto al último caché almacenado. */
@@ -700,6 +703,33 @@ class FarmRepository(private val context: Context) {
         return baja.id
     }
 
+    // 6. Guardar Registro de Asistencia con Coordenadas GPS en Outbox
+    suspend fun saveAsistencia(item: AsistenciaEntity): String {
+        asistenciaDao.insert(item)
+        val payload = JsonObject().apply {
+            addProperty("id", item.id)
+            addProperty("tipoRegistro", item.tipoRegistro)
+            addProperty("turno", item.turno)
+            addProperty("galponArea", item.galponArea)
+            addProperty("fechaHoraMs", item.fechaHoraMs)
+            item.latitud?.let { addProperty("latitud", it) }
+            item.longitud?.let { addProperty("longitud", it) }
+            item.precisionMetros?.let { addProperty("precisionMetros", it) }
+            addProperty("observaciones", item.observaciones)
+        }
+        val queueItem = SyncQueueEntity(
+            id = UUID.randomUUID().toString(),
+            recordId = item.id,
+            entityType = "ASISTENCIA",
+            operation = SyncOperation.CREATE,
+            payloadJson = gson.toJson(payload),
+            timestamp = System.currentTimeMillis(),
+            status = SyncStatus.PENDING
+        )
+        syncQueueDao.insert(queueItem)
+        return item.id
+    }
+
     // Métricas calculadas locales instantáneas
     suspend fun getFieldMetrics(): FieldMetrics {
         val partos = eventoReproductivoDao.countPartos()
@@ -738,6 +768,7 @@ class FarmRepository(private val context: Context) {
             bajaMortalidadDao.markSynced(id)
             tareaDao.markSynced(id)
             cerdoDao.markSynced(id)
+            asistenciaDao.markSynced(id)
             syncQueueDao.deleteByRecordId(id)
         }
     }
@@ -995,9 +1026,9 @@ class FarmRepository(private val context: Context) {
                     val json = try { JsonParser.parseString(body).asJsonObject } catch (_: Exception) { null }
                     val dbOk = json?.get("dbConfigured")?.takeIf { !it.isJsonNull }?.asBoolean
                     return@withContext when (dbOk) {
-                        true -> true to "Servidor y base de datos Neon conectados ($base)"
-                        false -> false to "Servidor activo, pero falta DATABASE_URL en el backend ($base)"
-                        null -> true to "Servidor conectado ($base)"
+                        true -> true to "Conectado a la granja ($base)"
+                        false -> false to "El servidor respondió, pero falta configurar la conexión ($base)"
+                        null -> true to "Conectado a la granja ($base)"
                     }
                 }
                 val (fallbackCode, _) = probe("/api/v1/sync/status")
@@ -1043,11 +1074,11 @@ class FarmRepository(private val context: Context) {
                 is ApiResult.Ok -> {
                     val msg = when {
                         rejectedCount > 0 ->
-                            "Subidos: $savedCount confirmados, $rejectedCount rechazados • Catálogo al día"
+                            "Enviados: $savedCount confirmados, $rejectedCount con revisión • Datos al día"
                         savedCount > 0 ->
-                            "¡Sincronizado ($savedCount enviados) y catálogo actualizado!"
+                            "¡Listo! $savedCount registro(s) enviado(s) y datos al día"
                         else ->
-                            "Catálogo actualizado con la base de datos"
+                            "Todo al día con la granja"
                     }
                     SyncAllResult.Synced(savedCount, rejectedCount, catalogUpdated = true, message = msg)
                 }
@@ -1120,6 +1151,7 @@ class FarmRepository(private val context: Context) {
         val recargasSiloList = mutableListOf<JsonObject>()
         val ventasCampoList = mutableListOf<JsonObject>()
         val rutinasEstadoList = mutableListOf<JsonObject>()
+        val asistenciasList = mutableListOf<JsonObject>()
         val inProgressIds = mutableListOf<String>()
 
         for (item in pendingItems) {
@@ -1144,6 +1176,7 @@ class FarmRepository(private val context: Context) {
                 "RECARGA_SILO" -> recargasSiloList.add(jsonElement)
                 "VENTA_CAMPO" -> ventasCampoList.add(jsonElement)
                 "RUTINA_ESTADO" -> rutinasEstadoList.add(jsonElement)
+                "ASISTENCIA" -> asistenciasList.add(jsonElement)
                 else -> {
                     supported = false
                     syncQueueDao.markUnsupported(item.id, "Tipo '${item.entityType}' aún no soportado por el servidor")
@@ -1176,6 +1209,7 @@ class FarmRepository(private val context: Context) {
             add("recargasSilo", gson.toJsonTree(recargasSiloList))
             add("ventasCampo", gson.toJsonTree(ventasCampoList))
             add("rutinasEstado", gson.toJsonTree(rutinasEstadoList))
+            add("asistencias", gson.toJsonTree(asistenciasList))
         }
 
         return when (val result = apiClient.postSyncBatch(requestBatch)) {
@@ -1213,7 +1247,7 @@ class FarmRepository(private val context: Context) {
                 } else {
                     DirectSyncResult.Success(
                         savedIds.size,
-                        "Sincronización exitosa: ${savedIds.size} registros guardados en la API del servidor."
+                        "Enviados correctamente: ${savedIds.size} registro(s) guardados en la granja."
                     )
                 }
             }

@@ -187,7 +187,7 @@ fun FieldTopBar(
     title: String,
     subtitle: String,
     onBackClick: (() -> Unit)? = null,
-    statusText: String = "Offline Local",
+    statusText: String = "Guardado local",
     statusIcon: ImageVector = Icons.Default.Save,
     menuIcon: ImageVector? = null,
     onMenuClick: (() -> Unit)? = null,
@@ -561,7 +561,7 @@ fun PorkyHeroBrandCard(
                                 .background(if (pendingCount > 0) FieldWarning else FieldGreenPositive)
                         )
                         Text(
-                            text = if (pendingCount > 0) "$pendingCount en Outbox" else "100% Sincronizado",
+                            text = if (pendingCount > 0) "$pendingCount por enviar" else "Todo al día",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = if (pendingCount > 0) FieldWarning else FieldGreenPositive
@@ -853,6 +853,7 @@ fun FieldBottomNavBar(
     fun buildTabForServerKey(key: String, role: UserRole): FieldNavTab = when (key) {
         "DASHBOARD", "inicio" -> FieldNavTab("inicio", "Inicio", Icons.Default.Dashboard)
         "ADMIN_FINANZAS", "finanzas" -> FieldNavTab("finanzas", "Finanzas", Icons.Default.AccountBalance)
+        "ASISTENCIA", "asistencia" -> FieldNavTab("asistencia", "Asistencia", Icons.Default.MyLocation)
         "FEED_SUPPLY", "alimento" -> FieldNavTab("alimento", "Alimento", Icons.Default.Scale)
         "FIELD_OPERATIONS", "labores", "gastos" ->
             if (role == UserRole.ADMINISTRADOR) FieldNavTab("gastos", "Gastos", Icons.Default.Payments)
@@ -874,7 +875,7 @@ fun FieldBottomNavBar(
             id = "inventario",
             label = when (role) {
                 UserRole.OPERARIO -> "Bodega"
-                UserRole.VETERINARIO -> "Vademécum"
+                UserRole.VETERINARIO -> "Medicinas"
                 UserRole.ADMINISTRADOR -> "Inventario"
             },
             icon = Icons.Default.Inventory2
@@ -1056,7 +1057,7 @@ fun DatabaseSelectorField(
     selectedTitle: String,
     selectedSubtitle: String = "",
     selectedBadge: String = "",
-    placeholder: String = "Seleccionar de base de datos...",
+    placeholder: String = "Toca para elegir...",
     leadingIcon: ImageVector = Icons.Default.Dataset,
     enabled: Boolean = true,
     compact: Boolean = false,
@@ -1154,7 +1155,7 @@ fun SearchableCatalogBottomSheet(
     items: List<CatalogChoiceItem>,
     selectedId: String = "",
     categories: List<String> = emptyList(),
-    emptyMessage: String = "Sin registros en SQLite local. Sincroniza para descargar desde el servidor.",
+    emptyMessage: String = "Todavía no hay datos cargados. Toca Actualizar para traerlos de la granja.",
     onSelect: (CatalogChoiceItem) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1216,7 +1217,7 @@ fun SearchableCatalogBottomSheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Filtrar en catálogo (${items.size})...") },
+                placeholder = { Text("Buscar (${items.size})...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {

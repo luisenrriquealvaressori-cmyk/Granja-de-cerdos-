@@ -417,7 +417,7 @@ fun MortalityScreen(
                             } else {
                                 val animalSel = animalItems.firstOrNull { it.id.equals(crotal, ignoreCase = true) }
                                 DatabaseSelectorField(
-                                    label = "CROTAL DEL ANIMAL (BD) *",
+                                    label = "CROTAL DEL ANIMAL *",
                                     selectedTitle = if (!usarCrotalManual) (animalSel?.title ?: crotal) else crotal,
                                     selectedSubtitle = animalSel?.subtitle.orEmpty(),
                                     selectedBadge = animalSel?.badge.orEmpty(),
@@ -512,7 +512,7 @@ fun MortalityScreen(
                     item {
                         TactileCard(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = "2. ETAPA ZOOTÉCNICA (CATÁLOGO BD)",
+                                text = "2. ETAPA DEL ANIMAL",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = FieldPrimary
@@ -541,7 +541,7 @@ fun MortalityScreen(
                         val causaSel = causasItems.firstOrNull { it.id == causaMuerte }
                         TactileCard(modifier = Modifier.fillMaxWidth()) {
                             DatabaseSelectorField(
-                                label = "3. CAUSA CLÍNICA DE MUERTE (BD) *",
+                                label = "3. CAUSA DE LA BAJA *",
                                 selectedTitle = causaSel?.title ?: causaMuerte,
                                 selectedSubtitle = causaSel?.subtitle.orEmpty(),
                                 selectedBadge = causaSel?.badge.orEmpty(),
@@ -607,7 +607,7 @@ fun MortalityScreen(
                             Spacer(modifier = Modifier.height(14.dp))
 
                             TactileButton(
-                                text = "Guardar Baja en Outbox",
+                                text = "Registrar Baja",
                                 icon = Icons.Default.Save,
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = puedeRegistrar && crotal.isNotBlank(),
@@ -727,7 +727,7 @@ fun MortalityScreen(
                                         color = FieldOutline
                                     )
                                     Text(
-                                        text = if (baja.sincronizado) "Sincronizado" else "Pendiente de Sync",
+                                        text = if (baja.sincronizado) "Enviado" else "Por enviar",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (baja.sincronizado) FieldSecondary else FieldOrangeWarning,
                                         fontWeight = FontWeight.Bold
@@ -769,7 +769,7 @@ fun MortalityScreen(
     if (showAnimalSheet) {
         SearchableCatalogBottomSheet(
             title = "Seleccionar Cerdo o Cerda Individual",
-            subtitle = "Padrón activo de Neon / SQLite",
+            subtitle = "Animales activos en la granja",
             items = animalItems,
             selectedId = crotal,
             categories = animalItems.map { it.category }.filter { it.isNotBlank() }.distinct(),

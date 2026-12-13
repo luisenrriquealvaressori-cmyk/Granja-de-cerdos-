@@ -184,6 +184,7 @@ class MainActivity : ComponentActivity() {
                 val tareasPendientes by farmRepository.tareasPendientesCount.collectAsState(initial = 0)
                 val listaTareas by farmRepository.tareasFlow.collectAsState(initial = emptyList())
                 val listaBajas by farmRepository.bajasFlow.collectAsState(initial = emptyList())
+                val listaAsistencias by farmRepository.asistenciasFlow.collectAsState(initial = emptyList())
                 val listaNotificaciones by remember(activeRole) {
                     farmRepository.getNotificacionesForRoleFlow(activeRole)
                 }.collectAsState(initial = emptyList())
@@ -223,18 +224,18 @@ class MainActivity : ComponentActivity() {
                             is FarmRepository.SyncAllResult.Synced -> {
                                 val msg = when {
                                     res.rejectedCount > 0 -> "$accion • ${res.savedCount} subidos, ${res.rejectedCount} rechazados"
-                                    res.savedCount > 0 -> "$accion • ¡Sincronizado con la base de datos (${res.savedCount} confirmados)!"
-                                    else -> "$accion • Catálogo al día"
+                                    res.savedCount > 0 -> "$accion • ¡Listo! Enviado (${res.savedCount} confirmados)"
+                                    else -> "$accion • Datos al día"
                                 }
                                 snackbarHostState.showSnackbar(msg)
                             }
                             is FarmRepository.SyncAllResult.AuthRequired -> {
                                 SyncManager.enqueueReconnectSync(context)
-                                snackbarHostState.showSnackbar("$accion • Guardado en SQLite (${res.message})")
+                                snackbarHostState.showSnackbar("$accion • Guardado en el celular (${res.message})")
                             }
                             is FarmRepository.SyncAllResult.OfflineOrFailed -> {
                                 SyncManager.enqueueReconnectSync(context)
-                                snackbarHostState.showSnackbar("$accion • Guardado en SQLite (se enviará al reconectar)")
+                                snackbarHostState.showSnackbar("$accion • Guardado en el celular (se enviará al reconectar)")
                             }
                         }
                     }
@@ -277,6 +278,7 @@ class MainActivity : ComponentActivity() {
                             Screen.Animals -> "animales"
                             Screen.Mortality -> "bajas"
                             Screen.CatalogInventory -> "inventario"
+                            Screen.Asistencia -> "asistencia"
                             else -> "inicio"
                         }
 
@@ -301,6 +303,7 @@ class MainActivity : ComponentActivity() {
                                         "animales" -> Screen.Animals
                                         "bajas" -> Screen.Mortality
                                         "inventario" -> Screen.CatalogInventory
+                                        "asistencia" -> Screen.Asistencia
                                         else -> Screen.Dashboard
                                     }
                                 }
@@ -409,6 +412,7 @@ class MainActivity : ComponentActivity() {
                                             currentScreen = Screen.AdminFinanzas
                                         }
                                     },
+                                    onNavigateToAsistencia = { currentScreen = Screen.Asistencia },
                                     onToggleTask = toggleTaskWithUndo,
                                     onMarcarNotificacionLeida = { notifId ->
                                         coroutineScope.launch {
@@ -419,9 +423,9 @@ class MainActivity : ComponentActivity() {
                                         coroutineScope.launch {
                                             if (!networkMonitor.isCurrentlyOnline()) {
                                                 SyncManager.enqueueReconnectSync(context)
-                                                snackbarHostState.showSnackbar("Sin internet: tus registros están guardados en SQLite y se subirán al reconectar")
+                                                snackbarHostState.showSnackbar("Sin internet: tus registros están guardados en el celular y se enviarán al reconectar")
                                             } else {
-                                                snackbarHostState.showSnackbar("Sincronizando con la base de datos...")
+                                                snackbarHostState.showSnackbar("Actualizando datos de la granja...")
                                                 when (val res = farmRepository.syncAll()) {
                                                     is FarmRepository.SyncAllResult.Synced -> {
                                                         snackbarHostState.showSnackbar(res.message)
@@ -446,20 +450,20 @@ class MainActivity : ComponentActivity() {
                                     onDiscardFailed = {
                                         coroutineScope.launch {
                                             farmRepository.discardFailedSync()
-                                            snackbarHostState.showSnackbar("Registros con error descartados de la cola local")
+                                            snackbarHostState.showSnackbar("Registros con error limpiados de los pendientes")
                                         }
                                     },
                                     syncQueueItems = syncQueueItems,
                                     onRetrySyncItem = { id ->
                                         coroutineScope.launch {
                                             farmRepository.retrySyncItem(id)
-                                            syncAndNotify("Reintento de registro")
+                                            syncAndNotify("Reintento de envío")
                                         }
                                     },
                                     onDeleteSyncItem = { id ->
                                         coroutineScope.launch {
                                             farmRepository.deleteSyncItem(id)
-                                            snackbarHostState.showSnackbar("Elemento descartado de la cola local")
+                                            snackbarHostState.showSnackbar("Pendiente eliminado del celular")
                                         }
                                     },
                                     onLogout = {
@@ -788,6 +792,40 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onNavigateToFieldOperations = { currentScreen = Screen.FieldOperations },
                                     onNavigateToInventory = { currentScreen = Screen.CatalogInventory }
+                                )
+                            }
+                            is Screen.Asistencia -> {
+                                AsistenciaScreen(
+                                    activeProfile = activeProfile,
+                                    misAsistencias = listaAsistencias,
+                                    galponesCatalog = galponesCat,
+                                    uiPrefs = uiPrefs,
+                                    isOnline = isOnline,
+                                    isSyncing = isSyncing,
+                                    onBackClick = {
+                                        currentScreen = Screen.Dashboard
+                                        selectedTabIndex = 0
+                                    },
+                                    onRefreshCatalog = {
+                                        coroutineScope.launch {
+                                            when (val res = farmRepository.syncAll()) {
+                                                is FarmRepository.SyncAllResult.Synced -> snackbarHostState.showSnackbar(res.message)
+                                                is FarmRepository.SyncAllResult.AuthRequired -> snackbarHostState.showSnackbar(res.message)
+                                                is FarmRepository.SyncAllResult.OfflineOrFailed -> snackbarHostState.showSnackbar(res.message)
+                                            }
+                                        }
+                                    },
+                                    onSaveAsistencia = { asistencia ->
+                                        coroutineScope.launch {
+                                            farmRepository.saveAsistencia(asistencia)
+                                            val tipoNom = when (asistencia.tipoRegistro.uppercase()) {
+                                                "SALIDA" -> "Salida"
+                                                "REPORTE_CAMPO" -> "Reporte en galpón"
+                                                else -> "Entrada"
+                                            }
+                                            syncAndNotify("Asistencia ($tipoNom)")
+                                        }
+                                    }
                                 )
                             }
                         }

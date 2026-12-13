@@ -105,6 +105,21 @@ data class CatalogCentroCostoResumen(
     val ejecutadoUsd: Double = 0.0
 )
 
+data class CatalogAsistenciaEquipo(
+    val id: String = "",
+    val usuarioNombre: String = "",
+    val usuarioRol: String = "",
+    val tipoRegistro: String = "ENTRADA",
+    val turno: String = "",
+    val galponArea: String = "",
+    val fechaHoraIso: String = "",
+    val fechaHoraDisplay: String = "",
+    val latitud: Double? = null,
+    val longitud: Double? = null,
+    val precisionMetros: Double? = null,
+    val observaciones: String = ""
+)
+
 data class CatalogResumenAdmin(
     val periodoMesActual: String = "",
     val totalIngresosUsd: Double = 0.0,
@@ -160,7 +175,8 @@ data class Catalog(
     val proveedores: List<String> = emptyList(),
     val protocolosVacunales: List<CatalogProtocoloVacunal> = emptyList(),
     val preferenciasUi: CatalogPreferenciasUi? = null,
-    val resumenAdmin: CatalogResumenAdmin? = null
+    val resumenAdmin: CatalogResumenAdmin? = null,
+    val asistenciasEquipo: List<CatalogAsistenciaEquipo> = emptyList()
 ) {
     val vacio: Boolean get() = generadoEn == 0L
 
@@ -188,7 +204,8 @@ data class Catalog(
         lineasGeneticas = lineasGeneticas.orEmpty(),
         proveedores = proveedores.orEmpty(),
         protocolosVacunales = protocolosVacunales.orEmpty(),
-        resumenAdmin = resumenAdmin?.sanitized()
+        resumenAdmin = resumenAdmin?.sanitized(),
+        asistenciasEquipo = asistenciasEquipo.orEmpty()
     )
 }
 

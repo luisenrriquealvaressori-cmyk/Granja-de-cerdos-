@@ -22,6 +22,8 @@ public class UsuariosModel : PageModel
 
     public UsuariosPageViewModel Data { get; set; } = new();
 
+    public List<AsistenciaPersonalDto> AsistenciasRecientes { get; set; } = new();
+
     [TempData]
     public string? MensajeExito { get; set; }
 
@@ -37,6 +39,7 @@ public class UsuariosModel : PageModel
         }
 
         Data = await _dataService.GetUsuariosAsync();
+        AsistenciasRecientes = await _dataService.GetAsistenciasRecientesAsync(50);
         return Page();
     }
 

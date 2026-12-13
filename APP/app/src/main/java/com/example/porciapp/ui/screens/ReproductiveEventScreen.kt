@@ -412,7 +412,7 @@ fun ReproductiveEventScreen(
                                 )
 
                                 DatabaseSelectorField(
-                                    label = "VERRACO / DOSIS SEMINAL (CATÁLOGO BD)",
+                                    label = "VERRACO O DOSIS DE SEMEN",
                                     selectedTitle = verracoSel?.title ?: verracoCodigo,
                                     selectedSubtitle = verracoSel?.subtitle.orEmpty(),
                                     selectedBadge = verracoSel?.badge.orEmpty(),
@@ -466,7 +466,7 @@ fun ReproductiveEventScreen(
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            text = "PROYECCIÓN ZOOTÉCNICA AUTOMÁTICA (114 DÍAS)",
+                                            text = "FECHAS ESTIMADAS DEL PARTO (114 DÍAS)",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = FieldPrimary
@@ -717,7 +717,7 @@ fun ReproductiveEventScreen(
                         )
                     }
                 ) {
-                    Text("Guardar en Outbox")
+                    Text("Guardar registro")
                 }
             },
             dismissButton = {

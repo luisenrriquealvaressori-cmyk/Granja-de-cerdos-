@@ -237,7 +237,7 @@ fun TreatmentScreen(
     val medSeleccionado = vademecum.getOrNull(safeMedIndex) ?: MedicamentoStockItem(
         sku = "",
         nombre = "Sin medicamentos sincronizados",
-        especificacion = "Sincroniza el catálogo en Inicio para cargar vademécum",
+        especificacion = "Actualiza los datos en Inicio para cargar medicinas",
         volumenFrascoMl = 100.0,
         stockFrascos = 0,
         costoMlUsd = 0.0,
@@ -372,7 +372,7 @@ fun TreatmentScreen(
             Column {
                 FieldTopBar(
                     title = "Nuevo Tratamiento Sanitario",
-                    subtitle = "VADEMÉCUM & CONTROL DE INVENTARIO",
+                    subtitle = "MEDICINAS Y CONTROL DE BODEGA",
                     onBackClick = onBackClick,
                     statusText = if (isOnline) "En línea" else "Sin internet",
                     statusIcon = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff
@@ -584,7 +584,7 @@ fun TreatmentScreen(
             item {
                 val (bannerTitulo, bannerMsg) = when (activeProfile.rol) {
                     UserRole.ADMINISTRADOR -> "Sanidad & Control Financiero" to "Puedes aplicar tratamientos, descontar del frasco y revisar el costeo automático."
-                    UserRole.VETERINARIO -> "Modo Clínico Veterinario (Sin Costos)" to "Acceso completo a vademécum, protocolos, dosis por peso vivo y días de retiro sin importes."
+                    UserRole.VETERINARIO -> "Modo Veterinario (Sin Costos)" to "Acceso completo a medicinas, vacunas, dosis por peso y días de retiro sin montos."
                     UserRole.OPERARIO -> "Aplicación de Medicamentos en Campo" to "Registra fármacos, vacunas y material usado en tu lote o animal asignado (costos ocultos)."
                 }
                 RoleRestrictionWarningBanner(
@@ -643,7 +643,7 @@ fun TreatmentScreen(
 
                     val patientSel = patientItems.firstOrNull { it.id.equals(crotal, ignoreCase = true) }
                     DatabaseSelectorField(
-                        label = "PACIENTE / LOTE (CATÁLOGO BD) *",
+                        label = "¿A QUÉ CERDO O LOTE? *",
                         selectedTitle = if (!usarCrotalManual) (patientSel?.title ?: crotal) else crotal,
                         selectedSubtitle = patientSel?.subtitle ?: if (galponJaula.isNotBlank()) "Ubicación: $galponJaula" else "",
                         selectedBadge = patientSel?.badge.orEmpty(),
@@ -814,7 +814,7 @@ fun TreatmentScreen(
                     }
 
                     DatabaseSelectorField(
-                        label = "MEDICAMENTO DEL VADEMÉCUM (BD) *",
+                        label = "MEDICAMENTO *",
                         selectedTitle = if (vademecum.isNotEmpty()) medSeleccionado.nombre else "",
                         selectedSubtitle = if (vademecum.isNotEmpty()) {
                             "${medSeleccionado.especificacion} • Cap. ${medSeleccionado.volumenFrascoMl.toInt()} ml • Retiro ${medSeleccionado.diasRetiro}d"
@@ -887,7 +887,7 @@ fun TreatmentScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Cálculo Zootécnico por Peso Vivo",
+                                        text = "Cálculo de dosis según el peso",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = FieldPrimary,
@@ -1192,7 +1192,7 @@ fun TreatmentScreen(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "Salidas Kardex",
+                                text = "Descuento de bodega",
                                 color = FieldSecondaryFixed,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1514,7 +1514,7 @@ fun TreatmentScreen(
 
                     val viaSel = viasItems.firstOrNull { it.id == selectedVia }
                     Text(
-                        text = "VÍA DE ADMINISTRACIÓN (BD):",
+                        text = "VÍA DE APLICACIÓN:",
                         style = MaterialTheme.typography.labelSmall,
                         color = FieldOnSurfaceVariant,
                         fontWeight = FontWeight.Bold
@@ -1553,7 +1553,7 @@ fun TreatmentScreen(
 
                     val diagSel = diagnosticosItems.firstOrNull { it.id == selectedDiagnostico }
                     DatabaseSelectorField(
-                        label = "DIAGNÓSTICO / MOTIVO CLÍNICO (BD) *",
+                        label = "MOTIVO O ENFERMEDAD *",
                         selectedTitle = diagSel?.title ?: selectedDiagnostico,
                         selectedSubtitle = diagSel?.subtitle.orEmpty(),
                         selectedBadge = diagSel?.badge.orEmpty(),
@@ -1592,7 +1592,7 @@ fun TreatmentScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "RESUMEN DE DEDUCCIÓN KARDEX",
+                                    text = "RESUMEN DE CONSUMO",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = FieldPrimary,
@@ -1729,8 +1729,8 @@ fun TreatmentScreen(
             )
         }
         SearchableCatalogBottomSheet(
-            title = "Vademécum Farmacéutico (BD)",
-            subtitle = "Medicamentos y biológicos con stock",
+            title = "Elegir Medicamento",
+            subtitle = "Medicinas y vacunas disponibles",
             items = medItems,
             selectedId = safeMedIndex.toString(),
             categories = medItems.map { it.category }.filter { it.isNotBlank() }.distinct(),
@@ -1744,8 +1744,8 @@ fun TreatmentScreen(
 
     if (showDiagnosticoSheet) {
         SearchableCatalogBottomSheet(
-            title = "Diagnóstico Clínico (BD)",
-            subtitle = "Motivos estandarizados para trazabilidad",
+            title = "Elegir Motivo o Diagnóstico",
+            subtitle = "Opciones clínicas de la granja",
             items = diagnosticosItems,
             selectedId = selectedDiagnostico,
             categories = diagnosticosItems.map { it.category }.filter { it.isNotBlank() }.distinct(),

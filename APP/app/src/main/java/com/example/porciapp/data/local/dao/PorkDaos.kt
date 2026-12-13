@@ -373,3 +373,21 @@ interface MasterCatalogDao {
     @Query("UPDATE cat_jaulas SET ocupacionActual = MAX(0, ocupacionActual + :delta) WHERE codigo = :codigo")
     suspend fun adjustJaulaOcupacion(codigo: String, delta: Int)
 }
+
+@Dao
+interface AsistenciaDao {
+    @Query("SELECT * FROM asistencias_campo ORDER BY fechaHoraMs DESC")
+    fun getAllFlow(): Flow<List<AsistenciaEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: AsistenciaEntity)
+
+    @Query("UPDATE asistencias_campo SET sincronizado = 1 WHERE id = :id")
+    suspend fun markSynced(id: String)
+
+    @Query("DELETE FROM asistencias_campo WHERE sincronizado = 1")
+    suspend fun deleteSynced()
+
+    @Query("SELECT COUNT(*) FROM asistencias_campo WHERE fechaHoraMs >= :desde")
+    fun countHoyFlow(desde: Long): Flow<Int>
+}

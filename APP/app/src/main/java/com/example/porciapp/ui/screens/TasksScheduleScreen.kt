@@ -1446,7 +1446,7 @@ fun NewTaskDialog(
                 }
 
                 DatabaseSelectorField(
-                    label = "ACTIVIDAD / PLANTILLA (CATÁLOGO BD) *",
+                    label = "ACTIVIDAD *",
                     selectedTitle = if (!usarTituloPersonalizado) titulo else "Actividad personalizada",
                     selectedSubtitle = plantillasItems.firstOrNull { it.id == selectedPlantillaId }?.subtitle.orEmpty(),
                     selectedBadge = plantillasItems.firstOrNull { it.id == selectedPlantillaId }?.badge.orEmpty(),
@@ -1665,7 +1665,7 @@ fun NewTaskDialog(
     if (showGalponSheet) {
         SearchableCatalogBottomSheet(
             title = "Galpón / Ubicación",
-            subtitle = "Naves activas en Neon / SQLite",
+            subtitle = "Galpones activos de la granja",
             items = galponItems,
             selectedId = galponEtapa,
             onSelect = { item ->

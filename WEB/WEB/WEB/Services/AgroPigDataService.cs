@@ -5972,6 +5972,20 @@ public partial class AgroPigDataService
             }
         }
 
+        // 15. Asistencias de personal con coordenadas GPS (Todos los roles autenticados)
+        if (batch.Asistencias != null)
+        {
+            var nomColab = ResolveUserName(usuarioNombre);
+            foreach (var a in batch.Asistencias)
+            {
+                await ProcesarAsync(a.Id, "ASISTENCIA", a, async () =>
+                {
+                    await RegistrarAsistenciaMovilAsync(conn, a, CurrentUserId, nomColab, rolEfectivo);
+                    return null;
+                });
+            }
+        }
+
         if (savedIds.Count > 0)
             InvalidarCachesOperativos();
 
@@ -6380,10 +6394,11 @@ public partial class AgroPigDataService
         // 14. Nombre dinámico de la granja principal
         cat.NombreGranja = await GetNombreGranjaPrincipalAsync();
 
-        // 15. Resumen Ejecutivo Financiero y Operativo Web (EXCLUSIVO ADMINISTRADOR; NULL para Vet y Operario)
+        // 15. Resumen Ejecutivo Financiero, Operativo Web y Asistencia GPS del Equipo (EXCLUSIVO ADMINISTRADOR)
         if (esAdmin)
         {
             cat.ResumenAdmin = await BuildResumenAdminMovilAsync(conn, cat);
+            cat.AsistenciasEquipo = await GetAsistenciasRecientesAsync(conn, 60);
         }
 
         return cat;
@@ -6564,16 +6579,16 @@ public partial class AgroPigDataService
 
         var allowedActions = rol switch
         {
-            AppRoles.Administrador => new HashSet<string> { "ADMIN_FINANZAS", "FIELD_OPERATIONS", "INVENTORY", "ANIMALS", "FEED_SUPPLY", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE", "MORTALITY" },
-            AppRoles.Veterinario => new HashSet<string> { "TREATMENT", "REPRODUCTIVE_EVENT", "ANIMALS", "TASKS_SCHEDULE", "FEED_SUPPLY", "FIELD_OPERATIONS", "INVENTORY", "MORTALITY" },
-            _ => new HashSet<string> { "FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "INVENTORY", "MORTALITY" }
+            AppRoles.Administrador => new HashSet<string> { "ADMIN_FINANZAS", "ASISTENCIA", "FIELD_OPERATIONS", "INVENTORY", "ANIMALS", "FEED_SUPPLY", "TREATMENT", "REPRODUCTIVE_EVENT", "TASKS_SCHEDULE", "MORTALITY" },
+            AppRoles.Veterinario => new HashSet<string> { "TREATMENT", "REPRODUCTIVE_EVENT", "ASISTENCIA", "ANIMALS", "TASKS_SCHEDULE", "FEED_SUPPLY", "FIELD_OPERATIONS", "INVENTORY", "MORTALITY" },
+            _ => new HashSet<string> { "ASISTENCIA", "FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "INVENTORY", "MORTALITY" }
         };
 
         var allowedNav = rol switch
         {
-            AppRoles.Administrador => new HashSet<string> { "DASHBOARD", "ADMIN_FINANZAS", "INVENTORY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "FEED_SUPPLY", "TREATMENT", "ANIMALS", "REPRODUCTIVE_EVENT" },
-            AppRoles.Veterinario => new HashSet<string> { "DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "ANIMALS", "TASKS_SCHEDULE", "FEED_SUPPLY", "FIELD_OPERATIONS", "INVENTORY", "MORTALITY" },
-            _ => new HashSet<string> { "DASHBOARD", "FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "INVENTORY", "MORTALITY" }
+            AppRoles.Administrador => new HashSet<string> { "DASHBOARD", "ADMIN_FINANZAS", "ASISTENCIA", "INVENTORY", "FIELD_OPERATIONS", "TASKS_SCHEDULE", "FEED_SUPPLY", "TREATMENT", "ANIMALS", "REPRODUCTIVE_EVENT" },
+            AppRoles.Veterinario => new HashSet<string> { "DASHBOARD", "TREATMENT", "REPRODUCTIVE_EVENT", "ASISTENCIA", "ANIMALS", "TASKS_SCHEDULE", "FEED_SUPPLY", "FIELD_OPERATIONS", "INVENTORY", "MORTALITY" },
+            _ => new HashSet<string> { "DASHBOARD", "ASISTENCIA", "FIELD_OPERATIONS", "FEED_SUPPLY", "TASKS_SCHEDULE", "TREATMENT", "ANIMALS", "INVENTORY", "MORTALITY" }
         };
 
         var modulos = (input.ModulosVisibles ?? new()).Where(allowedModulos.Contains).Distinct().ToList();
@@ -10514,6 +10529,9 @@ public class SyncBatchRequest
 
     [System.Text.Json.Serialization.JsonPropertyName("rutinasEstado")]
     public List<SyncRutinaEstadoDto> RutinasEstado { get; set; } = new();
+
+    [System.Text.Json.Serialization.JsonPropertyName("asistencias")]
+    public List<SyncAsistenciaDto> Asistencias { get; set; } = new();
 }
 
 public class SyncRutinaEstadoDto
@@ -11101,6 +11119,7 @@ public class MovilCatalogo
     public List<CatalogoProtocoloMovilDto> ProtocolosVacunales { get; set; } = new();
     public PreferenciasUiUsuarioDto PreferenciasUi { get; set; } = new();
     public MovilResumenAdminDto? ResumenAdmin { get; set; }
+    public List<AsistenciaPersonalDto> AsistenciasEquipo { get; set; } = new();
 }
 
 // =========================================================================
